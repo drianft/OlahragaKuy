@@ -3,6 +3,11 @@ package com.example.olahragakuy.pages.posts
 import com.example.olahragakuy.ui.components.LocalKuyRefresh
 import com.example.olahragakuy.ui.components.addRefreshableSnapshotListener
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -48,16 +53,21 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.olahragakuy.pages.profile.admin.ReportSubmittedDialog
+import com.example.olahragakuy.pages.profile.admin.ReportSubmittedFeedback
+import com.example.olahragakuy.pages.profile.user.deleteUserPostFromFirestore
 import com.example.olahragakuy.ui.components.HomeNavTab
 import com.example.olahragakuy.ui.components.HomePostCard
 import com.example.olahragakuy.ui.components.KuyBackButton
 import com.example.olahragakuy.ui.components.KuyBottomNavBar
 import com.example.olahragakuy.ui.components.KuyUserAvatar
+import com.example.olahragakuy.ui.components.ReportPostDialog
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.HomeText
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
+import com.example.olahragakuy.ui.theme.Poppins
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
@@ -164,6 +174,7 @@ fun NotificationScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     initialSelectedPostId: String? = null,
+    onEditPost: (EditPostTarget) -> Unit = {},
     onUserProfileClick: (userId: String, displayName: String) -> Unit = { _, _ -> },
     onTabSelected: (HomeNavTab) -> Unit = {},
 ) {
@@ -186,6 +197,11 @@ fun NotificationScreen(
     var notice by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedWarning by remember { mutableStateOf<NotificationUiModel?>(null) }
     var activeCommentPostId by remember { mutableStateOf<String?>(null) }
+    var postPendingDelete by remember { mutableStateOf<PostUiModel?>(null) }
+    var postPendingReport by remember { mutableStateOf<PostUiModel?>(null) }
+    var reportSubmitting by remember { mutableStateOf(false) }
+    var reportError by remember { mutableStateOf<String?>(null) }
+    var reportFeedback by remember { mutableStateOf<ReportSubmittedFeedback?>(null) }
 
     val context = LocalContext.current
     val currentUser = remember { currentUserOrNull() }
@@ -475,15 +491,70 @@ fun NotificationScreen(
                     )
                     else -> {
                         val post = selectedPost!!.withLocalState()
+                        val ownPost = isOwnPost(post, currentUser?.uid)
+                        val alreadyReported = post.id in LocalReportedPostIds
                         HomePostCard(
                             post = post,
                             isLiked = currentUser?.uid != null && currentUser.uid in post.likedByIds,
+                            isOwnPost = ownPost,
+                            isReported = alreadyReported,
                             onLikeClick = {
                                 togglePostLike(
                                     post = post,
                                     onAuthRequired = { notice = "Silakan masuk untuk menyukai postingan." },
                                     onError = { notice = it },
                                 )
+                            },
+                            onEditClick = {
+                                onEditPost(
+                                    EditPostTarget(
+                                        postId = post.id,
+                                        authorId = post.authorId,
+                                        authorName = post.authorName,
+                                        caption = post.caption,
+                                        imageUrl = post.imageUrl,
+                                        category = post.category,
+                                        taggedFriends = post.taggedFriends,
+                                        taggedNames = post.taggedNames,
+                                    ),
+                                )
+                            },
+                            onCopyClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipboard?.setPrimaryClip(ClipData.newPlainText("Caption", post.caption))
+                                Toast.makeText(context, "Caption disalin", Toast.LENGTH_SHORT).show()
+                            },
+                            onShareClick = {
+                                val shareText = buildString {
+                                    append("${post.authorName}: ${post.caption}")
+                                    if (!post.imageUrl.isNullOrBlank()) {
+                                        append("\n${post.imageUrl}")
+                                    }
+                                }
+                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, shareText)
+                                }
+                                context.startActivity(
+                                    Intent.createChooser(shareIntent, "Bagikan postingan"),
+                                )
+                            },
+                            onDeleteClick = {
+                                postPendingDelete = post
+                            },
+                            onReportClick = {
+                                when {
+                                    currentUser == null -> {
+                                        notice = "Silakan masuk untuk melaporkan postingan."
+                                    }
+                                    alreadyReported -> {
+                                        notice = "Kamu sudah melaporkan postingan ini sebelumnya."
+                                    }
+                                    else -> {
+                                        reportError = null
+                                        postPendingReport = post
+                                    }
+                                }
                             },
                             onAction = { notice = it },
                             onCommentClick = { activeCommentPostId = post.id },
@@ -615,6 +686,115 @@ fun NotificationScreen(
             } else {
                 null
             },
+        )
+    }
+
+    postPendingDelete?.let { target ->
+        val deleteRed = Color(0xFFE53935)
+        AlertDialog(
+            onDismissRequest = { postPendingDelete = null },
+            containerColor = Color(0xFF16324F),
+            titleContentColor = HomeText,
+            textContentColor = HomeText,
+            title = {
+                Text(
+                    text = "Hapus Postingan?",
+                    fontFamily = Poppins,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Text(
+                    text = "Postingan ini akan dihapus secara permanen dan tidak dapat dikembalikan.",
+                    fontFamily = Poppins,
+                    color = HomeText.copy(alpha = 0.85f),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val user = currentUser
+                        postPendingDelete = null
+                        if (user == null) {
+                            notice = "Silakan masuk untuk menghapus postingan."
+                            return@TextButton
+                        }
+                        val previousPost = selectedPost
+                        val previousPostId = selectedPostId
+                        selectedPost = null
+                        selectedPostId = null
+                        deleteUserPostFromFirestore(
+                            user = user,
+                            documentId = target.id,
+                            onSuccess = {
+                                Toast.makeText(context, "Postingan dihapus", Toast.LENGTH_SHORT).show()
+                            },
+                            onError = { err ->
+                                selectedPost = previousPost
+                                selectedPostId = previousPostId
+                                notice = err
+                            },
+                        )
+                    },
+                ) {
+                    Text(
+                        text = "Hapus",
+                        color = deleteRed,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { postPendingDelete = null }) {
+                    Text("Batal", color = HomeText.copy(alpha = 0.8f), fontFamily = Poppins)
+                }
+            },
+        )
+    }
+
+    postPendingReport?.let { targetPost ->
+        ReportPostDialog(
+            authorName = targetPost.authorName,
+            submitting = reportSubmitting,
+            errorMessage = reportError,
+            onDismiss = {
+                if (!reportSubmitting) {
+                    postPendingReport = null
+                    reportError = null
+                }
+            },
+            onSubmit = { reason, detail ->
+                if (reportSubmitting) return@ReportPostDialog
+                reportSubmitting = true
+                reportError = null
+                submitPostReport(
+                    post = targetPost,
+                    reason = reason,
+                    detail = detail,
+                    onSuccess = { _ ->
+                        reportSubmitting = false
+                        postPendingReport = null
+                        reportError = null
+                        reportFeedback = ReportSubmittedFeedback(
+                            reportedUsername = targetPost.authorName,
+                            reportCategory = reason.label,
+                        )
+                    },
+                    onError = { err ->
+                        reportSubmitting = false
+                        reportError = err
+                    },
+                )
+            },
+        )
+    }
+
+    reportFeedback?.let { feedback ->
+        ReportSubmittedDialog(
+            reportedUsername = feedback.reportedUsername,
+            reportCategory = feedback.reportCategory,
+            onDismiss = { reportFeedback = null },
         )
     }
 

@@ -79,14 +79,6 @@ fun buildSocialNotificationContent(
             title = "Laporan Berhasil Dikirim",
             body = "Laporan Anda telah diterima dan akan segera ditinjau oleh Admin.",
         )
-        NotificationType.WARNING -> SystemNotificationContent(
-            title = "Peringatan Sistem",
-            body = "Anda menerima peringatan terkait aktivitas akun Anda.",
-        )
-        NotificationType.REPORT_SENT -> SystemNotificationContent(
-            title = "Laporan Terkirim",
-            body = "Laporan Anda berhasil dikirim dan akan segera ditindaklanjuti.",
-        )
     }
 }
 

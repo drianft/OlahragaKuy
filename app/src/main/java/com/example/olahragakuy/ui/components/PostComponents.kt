@@ -256,6 +256,7 @@ fun HomePostCard(
     onCopyClick: (() -> Unit)? = null,
     onShareClick: (() -> Unit)? = null,
     onDeleteClick: (() -> Unit)? = null,
+    onReportClick: (() -> Unit)? = null,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val showEdit = isOwnPost && (onEditClick != null)

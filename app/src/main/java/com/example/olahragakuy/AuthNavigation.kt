@@ -876,6 +876,7 @@ fun AuthNavigation(
             NotificationScreen(
                 onBack = { navController.popBackStack() },
                 initialSelectedPostId = postId,
+                onEditPost = navigateToEditPost,
                 onUserProfileClick = navigateToUserProfile,
                 onTabSelected = navigateToTab,
             )
