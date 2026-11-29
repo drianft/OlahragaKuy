@@ -96,7 +96,7 @@ import org.maplibre.geojson.Point
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private const val OpenFreeMapFiordStyleUri = "https://tiles.openfreemap.org/styles/fiord"
+internal const val OpenFreeMapFiordStyleUri = "https://tiles.openfreemap.org/styles/fiord"
 
 private const val RouteSourceId = "venue-route-source"
 private const val RouteCasingLayerId = "venue-route-casing-layer"
@@ -110,7 +110,7 @@ private val RouteLayerIds = setOf(
 )
 
 // Palet dark navy peta agar menyatu dengan tema aplikasi namun tetap sedikit lebih terang dari kartu (#0D1B2A).
-private val MapBackgroundColor = Color(0xFF142133)
+internal val MapBackgroundColor = Color(0xFF142133)
 private val MapWaterColor = Color(0xFF0B1524)
 private val MapParkColor = Color(0xFF142A36)
 private val MapLandColor = Color(0xFF17263A)
@@ -790,7 +790,7 @@ private fun createMapLibreMapView(
     }
 }
 
-private fun configureMapLibreMap(map: MapLibreMap) {
+internal fun configureMapLibreMap(map: MapLibreMap) {
     map.setMinZoomPreference(MinMapZoom)
     map.setMaxZoomPreference(MaxMapZoom)
     map.uiSettings.apply {
@@ -805,7 +805,7 @@ private fun configureMapLibreMap(map: MapLibreMap) {
  * Menyembunyikan seluruh layer bangunan dan menyelaraskan palet vector map OpenFreeMap Fiord
  * ke nuansa dark navy aplikasi tanpa mengubah layer garis rute oranye milik aplikasi.
  */
-private fun applyDarkNavyMapTheme(style: Style) {
+internal fun applyDarkNavyMapTheme(style: Style) {
     val backgroundArgb = MapBackgroundColor.toArgb()
     val labelTextArgb = MapLabelTextColor.toArgb()
     val labelHaloArgb = MapLabelHaloColor.toArgb()
@@ -958,7 +958,7 @@ private fun updateRouteOnStyle(
 
 private fun GeoCoordinate.toLatLng(): LatLng = LatLng(latitude, longitude)
 
-private fun Context.findLifecycleOwner(): LifecycleOwner? {
+internal fun Context.findLifecycleOwner(): LifecycleOwner? {
     var current: Context? = this
     while (current != null) {
         if (current is LifecycleOwner) return current
