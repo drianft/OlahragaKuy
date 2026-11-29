@@ -21,7 +21,7 @@ import java.util.Locale
 
 private const val TAG_VENUE_REPOSITORY = "VenueRepository"
 private const val USERS_COLLECTION = "users"
-private const val VENUES_COLLECTION = "venues"
+internal const val VENUES_COLLECTION = "venues"
 
 private val RecipientAvatarPalette = listOf(
     0xFF59C39CL,

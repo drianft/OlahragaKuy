@@ -535,6 +535,7 @@ fun AuthNavigation(
                         navigateToTab(HomeNavTab.KOMUNITAS)
                     }
                 },
+                isAdmin = currentUserRole == "admin",
                 onTabSelected = navigateToTab,
                 onNavigateToChat = navigateToVenueInviteChat,
             )
@@ -549,6 +550,7 @@ fun AuthNavigation(
             VenueFinderScreen(
                 onBack = { navController.popBackStack() },
                 initialFocusedVenueName = venueName,
+                isAdmin = currentUserRole == "admin",
                 onTabSelected = navigateToTab,
                 onNavigateToChat = navigateToVenueInviteChat,
             )
