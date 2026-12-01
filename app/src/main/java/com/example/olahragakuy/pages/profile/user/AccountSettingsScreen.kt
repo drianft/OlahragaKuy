@@ -1,5 +1,6 @@
 package com.example.olahragakuy.pages.profile.user
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -8,26 +9,39 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.runtime.saveable.rememberSaveable
+import com.example.olahragakuy.pages.business.ACCOUNT_ROLE_MEMBER
+import com.example.olahragakuy.pages.business.BusinessAccountSwitchCard
+import com.example.olahragakuy.pages.business.BusinessRoleSwitchDialog
+import com.example.olahragakuy.pages.business.isAdminRole
+import com.example.olahragakuy.pages.business.isBusinessRole
 
 @Composable
 fun AccountSettingsScreen(
     onBack: () -> Unit,
     onChangeEmail: () -> Unit = {},
     onChangePassword: () -> Unit = {},
-    onLogout: () -> Unit = {}
+    onLogout: () -> Unit = {},
+    currentRole: String = ACCOUNT_ROLE_MEMBER,
+    currentBusinessName: String = "",
+    onRoleChanged: ((String) -> Unit)? = null,
 ) {
+    val context = LocalContext.current
+    val isPreview = LocalInspectionMode.current
     var showLogoutDialog by rememberSaveable { mutableStateOf(false) }
+    var showRoleSwitchDialog by rememberSaveable { mutableStateOf(false) }
 
     if (showLogoutDialog) {
         LogoutConfirmationDialog(
@@ -36,6 +50,26 @@ fun AccountSettingsScreen(
                 showLogoutDialog = false
                 onLogout()
             }
+        )
+    }
+
+    if (showRoleSwitchDialog && !isAdminRole(currentRole)) {
+        BusinessRoleSwitchDialog(
+            currentRole = currentRole,
+            initialBusinessName = currentBusinessName,
+            onDismiss = { showRoleSwitchDialog = false },
+            onSwitched = { newRole ->
+                showRoleSwitchDialog = false
+                if (!isPreview) {
+                    val toastText = if (isBusinessRole(newRole)) {
+                        "Berhasil beralih ke Akun Bisnis"
+                    } else {
+                        "Berhasil kembali ke Akun Biasa"
+                    }
+                    Toast.makeText(context, toastText, Toast.LENGTH_SHORT).show()
+                }
+                onRoleChanged?.invoke(newRole)
+            },
         )
     }
 
@@ -74,6 +108,15 @@ fun AccountSettingsScreen(
                 title = "Ganti Password",
                 onClick = onChangePassword
             )
+
+            if (!isAdminRole(currentRole)) {
+                Spacer(Modifier.height(20.dp))
+
+                BusinessAccountSwitchCard(
+                    currentRole = currentRole,
+                    onClick = { showRoleSwitchDialog = true },
+                )
+            }
 
             Spacer(Modifier.weight(1f))
 

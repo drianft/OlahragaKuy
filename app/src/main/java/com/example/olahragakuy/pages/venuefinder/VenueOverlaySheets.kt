@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.NearMe
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -129,6 +130,8 @@ fun VenueSearchHeader(
     onSearchSubmit: () -> Unit = {
         searchResults.firstOrNull()?.let(onSelectVenue)
     },
+    showBusinessSettings: Boolean = false,
+    onBusinessSettingsClick: (() -> Unit)? = null,
 ) {
     val hasActiveFilters = selectedSportFilter != VenueSportFilter.ALL ||
         selectedRadiusFilter != VenueRadiusFilter.ALL
@@ -139,7 +142,16 @@ fun VenueSearchHeader(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        KuyBackButton(onClick = onBackClick)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            KuyBackButton(onClick = onBackClick)
+            if (showBusinessSettings && onBusinessSettingsClick != null) {
+                VenueBusinessSettingsPill(onClick = onBusinessSettingsClick)
+            }
+        }
 
         VenueSearchBar(
             query = query,
@@ -179,6 +191,42 @@ fun VenueSearchHeader(
             exit = fadeOut() + shrinkVertically(),
         ) {
             VenueEmptyFilterNotice(onResetFilters = onResetFilters)
+        }
+    }
+}
+
+@Composable
+private fun VenueBusinessSettingsPill(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp),
+        color = HomeNavy.copy(alpha = 0.94f),
+        border = BorderStroke(1.dp, HomeOrange.copy(alpha = 0.85f)),
+        shadowElevation = 4.dp,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Settings,
+                contentDescription = "Pengaturan Lokasi Bisnis",
+                tint = HomeOrange,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = "Settings",
+                color = Color.White,
+                fontFamily = Poppins,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 12.sp,
+                maxLines = 1,
+            )
         }
     }
 }

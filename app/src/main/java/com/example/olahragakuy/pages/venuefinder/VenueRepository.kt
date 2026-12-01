@@ -46,6 +46,7 @@ fun observeActiveVenues(
     return try {
         FirebaseFirestore.getInstance()
             .collection(VENUES_COLLECTION)
+            .whereEqualTo("isActive", true)
             .addRefreshableSnapshotListener(refreshRegistry) { snapshot, error ->
                 if (error != null) {
                     Log.e(

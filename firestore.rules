@@ -179,6 +179,12 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'member') == 'admin';
     }
 
+    function isBusinessUser() {
+      return isAuthenticated()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'member') == 'business';
+    }
+
     function hasRequiredFields(fields) {
       return request.resource.data.keys().hasAll(fields);
     }
@@ -394,6 +400,22 @@ service cloud.firestore {
           && next.followersCount >= prevCount - 1;
       }
 
+      function validSelfBusinessRoleSwitch() {
+        let next = request.resource.data;
+        let changed = next.diff(resource.data).affectedKeys();
+        return isOwner(userId)
+          && resource.data.get('role', 'member') != 'admin'
+          && changed.hasOnly(['role', 'businessName', 'businessActivatedAt', 'updatedAt'])
+          && 'role' in next
+          && next.role in ['member', 'user', 'business']
+          && (!('businessName' in next) || (next.businessName is string && next.businessName.size() <= 100))
+          && (!('businessActivatedAt' in next) || next.businessActivatedAt is timestamp)
+          && (!changed.hasAny(['businessActivatedAt']) || next.businessActivatedAt == request.time)
+          && 'updatedAt' in next
+          && next.updatedAt is timestamp
+          && next.updatedAt == request.time;
+      }
+
       allow read: if isAuthenticated();
       allow create: if isOwner(userId)
         && hasOnlyAllowedFields([
@@ -407,6 +429,7 @@ service cloud.firestore {
             'followersCount', 'followingCount', 'postsCount',
             'guidedHighestUnlockedDay', 'guidedCompletedDays', 'updatedAt'
           ]))
+        || validSelfBusinessRoleSwitch()
         || validFollowerCountUpdate();
       allow delete: if false;
 
@@ -767,7 +790,9 @@ service cloud.firestore {
         && hasOnlyAllowedFields([
           'name', 'sportCategory', 'shortDescription', 'description',
           'imageUrl', 'latitude', 'longitude', 'address',
-          'isActive', 'createdBy', 'createdAt', 'updatedAt',
+          'isActive', 'createdBy', 'ownerName', 'approvalStatus',
+          'createdAt', 'approvedAt', 'updatedAt',
+          'reviewedByUid', 'reviewedByName', 'rejectionReason',
           'sourceRequestId', 'requestedByUid', 'requestedByName'
         ])
         && data.name is string
@@ -792,11 +817,148 @@ service cloud.firestore {
         && data.createdBy is string
         && data.createdBy.size() > 0
         && data.createdBy.size() <= 128
+        && (!('ownerName' in data) || (data.ownerName is string && data.ownerName.size() <= 100))
+        && (!('approvalStatus' in data) || data.approvalStatus in ['pending', 'approved', 'rejected', 'deleted'])
         && (!('createdAt' in data) || data.createdAt is timestamp)
+        && (!('approvedAt' in data) || data.approvedAt is timestamp)
         && (!('updatedAt' in data) || data.updatedAt is timestamp)
+        && (!('reviewedByUid' in data) || (data.reviewedByUid is string && data.reviewedByUid.size() <= 128))
+        && (!('reviewedByName' in data) || (data.reviewedByName is string && data.reviewedByName.size() <= 100))
+        && (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 500))
         && (!('sourceRequestId' in data) || (data.sourceRequestId is string && data.sourceRequestId.size() <= 128))
         && (!('requestedByUid' in data) || (data.requestedByUid is string && data.requestedByUid.size() <= 128))
         && (!('requestedByName' in data) || (data.requestedByName is string && data.requestedByName.size() <= 100));
+    }
+
+    function isValidBusinessVenueCreate(data) {
+      return hasRequiredFields([
+          'name', 'sportCategory', 'description',
+          'latitude', 'longitude', 'isActive',
+          'approvalStatus', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && hasOnlyAllowedFields([
+          'name', 'sportCategory', 'shortDescription', 'description',
+          'imageUrl', 'latitude', 'longitude', 'address',
+          'isActive', 'approvalStatus', 'createdBy', 'ownerName',
+          'createdAt', 'updatedAt'
+        ])
+        && data.name is string
+        && data.name.size() >= 3
+        && data.name.size() <= 100
+        && data.sportCategory is string
+        && data.sportCategory.size() > 0
+        && data.sportCategory.size() <= 60
+        && (!('shortDescription' in data) || (data.shortDescription is string && data.shortDescription.size() <= 300))
+        && data.description is string
+        && data.description.size() >= 10
+        && data.description.size() <= 1000
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 1000))
+        && data.latitude is number
+        && data.latitude >= -90
+        && data.latitude <= 90
+        && data.longitude is number
+        && data.longitude >= -180
+        && data.longitude <= 180
+        && (!('address' in data) || (data.address is string && data.address.size() <= 200))
+        && (!('ownerName' in data) || (data.ownerName is string && data.ownerName.size() <= 100))
+        && data.isActive == false
+        && data.approvalStatus == 'pending'
+        && data.createdBy is string
+        && data.createdBy == request.auth.uid
+        && data.createdAt is timestamp
+        && data.createdAt == request.time
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidBusinessVenueSoftDelete() {
+      let next = request.resource.data;
+      let changed = next.diff(resource.data).affectedKeys();
+      return changed.hasOnly(['isActive', 'approvalStatus', 'updatedAt'])
+        && next.createdBy == resource.data.createdBy
+        && (!('createdAt' in resource.data) || next.createdAt == resource.data.createdAt)
+        && next.isActive == false
+        && next.approvalStatus == 'deleted'
+        && next.updatedAt is timestamp
+        && next.updatedAt == request.time;
+    }
+
+    function isValidBusinessVenueEditResubmit() {
+      let next = request.resource.data;
+      let changed = next.diff(resource.data).affectedKeys();
+      return changed.hasOnly([
+          'name', 'sportCategory', 'shortDescription', 'description',
+          'imageUrl', 'latitude', 'longitude', 'address', 'ownerName',
+          'isActive', 'approvalStatus', 'updatedAt',
+          'approvedAt', 'reviewedByUid', 'reviewedByName', 'rejectionReason'
+        ])
+        && next.createdBy == resource.data.createdBy
+        && (!('createdAt' in resource.data) || next.createdAt == resource.data.createdAt)
+        && next.name is string
+        && next.name.size() >= 3
+        && next.name.size() <= 100
+        && next.sportCategory is string
+        && next.sportCategory.size() > 0
+        && next.sportCategory.size() <= 60
+        && (!('shortDescription' in next) || (next.shortDescription is string && next.shortDescription.size() <= 300))
+        && next.description is string
+        && next.description.size() >= 10
+        && next.description.size() <= 1000
+        && (!('imageUrl' in next) || (next.imageUrl is string && next.imageUrl.size() <= 1000))
+        && next.latitude is number
+        && next.latitude >= -90
+        && next.latitude <= 90
+        && next.longitude is number
+        && next.longitude >= -180
+        && next.longitude <= 180
+        && (!('address' in next) || (next.address is string && next.address.size() <= 200))
+        && (!('ownerName' in next) || (next.ownerName is string && next.ownerName.size() <= 100))
+        && next.isActive == false
+        && next.approvalStatus == 'pending'
+        && !('approvedAt' in next)
+        && !('reviewedByUid' in next)
+        && !('reviewedByName' in next)
+        && !('rejectionReason' in next)
+        && next.updatedAt is timestamp
+        && next.updatedAt == request.time;
+    }
+
+    function isValidVenueHistoryCreate(data) {
+      return hasRequiredFields([
+          'venueId', 'venueName', 'sportCategory', 'ownerUid',
+          'action', 'actorUid', 'actorName', 'createdAt'
+        ])
+        && hasOnlyAllowedFields([
+          'venueId', 'venueName', 'sportCategory', 'ownerUid',
+          'action', 'actorUid', 'actorName', 'note', 'createdAt'
+        ])
+        && data.venueId is string
+        && data.venueId.size() > 0
+        && data.venueId.size() <= 128
+        && data.venueName is string
+        && data.venueName.size() > 0
+        && data.venueName.size() <= 100
+        && data.sportCategory is string
+        && data.sportCategory.size() > 0
+        && data.sportCategory.size() <= 60
+        && data.ownerUid is string
+        && data.ownerUid.size() > 0
+        && data.ownerUid.size() <= 128
+        && data.actorUid is string
+        && data.actorUid == request.auth.uid
+        && data.actorName is string
+        && data.actorName.size() > 0
+        && data.actorName.size() <= 100
+        && (!('note' in data) || (data.note is string && data.note.size() <= 500))
+        && data.createdAt is timestamp
+        && data.createdAt == request.time
+        && (
+          (isBusinessUser()
+            && data.ownerUid == request.auth.uid
+            && data.action in ['SUBMITTED', 'EDITED', 'CANCELLED', 'DELETED'])
+          || (isAdmin()
+            && data.action in ['APPROVED', 'REJECTED'])
+        );
     }
 
     function isValidVenueRequestCreate(data) {
@@ -859,10 +1021,29 @@ service cloud.firestore {
     }
 
     match /venues/{venueId} {
-      allow read: if isAuthenticated();
-      allow create: if isAdmin() && isValidVenueWrite(request.resource.data);
-      allow update: if isAdmin() && isValidVenueWrite(request.resource.data);
-      allow delete: if isAdmin();
+      allow read: if isAuthenticated()
+        && (resource.data.isActive == true
+          || resource.data.createdBy == request.auth.uid
+          || resource.data.get('requestedByUid', '') == request.auth.uid
+          || isAdmin());
+      allow create: if (isAdmin() && isValidVenueWrite(request.resource.data))
+        || (isBusinessUser() && isValidBusinessVenueCreate(request.resource.data));
+      allow update: if (isAdmin() && isValidVenueWrite(request.resource.data))
+        || (isBusinessUser()
+          && resource.data.createdBy == request.auth.uid
+          && (isValidBusinessVenueSoftDelete() || isValidBusinessVenueEditResubmit()));
+      allow delete: if isAdmin()
+        || (isBusinessUser()
+          && resource.data.createdBy == request.auth.uid
+          && resource.data.approvalStatus == 'pending'
+          && resource.data.isActive == false);
+    }
+
+    match /venue_histories/{historyId} {
+      allow read: if isAdmin()
+        || (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidVenueHistoryCreate(request.resource.data);
+      allow update, delete: if false;
     }
 
     match /venue_requests/{requestId} {

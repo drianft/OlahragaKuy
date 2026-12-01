@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavType
 import com.example.olahragakuy.ui.components.RefreshRegistry
 import com.example.olahragakuy.ui.components.KuyRefreshHost
+import com.example.olahragakuy.ui.components.addRefreshableSnapshotListener
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -36,6 +37,10 @@ import com.example.olahragakuy.pages.HomeScreen
 import com.example.olahragakuy.pages.LoginScreen
 import com.example.olahragakuy.pages.OpeningScreen
 import com.example.olahragakuy.pages.RegisterScreen
+import com.example.olahragakuy.pages.business.ACCOUNT_ROLE_MEMBER
+import com.example.olahragakuy.pages.business.BusinessVenueSettingsScreen
+import com.example.olahragakuy.pages.business.isBusinessRole
+import com.example.olahragakuy.pages.business.normalizeAccountRole
 import com.example.olahragakuy.pages.clearGoogleCredentialState
 import com.example.olahragakuy.pages.posts.ChatScreen
 import com.example.olahragakuy.pages.posts.CreatePostScreen
@@ -183,12 +188,26 @@ fun AuthNavigation(
             RealtimeBadgeStore.reset()
             null
         }
+        val userRoleRegistration = if (uid != null) {
+            FirebaseFirestore.getInstance()
+                .collection("users")
+                .document(uid)
+                .addRefreshableSnapshotListener(refreshRegistry) { doc, error ->
+                    if (error == null && doc != null && doc.exists()) {
+                        currentUserRole = normalizeAccountRole(doc.getString("role"))
+                    }
+                }
+        } else {
+            currentUserRole = ACCOUNT_ROLE_MEMBER
+            null
+        }
         onDispose {
             catalogRegistration?.remove()
             guidedProgressRegistration?.remove()
             customWorkoutRegistration?.remove()
             streakRegistration?.remove()
             badgeRegistration?.remove()
+            userRoleRegistration?.remove()
         }
     }
 
@@ -393,6 +412,12 @@ fun AuthNavigation(
         }
     }
 
+    val navigateToBusinessVenueSettings: () -> Unit = {
+        navController.navigate("business_venue_settings") {
+            launchSingleTop = true
+        }
+    }
+
     val mainTabRoutes = remember { setOf("home", "lokasi", "latihan", "profile") }
 
     KuyRefreshHost(
@@ -538,6 +563,8 @@ fun AuthNavigation(
                 isAdmin = currentUserRole == "admin",
                 onTabSelected = navigateToTab,
                 onNavigateToChat = navigateToVenueInviteChat,
+                isBusinessAccount = isBusinessRole(currentUserRole),
+                onOpenBusinessSettings = navigateToBusinessVenueSettings,
             )
         }
         composable(
@@ -553,6 +580,13 @@ fun AuthNavigation(
                 isAdmin = currentUserRole == "admin",
                 onTabSelected = navigateToTab,
                 onNavigateToChat = navigateToVenueInviteChat,
+                isBusinessAccount = isBusinessRole(currentUserRole),
+                onOpenBusinessSettings = navigateToBusinessVenueSettings,
+            )
+        }
+        composable("business_venue_settings") {
+            BusinessVenueSettingsScreen(
+                onBack = { navController.popBackStack() },
             )
         }
         composable("latihan") {
@@ -809,6 +843,10 @@ fun AuthNavigation(
                     navController.navigate("admin_dashboard_report") {
                         launchSingleTop = true
                     }
+                },
+                onOpenVenueSettings = navigateToBusinessVenueSettings,
+                onRoleChanged = { newRole ->
+                    currentUserRole = normalizeAccountRole(newRole)
                 },
                 onLogout = {
                     currentUserRole = "member"

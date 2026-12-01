@@ -70,6 +70,8 @@ fun VenueFinderScreen(
     isAdmin: Boolean = false,
     onTabSelected: (HomeNavTab) -> Unit = {},
     onNavigateToChat: (VenueChatTarget) -> Unit = {},
+    isBusinessAccount: Boolean = false,
+    onOpenBusinessSettings: (() -> Unit)? = null,
 ) {
     val refreshRegistry = com.example.olahragakuy.ui.components.LocalKuyRefresh.current
     val isPreview = LocalInspectionMode.current
@@ -557,6 +559,13 @@ fun VenueFinderScreen(
                         keyboardController?.hide()
                     }
                 },
+                showBusinessSettings = isBusinessAccount && onOpenBusinessSettings != null,
+                onBusinessSettingsClick = onOpenBusinessSettings?.let { openSettings ->
+                    {
+                        dismissSearchUi()
+                        openSettings()
+                    }
+                },
             )
         }
 
@@ -858,6 +867,18 @@ private fun VenueFinderAdminScreenPreview() {
         VenueFinderScreen(
             onBack = {},
             isAdmin = true,
+        )
+    }
+}
+
+@Preview(name = "Business Map", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun VenueFinderBusinessScreenPreview() {
+    OlahragaKuyTheme {
+        VenueFinderScreen(
+            onBack = {},
+            isBusinessAccount = true,
+            onOpenBusinessSettings = {},
         )
     }
 }
