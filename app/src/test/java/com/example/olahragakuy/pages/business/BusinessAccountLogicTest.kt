@@ -22,10 +22,10 @@ class BusinessAccountLogicTest {
     // -------------------------------------------------------------------------
 
     @Test
-    fun normalizeAccountRole_mapsNullBlankMemberUserAndUnknownToMember() {
-        val regularInputs = listOf(null, "", "   ", "member", "MEMBER", "user", "  User  ", "guest")
-        regularInputs.forEach { raw ->
-            assertEquals("Expected member for '$raw'", ACCOUNT_ROLE_MEMBER, normalizeAccountRole(raw))
+    fun normalizeAccountRole_mapsMemberNullBlankAndUnknownToCanonicalMember() {
+        val fallbackInputs = listOf(null, "", "   ", "member", "MEMBER", "  Member  ", "user", "guest")
+        fallbackInputs.forEach { raw ->
+            assertEquals("Expected canonical member for '$raw'", ACCOUNT_ROLE_MEMBER, normalizeAccountRole(raw))
             assertTrue("Expected regular role for '$raw'", isRegularUserRole(raw))
             assertFalse("Expected non-business for '$raw'", isBusinessRole(raw))
             assertFalse("Expected non-admin for '$raw'", isAdminRole(raw))
@@ -33,7 +33,11 @@ class BusinessAccountLogicTest {
     }
 
     @Test
-    fun normalizeAccountRole_classifiesBusinessAndAdminCaseInsensitively() {
+    fun normalizeAccountRole_classifiesCanonicalMemberBusinessAndAdmin() {
+        assertEquals("member", ACCOUNT_ROLE_MEMBER)
+        assertEquals("business", ACCOUNT_ROLE_BUSINESS)
+        assertEquals("admin", ACCOUNT_ROLE_ADMIN)
+
         listOf("business", "BUSINESS", "  Business  ").forEach { raw ->
             assertEquals(ACCOUNT_ROLE_BUSINESS, normalizeAccountRole(raw))
             assertTrue(isBusinessRole(raw))

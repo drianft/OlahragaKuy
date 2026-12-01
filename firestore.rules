@@ -407,7 +407,7 @@ service cloud.firestore {
           && resource.data.get('role', 'member') != 'admin'
           && changed.hasOnly(['role', 'businessName', 'businessActivatedAt', 'updatedAt'])
           && 'role' in next
-          && next.role in ['member', 'user', 'business']
+          && next.role in ['member', 'business']
           && (!('businessName' in next) || (next.businessName is string && next.businessName.size() <= 100))
           && (!('businessActivatedAt' in next) || next.businessActivatedAt is timestamp)
           && (!changed.hasAny(['businessActivatedAt']) || next.businessActivatedAt == request.time)

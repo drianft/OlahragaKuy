@@ -15,7 +15,6 @@ const val BUSINESS_VENUES_COLLECTION = "venues"
 const val VENUE_HISTORIES_COLLECTION = "venue_histories"
 
 const val ACCOUNT_ROLE_MEMBER = "member"
-const val ACCOUNT_ROLE_USER = "user"
 const val ACCOUNT_ROLE_BUSINESS = "business"
 const val ACCOUNT_ROLE_ADMIN = "admin"
 
@@ -38,13 +37,13 @@ val BusinessVenueCategories: List<String> = VenueSportFilter.entries
     .map { it.label }
 
 /**
- * Menormalkan nilai field `role` dari Firestore agar backward-compatible.
- * Nilai `null`, kosong, `"member"`, maupun `"user"` dinormalkan ke [ACCOUNT_ROLE_MEMBER].
+ * Menormalkan nilai field `role` dari Firestore ke standar kanonis
+ * (`"member"`, `"business"`, `"admin"`).
+ * Nilai `null`, kosong, maupun nilai tak dikenal dinormalkan aman ke [ACCOUNT_ROLE_MEMBER].
  */
 fun normalizeAccountRole(rawRole: String?): String = when (rawRole?.trim()?.lowercase(Locale.ROOT)) {
     ACCOUNT_ROLE_ADMIN -> ACCOUNT_ROLE_ADMIN
     ACCOUNT_ROLE_BUSINESS -> ACCOUNT_ROLE_BUSINESS
-    "", ACCOUNT_ROLE_MEMBER, ACCOUNT_ROLE_USER, null -> ACCOUNT_ROLE_MEMBER
     else -> ACCOUNT_ROLE_MEMBER
 }
 

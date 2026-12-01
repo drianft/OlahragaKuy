@@ -46,10 +46,7 @@ fun switchAccountRole(
         runOnMainThread { onError("Role admin tidak dapat diatur dari pengaturan akun.") }
         return
     }
-    if (cleanTarget != ACCOUNT_ROLE_BUSINESS &&
-        cleanTarget != ACCOUNT_ROLE_MEMBER &&
-        cleanTarget != ACCOUNT_ROLE_USER
-    ) {
+    if (cleanTarget != ACCOUNT_ROLE_BUSINESS && cleanTarget != ACCOUNT_ROLE_MEMBER) {
         runOnMainThread { onError("Jenis akun tujuan tidak valid.") }
         return
     }
