@@ -14,6 +14,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalInspectionMode
+import com.example.olahragakuy.pages.business.BusinessVenueSummary
+import com.example.olahragakuy.pages.business.isBusinessRole
+import com.example.olahragakuy.pages.business.observeOwnedBusinessVenues
+import com.example.olahragakuy.pages.business.summarizeBusinessVenues
 import com.example.olahragakuy.pages.posts.EditPostTarget
 import com.example.olahragakuy.pages.profile.admin.AdminProfileScreen
 import com.example.olahragakuy.ui.components.HomeNavTab
@@ -30,7 +35,10 @@ fun LoggedInProfileScreen(
     onEditPostRequest: ((EditPostTarget) -> Unit)? = null,
     initialRole: String = "member",
     onOpenAdminDashboard: () -> Unit = {},
+    onOpenVenueSettings: () -> Unit = {},
+    onRoleChanged: ((String) -> Unit)? = null,
 ) {
+    val isPreview = LocalInspectionMode.current
     val refreshRegistry = LocalKuyRefresh.current
     val auth = remember { FirebaseAuth.getInstance() }
     var user by remember { mutableStateOf(auth.currentUser) }
@@ -54,6 +62,9 @@ fun LoggedInProfileScreen(
         var displayName by remember { mutableStateOf(fallbackName) }
         var bio by remember { mutableStateOf("") }
         var userRole by remember(initialRole) { mutableStateOf(initialRole) }
+        var businessName by remember { mutableStateOf("") }
+        var businessSummary by remember { mutableStateOf(BusinessVenueSummary()) }
+        var isLoadingBusinessSummary by remember { mutableStateOf(false) }
         var followers by remember { mutableIntStateOf(0) }
         var followersSubCount by remember { mutableIntStateOf(0) }
         var following by remember { mutableIntStateOf(0) }
@@ -87,6 +98,8 @@ fun LoggedInProfileScreen(
                             bio = (document?.get("bio") as? String) ?: ""
                             userRole = (document?.getString("role"))
                                 ?.takeIf { it.isNotBlank() } ?: initialRole
+                            businessName = (document?.getString("businessName"))
+                                ?.trim().orEmpty()
                             followers = (document?.get("followersCount") as? Number)?.toInt() ?: 0
                             following = (document?.get("followingCount") as? Number)?.toInt() ?: 0
                             showError = false
@@ -135,6 +148,30 @@ fun LoggedInProfileScreen(
                 taggedRegistration.remove()
                 followersRegistration.remove()
                 followingRegistration.remove()
+            }
+        }
+
+        DisposableEffect(currentUser.uid, userRole, retry, isPreview) {
+            if (isPreview || !isBusinessRole(userRole)) {
+                businessSummary = BusinessVenueSummary()
+                isLoadingBusinessSummary = false
+                onDispose { }
+            } else {
+                isLoadingBusinessSummary = true
+                val registration = observeOwnedBusinessVenues(
+                    ownerUid = currentUser.uid,
+                    refreshRegistry = refreshRegistry,
+                    onUpdate = { ownedVenues ->
+                        if (auth.currentUser?.uid == currentUser.uid) {
+                            businessSummary = summarizeBusinessVenues(ownedVenues)
+                            isLoadingBusinessSummary = false
+                        }
+                    },
+                    onError = {
+                        isLoadingBusinessSummary = false
+                    },
+                )
+                onDispose { registration?.remove() }
             }
         }
 
@@ -240,6 +277,15 @@ fun LoggedInProfileScreen(
                     onDeletePost = handleDeletePost,
                     onOpenEditPost = handleOpenEditPost,
                     onEditPost = handleEditPost,
+                    userRole = userRole,
+                    businessName = businessName,
+                    businessSummary = businessSummary,
+                    isLoadingBusinessSummary = isLoadingBusinessSummary,
+                    onRoleChanged = { newRole ->
+                        userRole = newRole
+                        onRoleChanged?.invoke(newRole)
+                    },
+                    onOpenVenueSettings = onOpenVenueSettings,
                 )
             }
         }

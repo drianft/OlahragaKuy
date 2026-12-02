@@ -21,6 +21,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.olahragakuy.R
+import com.example.olahragakuy.pages.business.BusinessAccountBadge
+import com.example.olahragakuy.pages.business.BusinessVenueSummary
+import com.example.olahragakuy.pages.business.BusinessVenueSummaryCard
 
 @Composable
 internal fun ProfileHeaderSection(
@@ -44,6 +47,11 @@ internal fun ProfileHeaderSection(
     secondaryActionLabel: String = "Bagikan Profil",
     primaryActionSelected: Boolean = false,
     primaryActionEnabled: Boolean = true,
+    isBusinessAccount: Boolean = false,
+    businessName: String = "",
+    businessSummary: BusinessVenueSummary? = null,
+    isLoadingBusinessSummary: Boolean = false,
+    onOpenVenueSettings: (() -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier
@@ -71,6 +79,11 @@ internal fun ProfileHeaderSection(
             fontWeight = FontWeight.Medium,
             fontSize = 20.sp,
         )
+
+        if (isBusinessAccount) {
+            Spacer(Modifier.height(8.dp))
+            BusinessAccountBadge(businessName = businessName)
+        }
 
         Spacer(Modifier.height(28.dp))
 
@@ -144,6 +157,15 @@ internal fun ProfileHeaderSection(
                 fontFamily = Poppins,
                 fontSize = 14.sp,
                 textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(16.dp))
+        }
+
+        if (isBusinessAccount) {
+            BusinessVenueSummaryCard(
+                summary = businessSummary ?: BusinessVenueSummary(),
+                isLoading = isLoadingBusinessSummary,
+                onOpenVenueSettings = { onOpenVenueSettings?.invoke() },
             )
             Spacer(Modifier.height(16.dp))
         }

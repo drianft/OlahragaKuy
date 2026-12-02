@@ -3,11 +3,14 @@ package com.example.olahragakuy.pages.profile.user
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
+import com.example.olahragakuy.pages.business.ACCOUNT_ROLE_MEMBER
+import com.example.olahragakuy.pages.business.BusinessVenueSummary
+import com.example.olahragakuy.pages.business.isBusinessRole
 import com.example.olahragakuy.ui.components.HomeNavTab
 import com.example.olahragakuy.ui.components.KuyBottomNavBar
-import androidx.compose.runtime.saveable.rememberSaveable
 
 @Composable
 fun ProfileScreen(
@@ -36,6 +39,12 @@ fun ProfileScreen(
     onDeletePost: ((UserPost) -> Unit)? = {},
     onEditPost: ((UserPost, String) -> Unit)? = { _, _ -> },
     onOpenEditPost: ((UserPost) -> Unit)? = null,
+    userRole: String = ACCOUNT_ROLE_MEMBER,
+    businessName: String = "",
+    businessSummary: BusinessVenueSummary? = null,
+    isLoadingBusinessSummary: Boolean = false,
+    onRoleChanged: ((String) -> Unit)? = null,
+    onOpenVenueSettings: () -> Unit = {},
 ) {
     var state by rememberSaveable(stateSaver = ProfileUiState.Saver) {
         mutableStateOf(
@@ -65,7 +74,10 @@ fun ProfileScreen(
             onLogout = {
                 state = state.backToProfile()
                 onLogout()
-            }
+            },
+            currentRole = userRole,
+            currentBusinessName = businessName,
+            onRoleChanged = onRoleChanged,
         )
         ProfileSubScreen.PROFILE -> Scaffold(
             containerColor = NavyDark,
@@ -101,6 +113,11 @@ fun ProfileScreen(
                     onShareProfile = {},
                     showAdminDashboard = showAdminDashboard,
                     onAdminDashboardClick = onAdminDashboardClick,
+                    isBusinessAccount = isBusinessRole(userRole),
+                    businessName = businessName,
+                    businessSummary = businessSummary,
+                    isLoadingBusinessSummary = isLoadingBusinessSummary,
+                    onOpenVenueSettings = onOpenVenueSettings,
                 )
             }
             val contentModifier = Modifier.fillMaxSize().padding(padding)

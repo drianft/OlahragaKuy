@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavType
 import com.example.olahragakuy.ui.components.RefreshRegistry
 import com.example.olahragakuy.ui.components.KuyRefreshHost
+import com.example.olahragakuy.ui.components.addRefreshableSnapshotListener
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -36,6 +37,11 @@ import com.example.olahragakuy.pages.HomeScreen
 import com.example.olahragakuy.pages.LoginScreen
 import com.example.olahragakuy.pages.OpeningScreen
 import com.example.olahragakuy.pages.RegisterScreen
+import com.example.olahragakuy.pages.business.ACCOUNT_ROLE_MEMBER
+import com.example.olahragakuy.pages.business.BusinessVenueSettingsScreen
+import com.example.olahragakuy.pages.business.isAdminRole
+import com.example.olahragakuy.pages.business.isBusinessRole
+import com.example.olahragakuy.pages.business.normalizeAccountRole
 import com.example.olahragakuy.pages.clearGoogleCredentialState
 import com.example.olahragakuy.pages.posts.ChatScreen
 import com.example.olahragakuy.pages.posts.CreatePostScreen
@@ -111,7 +117,7 @@ fun AuthNavigation(
     val currentEntry by navController.currentBackStackEntryAsState()
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    var currentUserRole by rememberSaveable { mutableStateOf("member") }
+    var currentUserRole by rememberSaveable { mutableStateOf(ACCOUNT_ROLE_MEMBER) }
     var prefilledEmail by rememberSaveable { mutableStateOf("") }
     val auth = remember { FirebaseAuth.getInstance() }
     var currentUserUid by remember { mutableStateOf(auth.currentUser?.uid) }
@@ -183,12 +189,26 @@ fun AuthNavigation(
             RealtimeBadgeStore.reset()
             null
         }
+        val userRoleRegistration = if (uid != null) {
+            FirebaseFirestore.getInstance()
+                .collection("users")
+                .document(uid)
+                .addRefreshableSnapshotListener(refreshRegistry) { doc, error ->
+                    if (error == null && doc != null && doc.exists()) {
+                        currentUserRole = normalizeAccountRole(doc.getString("role"))
+                    }
+                }
+        } else {
+            currentUserRole = ACCOUNT_ROLE_MEMBER
+            null
+        }
         onDispose {
             catalogRegistration?.remove()
             guidedProgressRegistration?.remove()
             customWorkoutRegistration?.remove()
             streakRegistration?.remove()
             badgeRegistration?.remove()
+            userRoleRegistration?.remove()
         }
     }
 
@@ -201,7 +221,7 @@ fun AuthNavigation(
             onConsumeOpenDrinkReminder()
             return@LaunchedEffect
         }
-        val isVerifiedOrAdmin = currentUser.isEmailVerified || currentUserRole == "admin"
+        val isVerifiedOrAdmin = currentUser.isEmailVerified || isAdminRole(currentUserRole)
         if (isVerifiedOrAdmin) {
             onConsumeOpenDrinkReminder()
             if (currentRoute != "drink_reminder") {
@@ -221,7 +241,7 @@ fun AuthNavigation(
             onConsumeOpenStepTracker()
             return@LaunchedEffect
         }
-        val isVerifiedOrAdmin = currentUser.isEmailVerified || currentUserRole == "admin"
+        val isVerifiedOrAdmin = currentUser.isEmailVerified || isAdminRole(currentUserRole)
         if (isVerifiedOrAdmin) {
             onConsumeOpenStepTracker()
             if (currentRoute != "step_tracker") {
@@ -241,7 +261,7 @@ fun AuthNavigation(
             onConsumeOpenChatFromNotification()
             return@LaunchedEffect
         }
-        val isVerifiedOrAdmin = currentUser.isEmailVerified || currentUserRole == "admin"
+        val isVerifiedOrAdmin = currentUser.isEmailVerified || isAdminRole(currentUserRole)
         if (isVerifiedOrAdmin) {
             val targetRoomId = openChatRoomId?.trim().orEmpty()
             onConsumeOpenChatFromNotification()
@@ -266,7 +286,7 @@ fun AuthNavigation(
             onConsumeOpenNotificationsFromNotification()
             return@LaunchedEffect
         }
-        val isVerifiedOrAdmin = currentUser.isEmailVerified || currentUserRole == "admin"
+        val isVerifiedOrAdmin = currentUser.isEmailVerified || isAdminRole(currentUserRole)
         if (isVerifiedOrAdmin) {
             val targetPostId = openNotificationPostId?.trim().orEmpty()
             onConsumeOpenNotificationsFromNotification()
@@ -297,8 +317,8 @@ fun AuthNavigation(
                         .document(currentUser.uid)
                         .get()
                         .addOnSuccessListener { doc ->
-                            val role = doc.getString("role") ?: "member"
-                            if (role != "admin" && !currentUser.isEmailVerified) {
+                            val role = normalizeAccountRole(doc.getString("role"))
+                            if (!isAdminRole(role) && !currentUser.isEmailVerified) {
                                 FirebaseAuth.getInstance().signOut()
                                 navController.navigate("opening") {
                                     popUpTo(0) { inclusive = true }
@@ -393,6 +413,12 @@ fun AuthNavigation(
         }
     }
 
+    val navigateToBusinessVenueSettings: () -> Unit = {
+        navController.navigate("business_venue_settings") {
+            launchSingleTop = true
+        }
+    }
+
     val mainTabRoutes = remember { setOf("home", "lokasi", "latihan", "profile") }
 
     KuyRefreshHost(
@@ -471,7 +497,7 @@ fun AuthNavigation(
                 onBack = { if (!navController.popBackStack()) onExit() },
                 onRegistered = { navController.navigate("register") { launchSingleTop = true } },
                 onLoggedIn = { role ->
-                    currentUserRole = role
+                    currentUserRole = normalizeAccountRole(role)
                     navController.navigate("home") {
                         popUpTo("opening") { inclusive = true }
                     }
@@ -485,7 +511,7 @@ fun AuthNavigation(
                 onLogin = navigateToLogin,
                 onRegisteredWithEmail = { prefilledEmail = it },
                 onGoogleSignedIn = { role ->
-                    currentUserRole = role
+                    currentUserRole = normalizeAccountRole(role)
                     navController.navigate("home") {
                         popUpTo("opening") { inclusive = true }
                     }
@@ -535,9 +561,11 @@ fun AuthNavigation(
                         navigateToTab(HomeNavTab.KOMUNITAS)
                     }
                 },
-                isAdmin = currentUserRole == "admin",
+                isAdmin = isAdminRole(currentUserRole),
                 onTabSelected = navigateToTab,
                 onNavigateToChat = navigateToVenueInviteChat,
+                isBusinessAccount = isBusinessRole(currentUserRole),
+                onOpenBusinessSettings = navigateToBusinessVenueSettings,
             )
         }
         composable(
@@ -550,9 +578,16 @@ fun AuthNavigation(
             VenueFinderScreen(
                 onBack = { navController.popBackStack() },
                 initialFocusedVenueName = venueName,
-                isAdmin = currentUserRole == "admin",
+                isAdmin = isAdminRole(currentUserRole),
                 onTabSelected = navigateToTab,
                 onNavigateToChat = navigateToVenueInviteChat,
+                isBusinessAccount = isBusinessRole(currentUserRole),
+                onOpenBusinessSettings = navigateToBusinessVenueSettings,
+            )
+        }
+        composable("business_venue_settings") {
+            BusinessVenueSettingsScreen(
+                onBack = { navController.popBackStack() },
             )
         }
         composable("latihan") {
@@ -810,8 +845,12 @@ fun AuthNavigation(
                         launchSingleTop = true
                     }
                 },
+                onOpenVenueSettings = navigateToBusinessVenueSettings,
+                onRoleChanged = { newRole ->
+                    currentUserRole = normalizeAccountRole(newRole)
+                },
                 onLogout = {
-                    currentUserRole = "member"
+                    currentUserRole = ACCOUNT_ROLE_MEMBER
                     GuidedWorkoutProgressStore.reset()
                     CustomWorkoutStore.clear()
                     TrainingStreakStore.reset()
