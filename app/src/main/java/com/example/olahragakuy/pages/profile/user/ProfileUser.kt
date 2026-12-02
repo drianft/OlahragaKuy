@@ -69,8 +69,6 @@ fun ProfileScreen(
         )
         ProfileSubScreen.ACCOUNT_SETTINGS -> AccountSettingsScreen(
             onBack = { state = state.backToProfile() },
-            onChangeEmail = { /* Aksi ganti email */ },
-            onChangePassword = { /* Aksi ganti password */ },
             onLogout = {
                 state = state.backToProfile()
                 onLogout()

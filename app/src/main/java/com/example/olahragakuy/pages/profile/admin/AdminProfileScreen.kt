@@ -135,8 +135,6 @@ fun AdminProfileScreen(
         AdminProfileSubScreen.PROFILE_EDIT -> {
             AdminProfileEditScreen(
                 onBack = { activeSubScreen = AdminProfileSubScreen.PROFILE },
-                onChangeEmail = { /* Aksi ganti email */ },
-                onChangePassword = { /* Aksi ganti password */ },
                 onHistoryAction = { activeSubScreen = AdminProfileSubScreen.HISTORY_ACTION },
                 onLogout = {
                     activeSubScreen = AdminProfileSubScreen.PROFILE
