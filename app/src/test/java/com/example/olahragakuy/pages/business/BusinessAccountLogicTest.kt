@@ -67,6 +67,7 @@ class BusinessAccountLogicTest {
                 address = "",
                 coordinate = GeoCoordinate(3.5605, 98.6584),
                 imageUrl = "https://res.cloudinary.com/demo/image/upload/v1/bolakuy.jpg",
+                operatingHours = "08:00 - 23:00",
             ),
         )
         assertTrue(withoutAddress.isValid)
@@ -80,6 +81,7 @@ class BusinessAccountLogicTest {
                 address = "Jl. Jamin Ginting KM 4, Medan",
                 coordinate = GeoCoordinate(3.5682, 98.6615),
                 imageUrl = "https://res.cloudinary.com/demo/image/upload/v1/shuttle.jpg",
+                operatingHours = "06:00 - 22:00",
             ),
         )
         assertTrue(withAddress.isValid)
@@ -95,6 +97,7 @@ class BusinessAccountLogicTest {
             coordinate = DefaultUsuCoordinate,
             imageUrl = "",
             hasPendingLocalPhoto = true,
+            operatingHours = "06:00 - 22:00",
         )
 
         val beforeUpload = validateBusinessVenueForm(draftWithLocalPhoto, allowPendingLocalPhoto = true)
@@ -115,6 +118,7 @@ class BusinessAccountLogicTest {
                 address = "A".repeat(BUSINESS_VENUE_ADDRESS_MAX_LENGTH + 1),
                 coordinate = DefaultUsuCoordinate,
                 imageUrl = "",
+                operatingHours = "",
             ),
         )
         assertFalse(invalidShort.isValid)
@@ -123,6 +127,7 @@ class BusinessAccountLogicTest {
         assertNotNull(invalidShort.descriptionError)
         assertNotNull(invalidShort.addressError)
         assertNotNull(invalidShort.photoError)
+        assertNotNull(invalidShort.operatingHoursError)
 
         val invalidBlankAndTooLong = validateBusinessVenueForm(
             BusinessVenueFormInput(
@@ -131,6 +136,7 @@ class BusinessAccountLogicTest {
                 description = "D".repeat(BUSINESS_VENUE_DESC_MAX_LENGTH + 1),
                 coordinate = DefaultUsuCoordinate,
                 imageUrl = "ftp://not-http.example/photo.jpg",
+                operatingHours = "H".repeat(BUSINESS_VENUE_OPERATING_HOURS_MAX_LENGTH + 1),
             ),
         )
         assertFalse(invalidBlankAndTooLong.isValid)
@@ -138,12 +144,72 @@ class BusinessAccountLogicTest {
         assertNotNull(invalidBlankAndTooLong.categoryError)
         assertNotNull(invalidBlankAndTooLong.descriptionError)
         assertNotNull(invalidBlankAndTooLong.photoError)
+        assertNotNull(invalidBlankAndTooLong.operatingHoursError)
 
         // Pastikan seluruh kategori dari VenueSportFilter (non-ALL) diterima.
         val expectedCategories = VenueSportFilter.entries
             .filter { it != VenueSportFilter.ALL }
             .map { it.label }
         assertEquals(expectedCategories, BusinessVenueCategories)
+    }
+
+    @Test
+    fun validateBusinessVenueForm_enforcesOperatingHoursRequiredAndMaxLength() {
+        val baseInput = BusinessVenueFormInput(
+            name = "GOR Cikal USU",
+            sportCategory = "Basket",
+            description = "Lapangan basket terbuka ramah pemula di kawasan kampus USU.",
+            coordinate = DefaultUsuCoordinate,
+            imageUrl = "https://res.cloudinary.com/demo/image/upload/v1/gor.jpg",
+        )
+
+        val blankHours = validateBusinessVenueForm(baseInput.copy(operatingHours = "   "))
+        assertFalse(blankHours.isValid)
+        assertNotNull(blankHours.operatingHoursError)
+
+        val tooLongHours = validateBusinessVenueForm(
+            baseInput.copy(operatingHours = "J".repeat(BUSINESS_VENUE_OPERATING_HOURS_MAX_LENGTH + 1)),
+        )
+        assertFalse(tooLongHours.isValid)
+        assertNotNull(tooLongHours.operatingHoursError)
+
+        val exactMaxHours = validateBusinessVenueForm(
+            baseInput.copy(operatingHours = "J".repeat(BUSINESS_VENUE_OPERATING_HOURS_MAX_LENGTH)),
+        )
+        assertTrue(exactMaxHours.isValid)
+        assertNull(exactMaxHours.operatingHoursError)
+
+        val presetHours = validateBusinessVenueForm(baseInput.copy(operatingHours = "24 Jam"))
+        assertTrue(presetHours.isValid)
+        assertNull(presetHours.operatingHoursError)
+    }
+
+    @Test
+    fun validateBusinessVenueForm_enforcesDescription50WordsAnd300CharsLimit() {
+        val baseInput = BusinessVenueFormInput(
+            name = "BolaKuy Arena",
+            sportCategory = "Sepak Bola",
+            coordinate = DefaultUsuCoordinate,
+            imageUrl = "https://res.cloudinary.com/demo/image/upload/v1/bolakuy.jpg",
+            operatingHours = "08:00 - 23:00",
+        )
+
+        val exactly50Words = List(BUSINESS_VENUE_DESC_MAX_WORDS) { "kata" }.joinToString(" ")
+        val valid50Words = validateBusinessVenueForm(baseInput.copy(description = exactly50Words))
+        assertTrue(valid50Words.isValid)
+        assertNull(valid50Words.descriptionError)
+
+        val over50WordsShortChars = List(BUSINESS_VENUE_DESC_MAX_WORDS + 1) { "a" }.joinToString(" ")
+        assertTrue(over50WordsShortChars.length <= BUSINESS_VENUE_DESC_MAX_LENGTH)
+        val invalidWords = validateBusinessVenueForm(baseInput.copy(description = over50WordsShortChars))
+        assertFalse(invalidWords.isValid)
+        assertNotNull(invalidWords.descriptionError)
+
+        val over300CharsFewWords = List(10) { "b".repeat(30) }.joinToString(" ")
+        assertTrue(over300CharsFewWords.length > BUSINESS_VENUE_DESC_MAX_LENGTH)
+        val invalidChars = validateBusinessVenueForm(baseInput.copy(description = over300CharsFewWords))
+        assertFalse(invalidChars.isValid)
+        assertNotNull(invalidChars.descriptionError)
     }
 
     @Test
@@ -167,6 +233,7 @@ class BusinessAccountLogicTest {
                     description = "Lapangan futsal indoor dengan pencahayaan terang.",
                     coordinate = coord,
                     imageUrl = "https://res.cloudinary.com/demo/image/upload/v1/futsal.jpg",
+                    operatingHours = "08:00 - 23:00",
                 ),
             )
             assertFalse("Expected invalid coordinate for $coord", result.isValid)
@@ -206,6 +273,7 @@ class BusinessAccountLogicTest {
             address = "Jl. Dr. Mansyur No. 18, Medan",
             coordinate = GeoCoordinate(3.5605, 98.6584),
             imageUrl = "https://res.cloudinary.com/demo/image/upload/v1/bolakuy.jpg",
+            operatingHours = "  08:00   -  23:00  ",
         )
 
         val payload = buildCreateBusinessVenuePayload(
@@ -219,12 +287,14 @@ class BusinessAccountLogicTest {
         assertEquals("biz_uid_1", payload["createdBy"])
         assertEquals("BolaKuy Club", payload["ownerName"])
         assertEquals("Sepak Bola", payload["sportCategory"])
+        assertEquals("08:00 - 23:00", payload["operatingHours"])
         assertEquals(FieldValue.serverTimestamp(), payload["createdAt"])
         assertEquals(FieldValue.serverTimestamp(), payload["updatedAt"])
 
         val parsed = parseBusinessVenueFromMap("venue_biz_1", payload)
         assertNotNull(parsed)
         assertEquals("BolaKuy Arena", parsed!!.name)
+        assertEquals("08:00 - 23:00", parsed.operatingHours)
         assertEquals(BusinessVenueApprovalStatus.PENDING, parsed.approvalStatus)
         assertFalse(parsed.isActive)
         assertEquals("biz_uid_1", parsed.createdBy)
@@ -239,6 +309,7 @@ class BusinessAccountLogicTest {
             address = "Jl. Dr. Mansyur No. 20",
             coordinate = GeoCoordinate(3.5612, 98.6591),
             imageUrl = "https://res.cloudinary.com/demo/image/upload/v1/bolakuy_v2.jpg",
+            operatingHours = "  06:00   -  22:00 ",
         )
 
         val payload = buildEditAndResubmitBusinessVenuePayload(
@@ -248,6 +319,7 @@ class BusinessAccountLogicTest {
 
         assertEquals(false, payload["isActive"])
         assertEquals(BusinessVenueApprovalStatus.PENDING.firestoreValue, payload["approvalStatus"])
+        assertEquals("06:00 - 22:00", payload["operatingHours"])
         assertEquals(FieldValue.serverTimestamp(), payload["updatedAt"])
         assertEquals(FieldValue.delete(), payload["approvedAt"])
         assertEquals(FieldValue.delete(), payload["reviewedByUid"])
@@ -512,5 +584,213 @@ class BusinessAccountLogicTest {
         val labels = VenueHistoryAction.entries.map { historyBadgeStyleFor(it).label }
         assertTrue(labels.all { it.isNotBlank() })
         assertEquals(VenueHistoryAction.entries.size, labels.toSet().size)
+        assertEquals("Ditambahkan Admin (Aktif)", historyBadgeStyleFor(VenueHistoryAction.CREATED).label)
+    }
+
+    @Test
+    fun parseBusinessVenueFromMap_parsesOperatingHoursAndLegacyEmptyFallback() {
+        val withHours = parseBusinessVenueFromMap(
+            id = "biz_hours_1",
+            data = mapOf(
+                "name" to "BolaKuy Arena",
+                "sportCategory" to "Sepak Bola",
+                "description" to "Lapangan sepak bola ramah pemula.",
+                "latitude" to 3.5605,
+                "longitude" to 98.6584,
+                "operatingHours" to "  24   Jam  ",
+                "isActive" to true,
+                "approvalStatus" to "approved",
+            ),
+        )
+        assertNotNull(withHours)
+        assertEquals("24 Jam", withHours!!.operatingHours)
+
+        val legacyWithoutHours = parseBusinessVenueFromMap(
+            id = "biz_legacy_hours",
+            data = mapOf(
+                "name" to "Lapangan Lama",
+                "sportCategory" to "Basket",
+                "description" to "Lapangan basket tanpa field jam operasional.",
+                "latitude" to 3.5646,
+                "longitude" to 98.6562,
+                "isActive" to true,
+            ),
+        )
+        assertNotNull(legacyWithoutHours)
+        assertEquals("", legacyWithoutHours!!.operatingHours)
+    }
+
+    @Test
+    fun historyBadgeStyleForItem_distinguishesAdminDirectEditFromBusinessEdit() {
+        val adminDirectEdit = VenueHistoryItem(
+            id = "h_admin_edit",
+            venueId = "v1",
+            venueName = "BolaKuy Arena",
+            sportCategory = "Sepak Bola",
+            ownerUid = "biz_1",
+            action = VenueHistoryAction.EDITED,
+            actorUid = "admin_1",
+            actorName = "Admin OlahragaKuy",
+            note = ADMIN_DIRECT_EDIT_HISTORY_NOTE,
+            createdAtMillis = 5_000L,
+        )
+        val businessEdit = adminDirectEdit.copy(
+            id = "h_biz_edit",
+            actorUid = "biz_1",
+            actorName = "BolaKuy Sport Club",
+            note = "Perubahan data lokasi diajukan kembali untuk persetujuan Admin.",
+        )
+
+        assertTrue(isAdminDirectEditHistory(adminDirectEdit))
+        assertFalse(isAdminDirectEditHistory(businessEdit))
+        assertEquals("Diedit Admin (Aktif)", historyBadgeStyleFor(adminDirectEdit).label)
+        assertEquals("Diedit (Menunggu ACC Ulang)", historyBadgeStyleFor(businessEdit).label)
+    }
+
+    @Test
+    fun matchesVenueHistoryStatusFilter_classifiesEveryActionCorrectly() {
+        fun item(action: VenueHistoryAction, note: String = "") = VenueHistoryItem(
+            id = "h_${action.name}",
+            venueId = "v1",
+            venueName = "Venue",
+            sportCategory = "Basket",
+            ownerUid = "owner_1",
+            action = action,
+            actorUid = "actor_1",
+            actorName = "Aktor",
+            note = note,
+            createdAtMillis = 1_000L,
+        )
+
+        val created = item(VenueHistoryAction.CREATED, "Lokasi ditambahkan langsung oleh Admin.")
+        val submitted = item(VenueHistoryAction.SUBMITTED, "Pengajuan baru.")
+        val bizEdited = item(VenueHistoryAction.EDITED, "Pengajuan edit ulang pemilik bisnis.")
+        val adminEdited = item(VenueHistoryAction.EDITED, ADMIN_DIRECT_EDIT_HISTORY_NOTE)
+        val approved = item(VenueHistoryAction.APPROVED, "Disetujui Admin.")
+        val rejected = item(VenueHistoryAction.REJECTED, "Foto buram.")
+        val deleted = item(VenueHistoryAction.DELETED, "Lokasi dinonaktifkan.")
+        val cancelled = item(VenueHistoryAction.CANCELLED, "Dibatalkan pemilik.")
+
+        val allItems = listOf(created, submitted, bizEdited, adminEdited, approved, rejected, deleted, cancelled)
+
+        // ALL mencakup semua aksi termasuk DELETED dan CANCELLED
+        assertTrue(allItems.all { matchesVenueHistoryStatusFilter(it, VenueHistoryStatusFilter.ALL) })
+
+        // PENDING_ACC hanya SUBMITTED & EDITED akun bisnis
+        assertEquals(
+            listOf(submitted, bizEdited),
+            allItems.filter { matchesVenueHistoryStatusFilter(it, VenueHistoryStatusFilter.PENDING_ACC) },
+        )
+
+        // APPROVED mencakup APPROVED, CREATED, dan edit langsung Admin (bukan PENDING_ACC)
+        assertEquals(
+            listOf(created, adminEdited, approved),
+            allItems.filter { matchesVenueHistoryStatusFilter(it, VenueHistoryStatusFilter.APPROVED) },
+        )
+
+        // REJECTED hanya REJECTED
+        assertEquals(
+            listOf(rejected),
+            allItems.filter { matchesVenueHistoryStatusFilter(it, VenueHistoryStatusFilter.REJECTED) },
+        )
+    }
+
+    @Test
+    fun filterVenueHistories_combinesCaseInsensitiveSearchStatusFilterAndNewestOrder() {
+        val h1OldApproved = VenueHistoryItem(
+            id = "h1",
+            venueId = "v1",
+            venueName = "BolaKuy Arena",
+            sportCategory = "Sepak Bola",
+            ownerUid = "biz_1",
+            action = VenueHistoryAction.APPROVED,
+            actorUid = "admin_1",
+            actorName = "Admin Medan",
+            note = "Lokasi aktif di peta.",
+            createdAtMillis = 1_000L,
+        )
+        val h2NewAdminEdit = VenueHistoryItem(
+            id = "h2",
+            venueId = "v1",
+            venueName = "BolaKuy Arena",
+            sportCategory = "Sepak Bola",
+            ownerUid = "biz_1",
+            action = VenueHistoryAction.EDITED,
+            actorUid = "admin_1",
+            actorName = "Admin Medan",
+            note = ADMIN_DIRECT_EDIT_HISTORY_NOTE,
+            createdAtMillis = 4_000L,
+        )
+        val h3BizSubmit = VenueHistoryItem(
+            id = "h3",
+            venueId = "v2",
+            venueName = "Medan Shuttle Hall",
+            sportCategory = "Badminton",
+            ownerUid = "biz_2",
+            action = VenueHistoryAction.SUBMITTED,
+            actorUid = "biz_2",
+            actorName = "Pengelola Shuttle",
+            note = "Menunggu tinjauan jadwal baru.",
+            createdAtMillis = 3_000L,
+        )
+        val h4Rejected = VenueHistoryItem(
+            id = "h4",
+            venueId = "v3",
+            venueName = "KuyFit Studio",
+            sportCategory = "Gym",
+            ownerUid = "biz_3",
+            action = VenueHistoryAction.REJECTED,
+            actorUid = "admin_2",
+            actorName = "Moderator Utama",
+            note = "Foto depan buram, mohon ganti.",
+            createdAtMillis = 2_000L,
+        )
+
+        val histories = listOf(h1OldApproved, h4Rejected, h3BizSubmit, h2NewAdminEdit)
+
+        // Semua terurut terbaru di atas
+        assertEquals(
+            listOf("h2", "h3", "h4", "h1"),
+            filterVenueHistories(histories).map { it.id },
+        )
+
+        // Pencarian nama + status APPROVED -> h2 lebih baru daripada h1
+        assertEquals(
+            listOf("h2", "h1"),
+            filterVenueHistories(
+                items = histories,
+                query = "bolakuy",
+                statusFilter = VenueHistoryStatusFilter.APPROVED,
+            ).map { it.id },
+        )
+
+        // Pencarian kategori + aktor (multi-token case-insensitive) pada PENDING_ACC
+        assertEquals(
+            listOf("h3"),
+            filterVenueHistories(
+                items = histories,
+                query = "BADMINTON pengelola",
+                statusFilter = VenueHistoryStatusFilter.PENDING_ACC,
+            ).map { it.id },
+        )
+
+        // Pencarian catatan penolakan pada REJECTED
+        assertEquals(
+            listOf("h4"),
+            filterVenueHistories(
+                items = histories,
+                query = "foto buram moderator",
+                statusFilter = VenueHistoryStatusFilter.REJECTED,
+            ).map { it.id },
+        )
+
+        // Kombinasi tidak cocok -> kosong
+        assertTrue(
+            filterVenueHistories(
+                items = histories,
+                query = "bolakuy",
+                statusFilter = VenueHistoryStatusFilter.REJECTED,
+            ).isEmpty(),
+        )
     }
 }

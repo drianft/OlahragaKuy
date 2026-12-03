@@ -789,7 +789,7 @@ service cloud.firestore {
         ])
         && hasOnlyAllowedFields([
           'name', 'sportCategory', 'shortDescription', 'description',
-          'imageUrl', 'latitude', 'longitude', 'address',
+          'imageUrl', 'latitude', 'longitude', 'address', 'operatingHours',
           'isActive', 'createdBy', 'ownerName', 'approvalStatus',
           'createdAt', 'approvedAt', 'updatedAt',
           'reviewedByUid', 'reviewedByName', 'rejectionReason',
@@ -813,6 +813,7 @@ service cloud.firestore {
         && data.longitude >= -180
         && data.longitude <= 180
         && (!('address' in data) || (data.address is string && data.address.size() <= 300))
+        && (!('operatingHours' in data) || (data.operatingHours is string && data.operatingHours.size() <= 100))
         && data.isActive is bool
         && data.createdBy is string
         && data.createdBy.size() > 0
@@ -838,7 +839,7 @@ service cloud.firestore {
         ])
         && hasOnlyAllowedFields([
           'name', 'sportCategory', 'shortDescription', 'description',
-          'imageUrl', 'latitude', 'longitude', 'address',
+          'imageUrl', 'latitude', 'longitude', 'address', 'operatingHours',
           'isActive', 'approvalStatus', 'createdBy', 'ownerName',
           'createdAt', 'updatedAt'
         ])
@@ -860,6 +861,7 @@ service cloud.firestore {
         && data.longitude >= -180
         && data.longitude <= 180
         && (!('address' in data) || (data.address is string && data.address.size() <= 200))
+        && (!('operatingHours' in data) || (data.operatingHours is string && data.operatingHours.size() <= 100))
         && (!('ownerName' in data) || (data.ownerName is string && data.ownerName.size() <= 100))
         && data.isActive == false
         && data.approvalStatus == 'pending'
@@ -888,7 +890,7 @@ service cloud.firestore {
       let changed = next.diff(resource.data).affectedKeys();
       return changed.hasOnly([
           'name', 'sportCategory', 'shortDescription', 'description',
-          'imageUrl', 'latitude', 'longitude', 'address', 'ownerName',
+          'imageUrl', 'latitude', 'longitude', 'address', 'operatingHours', 'ownerName',
           'isActive', 'approvalStatus', 'updatedAt',
           'approvedAt', 'reviewedByUid', 'reviewedByName', 'rejectionReason'
         ])
@@ -912,6 +914,7 @@ service cloud.firestore {
         && next.longitude >= -180
         && next.longitude <= 180
         && (!('address' in next) || (next.address is string && next.address.size() <= 200))
+        && (!('operatingHours' in next) || (next.operatingHours is string && next.operatingHours.size() <= 100))
         && (!('ownerName' in next) || (next.ownerName is string && next.ownerName.size() <= 100))
         && next.isActive == false
         && next.approvalStatus == 'pending'
@@ -957,7 +960,7 @@ service cloud.firestore {
             && data.ownerUid == request.auth.uid
             && data.action in ['SUBMITTED', 'EDITED', 'CANCELLED', 'DELETED'])
           || (isAdmin()
-            && data.action in ['APPROVED', 'REJECTED'])
+            && data.action in ['CREATED', 'EDITED', 'DELETED', 'APPROVED', 'REJECTED'])
         );
     }
 
@@ -969,7 +972,7 @@ service cloud.firestore {
         ])
         && hasOnlyAllowedFields([
           'name', 'sportCategory', 'shortDescription', 'description',
-          'imageUrl', 'latitude', 'longitude', 'address',
+          'imageUrl', 'latitude', 'longitude', 'address', 'operatingHours',
           'requestedByUid', 'requestedByName', 'status', 'createdAt'
         ])
         && data.name is string
@@ -990,6 +993,7 @@ service cloud.firestore {
         && data.longitude >= -180
         && data.longitude <= 180
         && (!('address' in data) || (data.address is string && data.address.size() <= 300))
+        && (!('operatingHours' in data) || (data.operatingHours is string && data.operatingHours.size() <= 100))
         && data.requestedByUid is string
         && data.requestedByUid == request.auth.uid
         && data.requestedByName is string

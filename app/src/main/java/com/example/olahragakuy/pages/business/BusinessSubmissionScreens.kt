@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -80,6 +82,15 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.SubcomposeAsyncImage
 import com.example.olahragakuy.pages.venuefinder.DefaultUsuCoordinate
 import com.example.olahragakuy.pages.venuefinder.GeoCoordinate
+import com.example.olahragakuy.pages.venuefinder.VENUE_DESCRIPTION_MAX_CHARS
+import com.example.olahragakuy.pages.venuefinder.VENUE_DESCRIPTION_MAX_WORDS
+import com.example.olahragakuy.pages.venuefinder.VENUE_OPERATING_HOURS_MAX_LENGTH
+import com.example.olahragakuy.pages.venuefinder.VenueOperatingHoursPresets
+import com.example.olahragakuy.pages.venuefinder.countVenueDescriptionWords
+import com.example.olahragakuy.pages.venuefinder.createAdminVenueDirect
+import com.example.olahragakuy.pages.venuefinder.isVenueDescriptionWithinLimit
+import com.example.olahragakuy.pages.venuefinder.normalizeOperatingHours
+import com.example.olahragakuy.pages.venuefinder.updateAdminVenueDirect
 import com.example.olahragakuy.ui.components.KuyBackButton
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
@@ -211,7 +222,7 @@ fun BusinessSubmissionListScreen(
 }
 
 @Composable
-private fun AddLocationBannerButton(
+internal fun AddLocationBannerButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -394,11 +405,14 @@ private fun SubmissionStatusPill(
 }
 
 /**
- * Form **`Tambah Lokasi`** (`editingVenue == null`) dan **`Edit Lokasi`** (`editingVenue != null`):
- * - Validasi penuh melalui [validateBusinessVenueForm].
+ * Form **`Tambah Lokasi`** (`editingVenue == null`) dan **`Edit Lokasi`** (`editingVenue != null`)
+ * yang digunakan bersama oleh Akun Bisnis (pengajuan moderasi) dan Admin (`isAdmin = true`,
+ * langsung aktif tanpa antrean pending):
+ * - Validasi penuh melalui [validateBusinessVenueForm] (termasuk jam operasional wajib &
+ *   batas deskripsi 50 kata / 300 karakter dengan live counter).
  * - Upload foto via `ActivityResultContracts.PickVisualMedia` → [uploadBusinessVenuePhoto].
  * - Pilih koordinat presisi melalui [BusinessMapPinPickerDialog].
- * - Banner info re-approval saat mengedit venue aktif.
+ * - Banner info re-approval hanya tampil saat Akun Bisnis mengedit venue aktif.
  */
 @Composable
 fun BusinessVenueFormScreen(
@@ -406,6 +420,7 @@ fun BusinessVenueFormScreen(
     onSubmitted: () -> Unit,
     modifier: Modifier = Modifier,
     editingVenue: BusinessVenueItem? = null,
+    isAdmin: Boolean = false,
 ) {
     val context = LocalContext.current
     val isPreview = LocalInspectionMode.current
@@ -422,6 +437,9 @@ fun BusinessVenueFormScreen(
                 if (isSupportedBusinessCategory(raw)) canonicalBusinessCategory(raw) else ""
             }.orEmpty(),
         )
+    }
+    var operatingHours by rememberSaveable(editingVenue?.id) {
+        mutableStateOf(editingVenue?.operatingHours.orEmpty())
     }
     var description by rememberSaveable(editingVenue?.id) {
         mutableStateOf(editingVenue?.description.orEmpty())
@@ -461,6 +479,7 @@ fun BusinessVenueFormScreen(
         coordinate = selectedCoordinate,
         imageUrl = uploadedPhotoUrl,
         hasPendingLocalPhoto = isUploadingPhoto,
+        operatingHours = operatingHours,
     )
     val validation = remember(formInput) {
         validateBusinessVenueForm(input = formInput, allowPendingLocalPhoto = false)
@@ -541,17 +560,22 @@ fun BusinessVenueFormScreen(
             fontSize = 24.sp,
         )
         Text(
-            text = if (isEditMode) {
-                "Perbarui detail lokasi olahraga Anda lalu kirim untuk ditinjau Admin."
-            } else {
-                "Lengkapi informasi lokasi olahraga untuk ditampilkan di peta OlahragaKuy."
+            text = when {
+                isAdmin && isEditMode ->
+                    "Perbarui detail lokasi olahraga. Perubahan akan langsung aktif di peta."
+                isAdmin ->
+                    "Tambahkan lokasi olahraga baru agar langsung aktif tampil di peta OlahragaKuy."
+                isEditMode ->
+                    "Perbarui detail lokasi olahraga Anda lalu kirim untuk ditinjau Admin."
+                else ->
+                    "Lengkapi informasi lokasi olahraga untuk ditampilkan di peta OlahragaKuy."
             },
             color = HomeText.copy(alpha = 0.78f),
             fontFamily = Poppins,
             fontSize = 13.sp,
         )
 
-        if (isEditingActiveVenue) {
+        if (!isAdmin && isEditingActiveVenue) {
             Spacer(Modifier.height(14.dp))
             Surface(
                 shape = RoundedCornerShape(14.dp),
@@ -705,23 +729,109 @@ fun BusinessVenueFormScreen(
 
         Spacer(Modifier.height(14.dp))
 
-        // Deskripsi
-        BusinessFormFieldLabel(text = "Deskripsi Lokasi *")
+        // Jam Operasional (preset cepat 1-tap + input custom)
+        BusinessFormFieldLabel(text = "Jam Operasional *")
+        FlowRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val normalizedCurrentHours = normalizeOperatingHours(operatingHours)
+            VenueOperatingHoursPresets.forEach { preset ->
+                val isSelected = normalizedCurrentHours.equals(preset, ignoreCase = true)
+                Surface(
+                    onClick = {
+                        if (!isSubmitting) {
+                            operatingHours = preset
+                            submitError = null
+                        }
+                    },
+                    shape = RoundedCornerShape(50),
+                    color = if (isSelected) {
+                        HomeOrange.copy(alpha = 0.2f)
+                    } else {
+                        KuyNavy.copy(alpha = 0.7f)
+                    },
+                    border = BorderStroke(
+                        width = if (isSelected) 1.4.dp else 1.dp,
+                        color = if (isSelected) HomeOrange else HomeBlue,
+                    ),
+                ) {
+                    Text(
+                        text = preset,
+                        color = if (isSelected) HomeOrange else HomeText.copy(alpha = 0.88f),
+                        fontFamily = Poppins,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
         OutlinedTextField(
-            value = description,
+            value = operatingHours,
             onValueChange = { next ->
-                if (next.length <= BUSINESS_VENUE_DESC_MAX_LENGTH) {
-                    description = next
+                if (next.length <= VENUE_OPERATING_HOURS_MAX_LENGTH) {
+                    operatingHours = next
                     submitError = null
                 }
             },
             enabled = !isSubmitting,
-            minLines = 4,
-            maxLines = 6,
-            isError = showValidationErrors && validation.descriptionError != null,
+            singleLine = true,
+            isError = showValidationErrors && validation.operatingHoursError != null,
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Rounded.Schedule,
+                    contentDescription = null,
+                    tint = HomeOrange,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
             placeholder = {
                 Text(
-                    text = "Jelaskan fasilitas, jam buka, dan suasana tempat olahraga...",
+                    text = "Contoh: 06:00 - 22:00 WIB atau 24 Jam",
+                    fontFamily = Poppins,
+                    fontSize = 13.5.sp,
+                    color = KuyText.copy(alpha = 0.45f),
+                )
+            },
+            supportingText = {
+                val err = if (showValidationErrors) validation.operatingHoursError else null
+                Text(
+                    text = err ?: "${operatingHours.trim().length}/$VENUE_OPERATING_HOURS_MAX_LENGTH",
+                    color = if (err != null) KuyError else KuyText.copy(alpha = 0.55f),
+                    fontFamily = Poppins,
+                    fontSize = 11.sp,
+                )
+            },
+            textStyle = TextStyle(color = Color.White, fontFamily = Poppins, fontSize = 14.sp),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            shape = RoundedCornerShape(14.dp),
+            colors = businessFormTextFieldColors(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Spacer(Modifier.height(10.dp))
+
+        // Deskripsi (maks 50 kata / 300 karakter + live counter)
+        val descWordCount = countVenueDescriptionWords(description)
+        val isDescOverLimit = !isVenueDescriptionWithinLimit(description)
+        BusinessFormFieldLabel(text = "Deskripsi Lokasi *")
+        OutlinedTextField(
+            value = description,
+            onValueChange = { next ->
+                description = next
+                submitError = null
+            },
+            enabled = !isSubmitting,
+            minLines = 4,
+            maxLines = 6,
+            isError = isDescOverLimit || (showValidationErrors && validation.descriptionError != null),
+            placeholder = {
+                Text(
+                    text = "Jelaskan fasilitas dan suasana tempat olahraga (maks. 50 kata)...",
                     fontFamily = Poppins,
                     fontSize = 13.5.sp,
                     color = KuyText.copy(alpha = 0.45f),
@@ -729,12 +839,29 @@ fun BusinessVenueFormScreen(
             },
             supportingText = {
                 val err = if (showValidationErrors) validation.descriptionError else null
-                Text(
-                    text = err ?: "${description.trim().length}/$BUSINESS_VENUE_DESC_MAX_LENGTH",
-                    color = if (err != null) KuyError else KuyText.copy(alpha = 0.55f),
-                    fontFamily = Poppins,
-                    fontSize = 11.sp,
-                )
+                val counterText = "$descWordCount/$VENUE_DESCRIPTION_MAX_WORDS kata • " +
+                    "${description.length}/$VENUE_DESCRIPTION_MAX_CHARS"
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = err.orEmpty(),
+                        color = KuyError,
+                        fontFamily = Poppins,
+                        fontSize = 11.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = counterText,
+                        color = if (isDescOverLimit) KuyError else KuyText.copy(alpha = 0.6f),
+                        fontFamily = Poppins,
+                        fontWeight = if (isDescOverLimit) FontWeight.SemiBold else FontWeight.Normal,
+                        fontSize = 11.sp,
+                    )
+                }
             },
             textStyle = TextStyle(color = Color.White, fontFamily = Poppins, fontSize = 14.sp),
             shape = RoundedCornerShape(14.dp),
@@ -883,7 +1010,7 @@ fun BusinessVenueFormScreen(
 
         Spacer(Modifier.height(22.dp))
 
-        // Tombol Oranye Penuh: "Request" / "Simpan & Ajukan Ulang"
+        // Tombol Oranye Penuh: mode Admin (langsung aktif) vs Business (pengajuan moderasi)
         Button(
             onClick = {
                 if (isSubmitting || isUploadingPhoto) return@Button
@@ -898,7 +1025,45 @@ fun BusinessVenueFormScreen(
                     return@Button
                 }
                 isSubmitting = true
-                if (editingVenue == null) {
+                if (isAdmin) {
+                    if (editingVenue == null) {
+                        createAdminVenueDirect(
+                            input = formInput,
+                            onSuccess = {
+                                isSubmitting = false
+                                Toast.makeText(
+                                    context,
+                                    "Lokasi berhasil disimpan dan langsung aktif di peta.",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                                onSubmitted()
+                            },
+                            onError = { message ->
+                                isSubmitting = false
+                                submitError = message
+                            },
+                        )
+                    } else {
+                        updateAdminVenueDirect(
+                            venueId = editingVenue.id,
+                            ownerUid = editingVenue.createdBy,
+                            input = formInput,
+                            onSuccess = {
+                                isSubmitting = false
+                                Toast.makeText(
+                                    context,
+                                    "Perubahan lokasi berhasil disimpan.",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                                onSubmitted()
+                            },
+                            onError = { message ->
+                                isSubmitting = false
+                                submitError = message
+                            },
+                        )
+                    }
+                } else if (editingVenue == null) {
                     submitBusinessVenue(
                         input = formInput,
                         onSuccess = {
@@ -962,7 +1127,12 @@ fun BusinessVenueFormScreen(
                 )
             } else {
                 Text(
-                    text = if (isEditMode) "Simpan & Ajukan Ulang" else "Request",
+                    text = when {
+                        isAdmin && isEditMode -> "Simpan Perubahan"
+                        isAdmin -> "Simpan & Aktifkan"
+                        isEditMode -> "Simpan & Ajukan Ulang"
+                        else -> "Request"
+                    },
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
@@ -1299,6 +1469,10 @@ fun BusinessSubmissionDetailScreen(
                 HorizontalDivider(color = HomeBlue.copy(alpha = 0.75f))
                 SubmissionDetailRow(label = "Nama Lokasi", value = venue.name)
                 SubmissionDetailRow(label = "Kategori", value = venue.sportCategory)
+                SubmissionDetailRow(
+                    label = "Jam Operasional",
+                    value = venue.operatingHours.ifBlank { "-" },
+                )
                 if (venue.address.isNotBlank()) {
                     SubmissionDetailRow(label = "Alamat", value = venue.address)
                 }
@@ -1689,13 +1863,25 @@ private fun BusinessSubmissionListScreenPreview() {
     }
 }
 
-@Preview(name = "Form Tambah Lokasi", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Form Tambah Lokasi - Business", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun BusinessVenueFormScreenCreatePreview() {
     OlahragaKuyTheme {
         BusinessVenueFormScreen(
             onBack = {},
             onSubmitted = {},
+        )
+    }
+}
+
+@Preview(name = "Form Tambah Lokasi - Admin", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun BusinessVenueFormScreenAdminCreatePreview() {
+    OlahragaKuyTheme {
+        BusinessVenueFormScreen(
+            onBack = {},
+            onSubmitted = {},
+            isAdmin = true,
         )
     }
 }

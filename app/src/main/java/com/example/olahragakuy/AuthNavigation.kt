@@ -566,6 +566,7 @@ fun AuthNavigation(
                 onNavigateToChat = navigateToVenueInviteChat,
                 isBusinessAccount = isBusinessRole(currentUserRole),
                 onOpenBusinessSettings = navigateToBusinessVenueSettings,
+                returnDirectlyOnDetailBack = false,
             )
         }
         composable(
@@ -583,10 +584,12 @@ fun AuthNavigation(
                 onNavigateToChat = navigateToVenueInviteChat,
                 isBusinessAccount = isBusinessRole(currentUserRole),
                 onOpenBusinessSettings = navigateToBusinessVenueSettings,
+                returnDirectlyOnDetailBack = true,
             )
         }
         composable("business_venue_settings") {
             BusinessVenueSettingsScreen(
+                isAdmin = isAdminRole(currentUserRole),
                 onBack = { navController.popBackStack() },
             )
         }

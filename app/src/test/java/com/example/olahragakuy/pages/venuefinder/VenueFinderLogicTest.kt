@@ -636,6 +636,84 @@ class VenueFinderLogicTest {
     }
 
     @Test
+    fun parseVenueFromMap_parsesOperatingHoursAndFallsBackSafelyForLegacyDocs() {
+        val withHours = parseVenueFromMap(
+            id = "v_hours",
+            data = mapOf(
+                "name" to "BolaKuy Arena",
+                "latitude" to 3.5605,
+                "longitude" to 98.6584,
+                "operatingHours" to "  08:00   - \n 23:00  WIB ",
+            ),
+        )
+        assertNotNull(withHours)
+        assertEquals("08:00 - 23:00 WIB", withHours!!.operatingHours)
+
+        val withoutHours = parseVenueFromMap(
+            id = "v_legacy",
+            data = mapOf(
+                "name" to "Lapangan Lama",
+                "latitude" to 3.5646,
+                "longitude" to 98.6562,
+            ),
+        )
+        assertNotNull(withoutHours)
+        assertEquals("", withoutHours!!.operatingHours)
+
+        val nonStringHours = parseVenueFromMap(
+            id = "v_bad_hours",
+            data = mapOf(
+                "name" to "Lapangan Format Lama",
+                "latitude" to 3.5646,
+                "longitude" to 98.6562,
+                "operatingHours" to 24,
+            ),
+        )
+        assertNotNull(nonStringHours)
+        assertEquals("", nonStringHours!!.operatingHours)
+    }
+
+    @Test
+    fun countVenueDescriptionWords_handlesBlankMultipleSpacesAndNewlines() {
+        assertEquals(0, countVenueDescriptionWords(""))
+        assertEquals(0, countVenueDescriptionWords("   \n\t  "))
+        assertEquals(1, countVenueDescriptionWords("  Lapangan  "))
+        assertEquals(6, countVenueDescriptionWords("Lapangan   basket\nramah\tpemula  di  USU"))
+    }
+
+    @Test
+    fun isVenueDescriptionWithinLimit_enforces50WordsAnd300CharsBoundaries() {
+        val exactly50Words = List(VENUE_DESCRIPTION_MAX_WORDS) { "kata" }.joinToString(" ")
+        assertEquals(50, countVenueDescriptionWords(exactly50Words))
+        assertTrue(exactly50Words.length <= VENUE_DESCRIPTION_MAX_CHARS)
+        assertTrue(isVenueDescriptionWithinLimit(exactly50Words))
+
+        val fiftyOneWordsShort = List(VENUE_DESCRIPTION_MAX_WORDS + 1) { "a" }.joinToString(" ")
+        assertEquals(51, countVenueDescriptionWords(fiftyOneWordsShort))
+        assertTrue(fiftyOneWordsShort.length <= VENUE_DESCRIPTION_MAX_CHARS)
+        assertFalse(isVenueDescriptionWithinLimit(fiftyOneWordsShort))
+
+        val exactly300Chars = "a".repeat(VENUE_DESCRIPTION_MAX_CHARS)
+        assertTrue(isVenueDescriptionWithinLimit(exactly300Chars))
+
+        val over300CharsFewWords = List(10) { "a".repeat(30) }.joinToString(" ")
+        assertEquals(10, countVenueDescriptionWords(over300CharsFewWords))
+        assertTrue(over300CharsFewWords.length > VENUE_DESCRIPTION_MAX_CHARS)
+        assertFalse(isVenueDescriptionWithinLimit(over300CharsFewWords))
+    }
+
+    @Test
+    fun normalizeOperatingHours_collapsesWhitespaceAndCapsAt100Chars() {
+        assertEquals("", normalizeOperatingHours("   \n\t  "))
+        assertEquals("06:00 - 22:00 WIB", normalizeOperatingHours("  06:00   - \n 22:00\tWIB  "))
+
+        val overLimit = "08:00 - 22:00 " + "A".repeat(VENUE_OPERATING_HOURS_MAX_LENGTH)
+        val normalized = normalizeOperatingHours(overLimit)
+        assertEquals(VENUE_OPERATING_HOURS_MAX_LENGTH, normalized.length)
+        assertTrue(normalized.startsWith("08:00 - 22:00 A"))
+    }
+
+    @Test
     fun parseVenueInviteMap_parsesValidMapAndSafelyReturnsNullWhenMissingOrMalformed() {
         val parsed = parseVenueInviteMap(
             mapOf(

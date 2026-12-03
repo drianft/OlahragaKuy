@@ -273,6 +273,37 @@ fun buildShortDescription(
 }
 
 /**
+ * Menghitung jumlah kata pada teks deskripsi venue yang dipisahkan spasi atau baris baru.
+ * String kosong atau hanya berisi spasi mengembalikan `0`.
+ */
+fun countVenueDescriptionWords(text: String): Int {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) return 0
+    return trimmed.split(WhitespaceRegex).count { it.isNotEmpty() }
+}
+
+/**
+ * Memastikan teks deskripsi venue tidak melebihi batas [maxWords] kata dan [maxChars] karakter.
+ */
+fun isVenueDescriptionWithinLimit(
+    text: String,
+    maxWords: Int = VENUE_DESCRIPTION_MAX_WORDS,
+    maxChars: Int = VENUE_DESCRIPTION_MAX_CHARS,
+): Boolean {
+    val trimmed = text.trim()
+    return trimmed.length <= maxChars && countVenueDescriptionWords(trimmed) <= maxWords
+}
+
+/**
+ * Merapikan spasi berlebih pada jam operasional dan membatasinya hingga [VENUE_OPERATING_HOURS_MAX_LENGTH]
+ * karakter sesuai aturan keamanan Firestore.
+ */
+fun normalizeOperatingHours(raw: String): String =
+    raw.trim()
+        .replace(WhitespaceRegex, " ")
+        .take(VENUE_OPERATING_HOURS_MAX_LENGTH)
+
+/**
  * Parser defensif untuk dokumen Firestore pada koleksi `venues`.
  *
  * Aman menghadapi field opsional kosong, otomatis mengisi `shortDescription` dari `description`,
@@ -305,6 +336,9 @@ fun parseVenueFromMap(
         data["image"],
     ).orEmpty()
     val address = firstNonBlankString(data["address"], data["alamat"]).orEmpty()
+    val operatingHours = normalizeOperatingHours(
+        firstNonBlankString(data["operatingHours"]).orEmpty(),
+    )
     val isActive = parseBooleanOrDefault(data["isActive"], defaultValue = true)
     val createdBy = firstNonBlankString(data["createdBy"]).orEmpty()
 
@@ -320,6 +354,7 @@ fun parseVenueFromMap(
         address = address,
         isActive = isActive,
         createdBy = createdBy,
+        operatingHours = operatingHours,
     )
 }
 

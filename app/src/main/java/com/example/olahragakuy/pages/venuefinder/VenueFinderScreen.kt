@@ -20,7 +20,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -72,6 +71,7 @@ fun VenueFinderScreen(
     onNavigateToChat: (VenueChatTarget) -> Unit = {},
     isBusinessAccount: Boolean = false,
     onOpenBusinessSettings: (() -> Unit)? = null,
+    returnDirectlyOnDetailBack: Boolean = false,
 ) {
     val refreshRegistry = com.example.olahragakuy.ui.components.LocalKuyRefresh.current
     val isPreview = LocalInspectionMode.current
@@ -97,13 +97,10 @@ fun VenueFinderScreen(
     }
     var showSearchDropdown by rememberSaveable { mutableStateOf(false) }
     var showFilterSheet by rememberSaveable { mutableStateOf(false) }
-    var showAdminDashboard by rememberSaveable { mutableStateOf(false) }
-    var pendingVenueRequests by remember {
-        mutableStateOf(if (isPreview && isAdmin) SampleVenueLocationRequests else emptyList())
+    var pendingAdminRequestCount by remember {
+        mutableIntStateOf(if (isPreview && isAdmin) SampleVenueLocationRequests.size else 0)
     }
-    var isLoadingVenueRequests by remember { mutableStateOf(false) }
-    var venueRequestsError by remember { mutableStateOf<String?>(null) }
-    var venueRequestsRetryNonce by remember { mutableIntStateOf(0) }
+    var isDetailExpanded by remember(uiState.selectedVenue?.id) { mutableStateOf(true) }
     var hasAppliedInitialFocus by rememberSaveable(initialFocusedVenueName) { mutableStateOf(false) }
     var hasAutoCenteredInitialUser by rememberSaveable(initialFocusedVenueName) {
         mutableStateOf(hasInitialVenueTarget)
@@ -223,26 +220,20 @@ fun VenueFinderScreen(
             )
         }
 
-        // Khusus Admin: amati pengajuan lokasi bisnis berstatus PENDING secara real-time.
-        DisposableEffect(isAdmin, venueRequestsRetryNonce) {
+        // Khusus Admin: amati jumlah pengajuan lokasi bisnis berstatus PENDING secara real-time
+        // untuk badge merah pada tombol Kelola Lokasi di header.
+        DisposableEffect(isAdmin) {
             if (!isAdmin) {
-                pendingVenueRequests = emptyList()
-                isLoadingVenueRequests = false
-                venueRequestsError = null
+                pendingAdminRequestCount = 0
                 onDispose { }
             } else {
-                isLoadingVenueRequests = true
-                venueRequestsError = null
                 val registration = observePendingVenueRequests(
                     refreshRegistry = refreshRegistry,
                     onResult = { requests ->
-                        pendingVenueRequests = requests
-                        isLoadingVenueRequests = false
-                        venueRequestsError = null
+                        pendingAdminRequestCount = requests.size
                     },
-                    onError = { message ->
-                        isLoadingVenueRequests = false
-                        venueRequestsError = message
+                    onError = {
+                        // Pertahankan badge terakhir agar tidak mengganggu pengalaman peta.
                     },
                 )
                 onDispose { registration?.remove() }
@@ -424,10 +415,23 @@ fun VenueFinderScreen(
         )
     }
 
+    val closeVenueDetail: () -> Unit = {
+        activeRouteJob?.cancel()
+        activeRouteJob = null
+        isDetailExpanded = true
+        uiState = uiState.copy(
+            selectedVenue = null,
+            mode = VenueFinderMode.DEFAULT,
+            routeInfo = null,
+            isLoadingRoute = false,
+        )
+    }
+
     val openVenueDetail: (VenueUiModel) -> Unit = { venue ->
         dismissSearchUi()
         pendingManualRecenter = false
         pendingPermissionRecenter = false
+        isDetailExpanded = true
         uiState = uiState.copy(
             selectedVenue = venue,
             mode = VenueFinderMode.DETAIL,
@@ -474,19 +478,28 @@ fun VenueFinderScreen(
 
     val handleOverlayBack: () -> Unit = {
         when {
+            showFilterSheet -> showFilterSheet = false
             showSearchDropdown -> dismissSearchUi()
             uiState.mode == VenueFinderMode.SHARE -> {
                 uiState = uiState.copy(mode = VenueFinderMode.DETAIL)
             }
             uiState.mode == VenueFinderMode.ROUTE -> stopRouteMode()
             uiState.mode == VenueFinderMode.DETAIL -> {
-                uiState = uiState.copy(mode = VenueFinderMode.DEFAULT)
+                if (returnDirectlyOnDetailBack) {
+                    onBack()
+                } else {
+                    closeVenueDetail()
+                }
             }
             else -> onBack()
         }
     }
 
-    BackHandler(enabled = showSearchDropdown || uiState.mode != VenueFinderMode.DEFAULT) {
+    BackHandler(
+        enabled = showFilterSheet ||
+            showSearchDropdown ||
+            uiState.mode != VenueFinderMode.DEFAULT,
+    ) {
         handleOverlayBack()
     }
 
@@ -517,7 +530,7 @@ fun VenueFinderScreen(
             modifier = Modifier.fillMaxSize(),
         )
 
-        // Header pencarian + tombol filter terintegrasi & active pills tampil pada State 1–3.
+        // Header pencarian 1 baris (+ tombol Kelola Lokasi Opsi A untuk admin & business).
         AnimatedVisibility(
             visible = uiState.mode != VenueFinderMode.SHARE,
             enter = fadeIn(),
@@ -534,7 +547,6 @@ fun VenueFinderScreen(
                 },
                 searchResults = filteredVenues,
                 onSelectVenue = focusVenueOnMap,
-                onBackClick = onBack,
                 showDropdown = showSearchDropdown,
                 selectedSportFilter = uiState.selectedSportFilter,
                 selectedRadiusFilter = uiState.selectedRadiusFilter,
@@ -559,8 +571,9 @@ fun VenueFinderScreen(
                         keyboardController?.hide()
                     }
                 },
-                showBusinessSettings = isBusinessAccount && onOpenBusinessSettings != null,
-                onBusinessSettingsClick = onOpenBusinessSettings?.let { openSettings ->
+                showVenueSettings = (isAdmin || isBusinessAccount) && onOpenBusinessSettings != null,
+                pendingAdminRequestCount = if (isAdmin) pendingAdminRequestCount else 0,
+                onVenueSettingsClick = onOpenBusinessSettings?.let { openSettings ->
                     {
                         dismissSearchUi()
                         openSettings()
@@ -588,39 +601,24 @@ fun VenueFinderScreen(
             )
         }
 
-        // Tombol melayang "Posisi Saya" (+ tombol Admin '+') + Panel/Bottom Sheet sesuai 4 state aktif.
+        // Tombol melayang "Posisi Saya" + Panel/Bottom Sheet sesuai 4 state aktif.
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth(),
         ) {
             AnimatedVisibility(
-                visible = uiState.mode != VenueFinderMode.SHARE && !showFilterSheet && !showAdminDashboard,
+                visible = uiState.mode != VenueFinderMode.SHARE && !showFilterSheet,
                 enter = fadeIn() + scaleIn(initialScale = 0.85f),
                 exit = fadeOut() + scaleOut(targetScale = 0.85f),
                 modifier = Modifier
                     .align(Alignment.End)
                     .padding(end = 16.dp, bottom = 14.dp),
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    VenueMyLocationButton(
-                        onClick = handleMyLocationClick,
-                        isLocationPermissionGranted = locationPermissionGranted,
-                    )
-                    if (isAdmin) {
-                        AdminAddLocationFab(
-                            pendingRequestCount = pendingVenueRequests.size,
-                            onClick = {
-                                dismissSearchUi()
-                                showFilterSheet = false
-                                showAdminDashboard = true
-                            },
-                        )
-                    }
-                }
+                VenueMyLocationButton(
+                    onClick = handleMyLocationClick,
+                    isLocationPermissionGranted = locationPermissionGranted,
+                )
             }
 
             AnimatedContent(
@@ -648,11 +646,11 @@ fun VenueFinderScreen(
                         if (selectedVenue != null) {
                             VenueDetailBottomSheet(
                                 venue = selectedVenue,
-                                onBackClick = {
-                                    uiState = uiState.copy(mode = VenueFinderMode.DEFAULT)
-                                },
+                                onClose = closeVenueDetail,
                                 onInviteClick = openShareSheet,
                                 onLocationClick = { startRouteMode(selectedVenue) },
+                                isExpanded = isDetailExpanded,
+                                onExpandedChange = { expanded -> isDetailExpanded = expanded },
                                 isLoadingRoute = uiState.isLoadingRoute,
                                 bottomContentPadding = VenueBottomNavClearance,
                             )
@@ -741,87 +739,6 @@ fun VenueFinderScreen(
             onTabSelected = onTabSelected,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
-
-        // Overlay Admin-Dashboard Lokasi (Add Location & Requested) di atas seluruh konten peta.
-        if (isAdmin && showAdminDashboard) {
-            AdminLocationDashboardOverlay(
-                userLocation = uiState.userLocation,
-                pendingRequests = pendingVenueRequests,
-                isLoadingRequests = isLoadingVenueRequests,
-                requestsError = venueRequestsError,
-                onRetryLoadRequests = { venueRequestsRetryNonce++ },
-                onDismiss = { showAdminDashboard = false },
-                onSubmitNewVenue = { name, category, description, address, coordinate, photoUri, onDone ->
-                    createAdminVenue(
-                        context = context,
-                        name = name,
-                        sportCategory = category,
-                        description = description,
-                        coordinate = coordinate,
-                        photoUri = photoUri,
-                        address = address,
-                        onWaitingUpload = {
-                            Toast.makeText(
-                                context,
-                                "Upload foto tertunda. Akan dicoba lagi saat koneksi tersedia.",
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                        },
-                        onSuccess = { createdVenue ->
-                            Toast.makeText(
-                                context,
-                                "Lokasi \"${createdVenue.name}\" berhasil ditambahkan ke peta",
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                            uiState = uiState.copy(
-                                selectedVenue = createdVenue,
-                                mode = VenueFinderMode.DEFAULT,
-                            )
-                            onDone(true, null)
-                        },
-                        onError = { errorMsg ->
-                            onDone(false, errorMsg)
-                        },
-                    )
-                },
-                onAcceptRequest = { request, onDone ->
-                    approveVenueLocationRequest(
-                        request = request,
-                        onSuccess = { approvedVenue ->
-                            Toast.makeText(
-                                context,
-                                "\"${approvedVenue.name}\" diterima dan ditambahkan ke peta",
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                            uiState = uiState.copy(
-                                selectedVenue = approvedVenue,
-                                mode = VenueFinderMode.DEFAULT,
-                            )
-                            onDone(true, null)
-                        },
-                        onError = { errorMsg ->
-                            onDone(false, errorMsg)
-                        },
-                    )
-                },
-                onDeclineRequest = { request, onDone ->
-                    declineVenueLocationRequest(
-                        request = request,
-                        onSuccess = {
-                            Toast.makeText(
-                                context,
-                                "Pengajuan \"${request.name}\" ditolak",
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                            onDone(true, null)
-                        },
-                        onError = { errorMsg ->
-                            onDone(false, errorMsg)
-                        },
-                    )
-                },
-            )
-        }
     }
 
     if (showFilterSheet) {
@@ -867,6 +784,7 @@ private fun VenueFinderAdminScreenPreview() {
         VenueFinderScreen(
             onBack = {},
             isAdmin = true,
+            onOpenBusinessSettings = {},
         )
     }
 }

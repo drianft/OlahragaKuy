@@ -2,8 +2,14 @@ package com.example.olahragakuy.pages.business
 
 import com.example.olahragakuy.pages.venuefinder.DefaultUsuCoordinate
 import com.example.olahragakuy.pages.venuefinder.GeoCoordinate
+import com.example.olahragakuy.pages.venuefinder.VENUE_DESCRIPTION_MAX_CHARS
+import com.example.olahragakuy.pages.venuefinder.VENUE_DESCRIPTION_MAX_WORDS
+import com.example.olahragakuy.pages.venuefinder.VENUE_OPERATING_HOURS_MAX_LENGTH
 import com.example.olahragakuy.pages.venuefinder.VenueSportFilter
 import com.example.olahragakuy.pages.venuefinder.buildShortDescription
+import com.example.olahragakuy.pages.venuefinder.countVenueDescriptionWords
+import com.example.olahragakuy.pages.venuefinder.isVenueDescriptionWithinLimit
+import com.example.olahragakuy.pages.venuefinder.normalizeOperatingHours
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.GeoPoint
@@ -23,10 +29,14 @@ const val BUSINESS_VENUE_NAME_MIN_LENGTH = 3
 const val BUSINESS_VENUE_NAME_MAX_LENGTH = 100
 const val BUSINESS_VENUE_CATEGORY_MAX_LENGTH = 60
 const val BUSINESS_VENUE_DESC_MIN_LENGTH = 10
-const val BUSINESS_VENUE_DESC_MAX_LENGTH = 1000
+const val BUSINESS_VENUE_DESC_MAX_LENGTH = VENUE_DESCRIPTION_MAX_CHARS
+const val BUSINESS_VENUE_DESC_MAX_WORDS = VENUE_DESCRIPTION_MAX_WORDS
 const val BUSINESS_VENUE_ADDRESS_MAX_LENGTH = 200
+const val BUSINESS_VENUE_OPERATING_HOURS_MAX_LENGTH = VENUE_OPERATING_HOURS_MAX_LENGTH
 const val BUSINESS_VENUE_IMAGE_URL_MAX_LENGTH = 1000
 const val BUSINESS_VENUE_HISTORY_NOTE_MAX_LENGTH = 500
+const val ADMIN_DIRECT_EDIT_HISTORY_NOTE =
+    "Data lokasi diperbarui langsung oleh Admin (tetap aktif di peta)."
 
 /**
  * Daftar kategori olahraga untuk form Business Account, sinkron langsung
@@ -83,6 +93,7 @@ enum class BusinessVenueApprovalStatus(val firestoreValue: String) {
 
 /** Jenis aksi kronologis pada koleksi `venue_histories`. */
 enum class VenueHistoryAction(val firestoreValue: String) {
+    CREATED("CREATED"),
     SUBMITTED("SUBMITTED"),
     EDITED("EDITED"),
     CANCELLED("CANCELLED"),
@@ -97,6 +108,14 @@ enum class VenueHistoryAction(val firestoreValue: String) {
             return entries.firstOrNull { it.firestoreValue == normalized }
         }
     }
+}
+
+/** Kategori filter status pada layar History Moderasi Admin. */
+enum class VenueHistoryStatusFilter(val label: String) {
+    ALL("Semua"),
+    PENDING_ACC("Menunggu ACC"),
+    APPROVED("Diterima"),
+    REJECTED("Ditolak"),
 }
 
 /** Model venue milik akun bisnis dari koleksi Firestore `venues`. */
@@ -118,6 +137,7 @@ data class BusinessVenueItem(
     val createdAtMillis: Long = 0L,
     val approvedAtMillis: Long = 0L,
     val updatedAtMillis: Long = 0L,
+    val operatingHours: String = "",
 ) {
     val coordinate: GeoCoordinate
         get() = GeoCoordinate(latitude = latitude, longitude = longitude)
@@ -161,7 +181,7 @@ data class VenueHistoryItem(
     val createdAtMillis: Long = 0L,
 )
 
-/** Input form pengajuan / pengeditan lokasi oleh akun bisnis. */
+/** Input form pengajuan / pengeditan lokasi oleh akun bisnis maupun Admin. */
 data class BusinessVenueFormInput(
     val name: String = "",
     val sportCategory: String = "",
@@ -170,6 +190,7 @@ data class BusinessVenueFormInput(
     val coordinate: GeoCoordinate? = null,
     val imageUrl: String = "",
     val hasPendingLocalPhoto: Boolean = false,
+    val operatingHours: String = "",
 )
 
 /** Hasil validasi input form pengajuan / pengeditan lokasi. */
@@ -180,10 +201,12 @@ data class BusinessVenueFormValidationResult(
     val addressError: String? = null,
     val coordinateError: String? = null,
     val photoError: String? = null,
+    val operatingHoursError: String? = null,
 ) {
     val firstError: String?
         get() = nameError
             ?: categoryError
+            ?: operatingHoursError
             ?: descriptionError
             ?: addressError
             ?: coordinateError
@@ -234,6 +257,8 @@ fun validateBusinessVenueForm(
     val cleanDescription = input.description.trim()
     val cleanAddress = input.address.trim()
     val cleanPhotoUrl = input.imageUrl.trim()
+    val collapsedOperatingHours = input.operatingHours.trim().replace(Regex("\\s+"), " ")
+    val normalizedOperatingHours = normalizeOperatingHours(input.operatingHours)
 
     val nameError = when {
         cleanName.isEmpty() -> "Nama lokasi wajib diisi."
@@ -251,12 +276,27 @@ fun validateBusinessVenueForm(
         else -> null
     }
 
+    val wordCount = countVenueDescriptionWords(cleanDescription)
     val descriptionError = when {
         cleanDescription.isEmpty() -> "Deskripsi lokasi wajib diisi."
         cleanDescription.length < BUSINESS_VENUE_DESC_MIN_LENGTH ->
             "Deskripsi lokasi minimal $BUSINESS_VENUE_DESC_MIN_LENGTH karakter."
-        cleanDescription.length > BUSINESS_VENUE_DESC_MAX_LENGTH ->
-            "Deskripsi lokasi maksimal $BUSINESS_VENUE_DESC_MAX_LENGTH karakter."
+        !isVenueDescriptionWithinLimit(cleanDescription) -> when {
+            wordCount > BUSINESS_VENUE_DESC_MAX_WORDS &&
+                cleanDescription.length > BUSINESS_VENUE_DESC_MAX_LENGTH ->
+                "Deskripsi lokasi maksimal $BUSINESS_VENUE_DESC_MAX_WORDS kata dan $BUSINESS_VENUE_DESC_MAX_LENGTH karakter."
+            wordCount > BUSINESS_VENUE_DESC_MAX_WORDS ->
+                "Deskripsi lokasi maksimal $BUSINESS_VENUE_DESC_MAX_WORDS kata."
+            else ->
+                "Deskripsi lokasi maksimal $BUSINESS_VENUE_DESC_MAX_LENGTH karakter."
+        }
+        else -> null
+    }
+
+    val operatingHoursError = when {
+        normalizedOperatingHours.isEmpty() -> "Jam operasional wajib diisi."
+        collapsedOperatingHours.length > BUSINESS_VENUE_OPERATING_HOURS_MAX_LENGTH ->
+            "Jam operasional maksimal $BUSINESS_VENUE_OPERATING_HOURS_MAX_LENGTH karakter."
         else -> null
     }
 
@@ -286,6 +326,7 @@ fun validateBusinessVenueForm(
         addressError = addressError,
         coordinateError = coordinateError,
         photoError = photoError,
+        operatingHoursError = operatingHoursError,
     )
 }
 
@@ -328,6 +369,7 @@ fun buildCreateBusinessVenuePayload(
     val cleanDescription = input.description.trim().take(BUSINESS_VENUE_DESC_MAX_LENGTH)
     val cleanShort = buildShortDescription(null, cleanDescription).take(300)
     val cleanAddress = input.address.trim().take(BUSINESS_VENUE_ADDRESS_MAX_LENGTH)
+    val cleanOperatingHours = normalizeOperatingHours(input.operatingHours)
     val cleanImageUrl = input.imageUrl.trim().take(BUSINESS_VENUE_IMAGE_URL_MAX_LENGTH)
     val cleanCreator = createdByUid.trim().take(128)
     val cleanOwnerName = ownerName.trim().ifEmpty { "Pemilik Bisnis" }.take(BUSINESS_NAME_MAX_LENGTH)
@@ -341,6 +383,7 @@ fun buildCreateBusinessVenuePayload(
         "latitude" to coord.latitude,
         "longitude" to coord.longitude,
         "address" to cleanAddress,
+        "operatingHours" to cleanOperatingHours,
         "isActive" to false,
         "approvalStatus" to BusinessVenueApprovalStatus.PENDING.firestoreValue,
         "createdBy" to cleanCreator,
@@ -367,6 +410,7 @@ fun buildEditAndResubmitBusinessVenuePayload(
     val cleanDescription = input.description.trim().take(BUSINESS_VENUE_DESC_MAX_LENGTH)
     val cleanShort = buildShortDescription(null, cleanDescription).take(300)
     val cleanAddress = input.address.trim().take(BUSINESS_VENUE_ADDRESS_MAX_LENGTH)
+    val cleanOperatingHours = normalizeOperatingHours(input.operatingHours)
     val cleanImageUrl = input.imageUrl.trim().take(BUSINESS_VENUE_IMAGE_URL_MAX_LENGTH)
     val cleanOwnerName = ownerName?.trim()?.take(BUSINESS_NAME_MAX_LENGTH).orEmpty()
 
@@ -379,6 +423,7 @@ fun buildEditAndResubmitBusinessVenuePayload(
         put("latitude", coord.latitude)
         put("longitude", coord.longitude)
         put("address", cleanAddress)
+        put("operatingHours", cleanOperatingHours)
         if (cleanOwnerName.isNotEmpty()) {
             put("ownerName", cleanOwnerName)
         }
@@ -461,6 +506,9 @@ fun parseBusinessVenueFromMap(
         data["image"],
     ).orEmpty()
     val address = firstNonBlank(data["address"], data["alamat"]).orEmpty()
+    val operatingHours = normalizeOperatingHours(
+        firstNonBlank(data["operatingHours"]).orEmpty(),
+    )
     val isActive = parseBoolean(data["isActive"], defaultValue = false)
     val approvalStatus = BusinessVenueApprovalStatus.fromFirestoreValue(
         raw = firstNonBlank(data["approvalStatus"]),
@@ -497,6 +545,7 @@ fun parseBusinessVenueFromMap(
         createdAtMillis = createdAtMillis,
         approvedAtMillis = approvedAtMillis,
         updatedAtMillis = updatedAtMillis,
+        operatingHours = operatingHours,
     )
 }
 
@@ -566,6 +615,71 @@ fun sortHistoriesNewestFirst(
         .thenByDescending { it.id },
 )
 
+/**
+ * Menentukan apakah entri riwayat [VenueHistoryAction.EDITED] merupakan edit langsung aktif
+ * oleh Admin (bukan pengajuan ulang akun Business yang menunggu ACC).
+ */
+fun isAdminDirectEditHistory(item: VenueHistoryItem): Boolean {
+    if (item.action != VenueHistoryAction.EDITED) return false
+    val normalizedNote = item.note.trim().lowercase(Locale.ROOT)
+    return normalizedNote.contains("diperbarui langsung oleh admin") ||
+        normalizedNote.contains("diedit langsung oleh admin") ||
+        normalizedNote.contains("tetap aktif")
+}
+
+/**
+ * Memeriksa apakah satu entri [VenueHistoryItem] cocok dengan filter kategori status
+ * pada layar History Moderasi Admin.
+ */
+fun matchesVenueHistoryStatusFilter(
+    item: VenueHistoryItem,
+    filter: VenueHistoryStatusFilter,
+): Boolean = when (filter) {
+    VenueHistoryStatusFilter.ALL -> true
+    VenueHistoryStatusFilter.PENDING_ACC ->
+        item.action == VenueHistoryAction.SUBMITTED ||
+            (item.action == VenueHistoryAction.EDITED && !isAdminDirectEditHistory(item))
+    VenueHistoryStatusFilter.APPROVED ->
+        item.action == VenueHistoryAction.APPROVED ||
+            item.action == VenueHistoryAction.CREATED ||
+            isAdminDirectEditHistory(item)
+    VenueHistoryStatusFilter.REJECTED ->
+        item.action == VenueHistoryAction.REJECTED
+}
+
+/**
+ * Memfilter daftar riwayat venue berdasarkan pencarian teks (nama lokasi, kategori, aktor,
+ * dan catatan) serta [statusFilter], lalu mengurutkannya dari terbaru di atas di sisi klien.
+ */
+fun filterVenueHistories(
+    items: List<VenueHistoryItem>,
+    query: String = "",
+    statusFilter: VenueHistoryStatusFilter = VenueHistoryStatusFilter.ALL,
+): List<VenueHistoryItem> {
+    val tokens = query.trim()
+        .lowercase(Locale.ROOT)
+        .split(Regex("\\s+"))
+        .filter { it.isNotEmpty() }
+
+    val filtered = items.filter { item ->
+        if (!matchesVenueHistoryStatusFilter(item, statusFilter)) {
+            return@filter false
+        }
+        if (tokens.isEmpty()) {
+            true
+        } else {
+            val searchable = buildString {
+                append(item.venueName).append(' ')
+                append(item.sportCategory).append(' ')
+                append(item.actorName).append(' ')
+                append(item.note)
+            }.lowercase(Locale.ROOT)
+            tokens.all { token -> searchable.contains(token) }
+        }
+    }
+    return sortHistoriesNewestFirst(filtered)
+}
+
 private val IndonesianMonthNames = arrayOf(
     "Januari",
     "Februari",
@@ -631,6 +745,7 @@ val SampleBusinessVenues: List<BusinessVenueItem> = listOf(
         createdAtMillis = 1_794_384_000_000L,
         approvedAtMillis = 1_794_470_400_000L,
         updatedAtMillis = 1_794_556_800_000L,
+        operatingHours = "08:00 - 23:00",
     ),
     BusinessVenueItem(
         id = "biz_venue_shuttle",
@@ -649,6 +764,7 @@ val SampleBusinessVenues: List<BusinessVenueItem> = listOf(
         approvalStatus = BusinessVenueApprovalStatus.PENDING,
         createdAtMillis = 1_795_000_000_000L,
         updatedAtMillis = 1_795_000_000_000L,
+        operatingHours = "06:00 - 22:00",
     ),
     BusinessVenueItem(
         id = "biz_venue_gym",
@@ -668,6 +784,7 @@ val SampleBusinessVenues: List<BusinessVenueItem> = listOf(
         rejectionReason = "Foto tampak depan lokasi kurang jelas, mohon unggah foto terbaru.",
         createdAtMillis = 1_794_800_000_000L,
         updatedAtMillis = 1_794_900_000_000L,
+        operatingHours = "07:00 - 21:00",
     ),
 )
 

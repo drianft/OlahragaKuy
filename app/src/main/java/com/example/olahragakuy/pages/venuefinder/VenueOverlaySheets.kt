@@ -1,6 +1,9 @@
 package com.example.olahragakuy.pages.venuefinder
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -9,6 +12,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,9 +27,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -36,7 +44,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -46,6 +53,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.NearMe
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
@@ -62,6 +70,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -73,6 +82,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -86,7 +96,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import com.example.olahragakuy.R
-import com.example.olahragakuy.ui.components.KuyBackButton
 import com.example.olahragakuy.ui.components.KuyUserAvatar
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
@@ -106,10 +115,14 @@ private val SheetTopShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
  */
 val VenueBottomNavClearance: Dp = 80.dp
 
+private val AdminPendingBadgeRed = Color(0xFFE53935)
+
 /**
  * Header pencarian untuk State 1–3 pada layar Venue Finder:
- * tombol [KuyBackButton], kolom pencarian `"Cari Lokasi"` dengan tombol ikon Filter terintegrasi,
- * baris active filter pills (hanya muncul bila ada filter aktif), serta dropdown hasil pencarian.
+ * 1 baris rapi berisi kolom pencarian `"Cari Lokasi"` (dengan ikon Filter terintegrasi)
+ * sejajar di sebelah kiri tombol Kelola Lokasi terpadu (tampil khusus `admin` & `business`,
+ * dengan badge angka merah jumlah pengajuan pending khusus `admin`), diikuti active filter pills
+ * dan dropdown hasil pencarian.
  */
 @Composable
 fun VenueSearchHeader(
@@ -117,7 +130,6 @@ fun VenueSearchHeader(
     onQueryChange: (String) -> Unit,
     searchResults: List<VenueUiModel>,
     onSelectVenue: (VenueUiModel) -> Unit,
-    onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
     showDropdown: Boolean = query.isNotBlank(),
     selectedSportFilter: VenueSportFilter = VenueSportFilter.ALL,
@@ -130,8 +142,9 @@ fun VenueSearchHeader(
     onSearchSubmit: () -> Unit = {
         searchResults.firstOrNull()?.let(onSelectVenue)
     },
-    showBusinessSettings: Boolean = false,
-    onBusinessSettingsClick: (() -> Unit)? = null,
+    showVenueSettings: Boolean = false,
+    pendingAdminRequestCount: Int = 0,
+    onVenueSettingsClick: (() -> Unit)? = null,
 ) {
     val hasActiveFilters = selectedSportFilter != VenueSportFilter.ALL ||
         selectedRadiusFilter != VenueRadiusFilter.ALL
@@ -145,21 +158,24 @@ fun VenueSearchHeader(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            KuyBackButton(onClick = onBackClick)
-            if (showBusinessSettings && onBusinessSettingsClick != null) {
-                VenueBusinessSettingsPill(onClick = onBusinessSettingsClick)
+            VenueSearchBar(
+                query = query,
+                onQueryChange = onQueryChange,
+                onSearchSubmit = onSearchSubmit,
+                hasActiveFilters = hasActiveFilters,
+                onFilterClick = onFilterClick,
+                modifier = Modifier.weight(1f),
+            )
+
+            if (showVenueSettings && onVenueSettingsClick != null) {
+                VenueSettingsActionButton(
+                    pendingCount = pendingAdminRequestCount,
+                    onClick = onVenueSettingsClick,
+                )
             }
         }
-
-        VenueSearchBar(
-            query = query,
-            onQueryChange = onQueryChange,
-            onSearchSubmit = onSearchSubmit,
-            hasActiveFilters = hasActiveFilters,
-            onFilterClick = onFilterClick,
-        )
 
         AnimatedVisibility(
             visible = hasActiveFilters,
@@ -196,37 +212,56 @@ fun VenueSearchHeader(
 }
 
 @Composable
-private fun VenueBusinessSettingsPill(
+private fun VenueSettingsActionButton(
+    pendingCount: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        onClick = onClick,
+    Box(
         modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
-        color = HomeNavy.copy(alpha = 0.94f),
-        border = BorderStroke(1.dp, HomeOrange.copy(alpha = 0.85f)),
-        shadowElevation = 4.dp,
+        contentAlignment = Alignment.Center,
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        Surface(
+            onClick = onClick,
+            modifier = Modifier.size(50.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = HomeNavy.copy(alpha = 0.96f),
+            border = BorderStroke(1.2.dp, HomeOrange),
+            shadowElevation = 6.dp,
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Settings,
-                contentDescription = "Pengaturan Lokasi Bisnis",
-                tint = HomeOrange,
-                modifier = Modifier.size(16.dp),
-            )
-            Text(
-                text = "Settings",
-                color = Color.White,
-                fontFamily = Poppins,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 12.sp,
-                maxLines = 1,
-            )
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = "Kelola Lokasi",
+                    tint = HomeOrange,
+                    modifier = Modifier.size(23.dp),
+                )
+            }
+        }
+
+        if (pendingCount > 0) {
+            val badgeLabel = if (pendingCount > 99) "99+" else pendingCount.toString()
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 4.dp, y = (-4).dp)
+                    .height(20.dp)
+                    .widthIn(min = 20.dp)
+                    .clip(CircleShape)
+                    .background(AdminPendingBadgeRed)
+                    .border(1.5.dp, HomeNavy, CircleShape)
+                    .padding(horizontal = 5.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = badgeLabel,
+                    color = Color.White,
+                    fontFamily = Poppins,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -943,21 +978,44 @@ fun VenueDefaultBottomPanel(
 }
 
 /**
- * Bottom Sheet State 2 (Detail Venue):
- * panah kembali di kiri atas sheet, foto venue di kiri (Coil + fallback placeholder),
- * nama venue + kategori oranye + deskripsi lengkap di kanan, serta 2 tombol aksi
- * `"Ajak Teman"` (oranye [KuyButton]) dan `"Lokasi"` (putih berteks & border oranye).
+ * Bottom Sheet State 2 (Detail Venue) bertipe persistent non-modal (tanpa scrim sehingga peta
+ * di belakang tetap bisa di-pan/zoom) dengan mode **Expanded** dan **Collapsed / Peek** ala
+ * Google Maps. Pengguna dapat menarik area *drag handle* (atau mengetuk handle) untuk
+ * memperluas/meringkas sheet, dan keluar hanya melalui tombol tutup (`×`) atau Back gesture HP.
  */
 @Composable
 fun VenueDetailBottomSheet(
     venue: VenueUiModel,
-    onBackClick: () -> Unit,
+    onClose: () -> Unit,
     onInviteClick: () -> Unit,
     onLocationClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isExpanded: Boolean = true,
+    onExpandedChange: (Boolean) -> Unit = {},
     isLoadingRoute: Boolean = false,
     bottomContentPadding: Dp = 0.dp,
 ) {
+    val density = LocalDensity.current
+    val dragThresholdPx = remember(density) { with(density) { 32.dp.toPx() } }
+    var dragDeltaAccumulator by remember { mutableFloatStateOf(0f) }
+    val sheetDragState = rememberDraggableState { delta ->
+        dragDeltaAccumulator += delta
+    }
+
+    val verticalDragModifier = Modifier.draggable(
+        orientation = Orientation.Vertical,
+        state = sheetDragState,
+        onDragStarted = { dragDeltaAccumulator = 0f },
+        onDragStopped = { velocity ->
+            if (isExpanded && (dragDeltaAccumulator > dragThresholdPx || velocity > 450f)) {
+                onExpandedChange(false)
+            } else if (!isExpanded && (dragDeltaAccumulator < -dragThresholdPx || velocity < -450f)) {
+                onExpandedChange(true)
+            }
+            dragDeltaAccumulator = 0f
+        },
+    )
+
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = SheetTopShape,
@@ -968,62 +1026,193 @@ fun VenueDetailBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .animateContentSize(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                )
                 .navigationBarsPadding()
                 .padding(
                     start = 20.dp,
-                    top = 14.dp,
+                    top = 10.dp,
                     end = 20.dp,
                     bottom = 14.dp + bottomContentPadding,
                 ),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Area drag handle tengah + tombol tutup kecil (×) di kanan atas.
             Box(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(verticalDragModifier),
                 contentAlignment = Alignment.Center,
             ) {
-                IconButton(
-                    onClick = onBackClick,
+                Box(
                     modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .size(38.dp),
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = if (isExpanded) {
+                                "Ringkas detail lokasi"
+                            } else {
+                                "Perluas detail lokasi"
+                            },
+                            onClick = { onExpandedChange(!isExpanded) },
+                        )
+                        .padding(horizontal = 24.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Tutup detail lokasi",
-                        tint = HomeText,
-                    )
+                    SheetDragHandle()
                 }
-                SheetDragHandle()
+
+                Surface(
+                    onClick = onClose,
+                    shape = CircleShape,
+                    color = HomeBlue.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, HomeBlue),
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .size(30.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Tutup detail lokasi",
+                            tint = HomeText,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
+                }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                VenuePhotoThumbnail(
-                    imageUrl = venue.imageUrl,
-                    venueName = venue.name,
-                    sportCategory = venue.sportCategory,
-                    modifier = Modifier
-                        .width(124.dp)
-                        .height(152.dp),
-                )
+            if (isExpanded) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    VenuePhotoThumbnail(
+                        imageUrl = venue.imageUrl,
+                        venueName = venue.name,
+                        sportCategory = venue.sportCategory,
+                        modifier = Modifier
+                            .width(120.dp)
+                            .height(156.dp),
+                    )
 
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(max = 205.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = venue.name,
+                            color = Color.White,
+                            fontFamily = Poppins,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 17.sp,
+                            lineHeight = 22.sp,
+                        )
+                        Text(
+                            text = venue.sportCategory,
+                            color = KuyOrange,
+                            fontFamily = Poppins,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                        )
+
+                        if (venue.operatingHours.isNotBlank()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Schedule,
+                                    contentDescription = "Jam operasional",
+                                    tint = HomeOrange,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = venue.operatingHours,
+                                    color = HomeText,
+                                    fontFamily = Poppins,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 16.sp,
+                                )
+                            }
+                        }
+
+                        if (venue.address.isNotBlank()) {
+                            Row(
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.LocationOn,
+                                    contentDescription = "Alamat lokasi",
+                                    tint = HomeOrange,
+                                    modifier = Modifier
+                                        .padding(top = 2.dp)
+                                        .size(14.dp),
+                                )
+                                Text(
+                                    text = venue.address,
+                                    color = HomeText.copy(alpha = 0.86f),
+                                    fontFamily = Poppins,
+                                    fontWeight = FontWeight.Normal,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 16.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = venue.description.ifBlank { venue.shortDescription },
+                            color = HomeText.copy(alpha = 0.9f),
+                            fontFamily = Poppins,
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                        )
+                    }
+                }
+
+                VenueDetailActionButtonsRow(
+                    onInviteClick = onInviteClick,
+                    onLocationClick = onLocationClick,
+                    isLoadingRoute = isLoadingRoute,
+                    inviteFirst = true,
+                    buttonHeight = 48.dp,
+                )
+            } else {
+                // Collapsed / Peek state: ringkasan Nama Venue + Jenis Olahraga + tombol Lokasi & Ajak Teman.
                 Column(
                     modifier = Modifier
-                        .weight(1f)
-                        .heightIn(max = 180.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                        .fillMaxWidth()
+                        .then(verticalDragModifier)
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = "Perluas detail lokasi",
+                            onClick = { onExpandedChange(true) },
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(
                         text = venue.name,
                         color = Color.White,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp,
-                        lineHeight = 22.sp,
+                        fontSize = 16.sp,
+                        lineHeight = 21.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = venue.sportCategory,
@@ -1032,76 +1221,127 @@ fun VenueDetailBottomSheet(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp,
                         lineHeight = 16.sp,
-                    )
-                    Text(
-                        text = venue.description.ifBlank { venue.shortDescription },
-                        color = HomeText.copy(alpha = 0.9f),
-                        fontFamily = Poppins,
-                        fontWeight = FontWeight.Normal,
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Button(
-                    onClick = onInviteClick,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp),
-                    shape = RoundedCornerShape(24.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = KuyButton,
-                        contentColor = Color.White,
-                    ),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                ) {
-                    Text(
-                        text = "Ajak Teman",
-                        fontFamily = Poppins,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
-                OutlinedButton(
-                    onClick = onLocationClick,
-                    enabled = !isLoadingRoute,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp),
-                    shape = RoundedCornerShape(24.dp),
-                    border = BorderStroke(1.5.dp, KuyOrange),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = Color.White,
-                        contentColor = KuyOrange,
-                        disabledContainerColor = Color.White.copy(alpha = 0.8f),
-                        disabledContentColor = KuyOrange.copy(alpha = 0.6f),
-                    ),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                ) {
-                    if (isLoadingRoute) {
-                        CircularProgressIndicator(
-                            color = KuyOrange,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    } else {
-                        Text(
-                            text = "Lokasi",
-                            fontFamily = Poppins,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.sp,
-                            maxLines = 1,
-                        )
-                    }
-                }
+                VenueDetailActionButtonsRow(
+                    onInviteClick = onInviteClick,
+                    onLocationClick = onLocationClick,
+                    isLoadingRoute = isLoadingRoute,
+                    inviteFirst = false,
+                    buttonHeight = 44.dp,
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun VenueDetailActionButtonsRow(
+    onInviteClick: () -> Unit,
+    onLocationClick: () -> Unit,
+    isLoadingRoute: Boolean,
+    inviteFirst: Boolean,
+    buttonHeight: Dp,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (inviteFirst) {
+            VenueDetailInviteButton(
+                onClick = onInviteClick,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(buttonHeight),
+            )
+            VenueDetailLocationButton(
+                onClick = onLocationClick,
+                isLoadingRoute = isLoadingRoute,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(buttonHeight),
+            )
+        } else {
+            VenueDetailLocationButton(
+                onClick = onLocationClick,
+                isLoadingRoute = isLoadingRoute,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(buttonHeight),
+            )
+            VenueDetailInviteButton(
+                onClick = onInviteClick,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(buttonHeight),
+            )
+        }
+    }
+}
+
+@Composable
+private fun VenueDetailInviteButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Button(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(24.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = KuyButton,
+            contentColor = Color.White,
+        ),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Text(
+            text = "Ajak Teman",
+            fontFamily = Poppins,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 14.sp,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun VenueDetailLocationButton(
+    onClick: () -> Unit,
+    isLoadingRoute: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = !isLoadingRoute,
+        modifier = modifier,
+        shape = RoundedCornerShape(24.dp),
+        border = BorderStroke(1.5.dp, KuyOrange),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = Color.White,
+            contentColor = KuyOrange,
+            disabledContainerColor = Color.White.copy(alpha = 0.8f),
+            disabledContentColor = KuyOrange.copy(alpha = 0.6f),
+        ),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        if (isLoadingRoute) {
+            CircularProgressIndicator(
+                color = KuyOrange,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(18.dp),
+            )
+        } else {
+            Text(
+                text = "Lokasi",
+                fontFamily = Poppins,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -1667,18 +1907,34 @@ private fun VenueMyLocationButtonPreview() {
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Header - Member", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
-private fun VenueSearchHeaderPreview() {
+private fun VenueSearchHeaderMemberPreview() {
     OlahragaKuyTheme {
         VenueSearchHeader(
             query = "",
             onQueryChange = {},
             searchResults = DefaultUsuVenues.take(2),
             onSelectVenue = {},
-            onBackClick = {},
             selectedSportFilter = VenueSportFilter.BADMINTON,
             selectedRadiusFilter = VenueRadiusFilter.KM_3,
+            showVenueSettings = false,
+        )
+    }
+}
+
+@Preview(name = "Header - Admin Badge", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun VenueSearchHeaderAdminPreview() {
+    OlahragaKuyTheme {
+        VenueSearchHeader(
+            query = "",
+            onQueryChange = {},
+            searchResults = DefaultUsuVenues.take(2),
+            onSelectVenue = {},
+            showVenueSettings = true,
+            pendingAdminRequestCount = 3,
+            onVenueSettingsClick = {},
         )
     }
 }
@@ -1707,15 +1963,30 @@ private fun VenueDefaultBottomPanelPreview() {
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Detail Sheet - Expanded", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
-private fun VenueDetailBottomSheetPreview() {
+private fun VenueDetailBottomSheetExpandedPreview() {
     OlahragaKuyTheme {
         VenueDetailBottomSheet(
             venue = DefaultUsuVenues.first(),
-            onBackClick = {},
+            onClose = {},
             onInviteClick = {},
             onLocationClick = {},
+            isExpanded = true,
+        )
+    }
+}
+
+@Preview(name = "Detail Sheet - Collapsed Peek", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun VenueDetailBottomSheetCollapsedPreview() {
+    OlahragaKuyTheme {
+        VenueDetailBottomSheet(
+            venue = DefaultUsuVenues.first(),
+            onClose = {},
+            onInviteClick = {},
+            onLocationClick = {},
+            isExpanded = false,
         )
     }
 }
