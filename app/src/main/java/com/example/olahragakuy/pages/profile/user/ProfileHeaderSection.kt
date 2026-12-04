@@ -3,15 +3,32 @@ package com.example.olahragakuy.pages.profile.user
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Reply
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.PersonPin
 import androidx.compose.material.icons.rounded.Storefront
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -20,6 +37,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -27,13 +45,16 @@ import com.example.olahragakuy.R
 import com.example.olahragakuy.pages.business.BusinessAccountBadge
 import com.example.olahragakuy.pages.business.BusinessVenueSummary
 import com.example.olahragakuy.pages.business.BusinessVenueSummaryCard
+import com.example.olahragakuy.ui.theme.HomeNavy
+import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 
 private val AdminBadgeRed = Color(0xFFEF4444)
+private val ProfileHandleMutedColor = Color(0xFF9EB3C8)
 
 @Composable
 internal fun ProfileHeaderSection(
     username: String,
-    displayName: String,
+    displayName: String = username,
     postsCount: Int,
     followers: Int,
     following: Int,
@@ -45,6 +66,7 @@ internal fun ProfileHeaderSection(
     onEditProfile: () -> Unit,
     onShareProfile: () -> Unit,
     photoUrl: String? = null,
+    showBackButton: Boolean = false,
     showMenu: Boolean = true,
     showAdminDashboard: Boolean = false,
     onAdminDashboardClick: () -> Unit = {},
@@ -61,15 +83,23 @@ internal fun ProfileHeaderSection(
     isLoadingBusinessSummary: Boolean = false,
     onOpenVenueSettings: (() -> Unit)? = null,
 ) {
+    val resolvedDisplayName = normalizeDisplayName(displayName)
+        .ifEmpty { normalizeDisplayName(username).ifEmpty { "Pengguna" } }
+    val resolvedHandle = formatUsernameHandle(
+        rawUsername = username,
+        fallbackDisplayName = resolvedDisplayName,
+    )
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(NavyDark)
+            .background(HomeNavy)
             .padding(horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         TopBar(
-            title = displayName,
+            title = resolvedDisplayName,
+            showBackButton = showBackButton,
             onBack = onBack,
             onMenu = onMenu,
             showMenu = showMenu,
@@ -84,11 +114,13 @@ internal fun ProfileHeaderSection(
         ProfileAvatar(size = 140.dp, photoUrl = photoUrl)
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "@$username",
-            color = TextWhite,
+            text = resolvedHandle,
+            color = ProfileHandleMutedColor,
             fontFamily = Poppins,
             fontWeight = FontWeight.Medium,
-            fontSize = 20.sp,
+            fontSize = 16.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
 
         if (isBusinessAccount) {
@@ -96,7 +128,7 @@ internal fun ProfileHeaderSection(
             BusinessAccountBadge(businessName = businessName)
         }
 
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(24.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -205,13 +237,14 @@ internal fun ProfileHeaderSection(
                 onClick = { onTabSelected(ProfileContentTab.TAGGED) },
             )
         }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(18.dp))
     }
 }
 
 @Composable
 private fun TopBar(
     title: String,
+    showBackButton: Boolean = false,
     onBack: () -> Unit,
     onMenu: () -> Unit,
     showMenu: Boolean = true,
@@ -227,21 +260,25 @@ private fun TopBar(
             .padding(top = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.Reply,
-            contentDescription = "Kembali",
-            tint = TextWhite,
-            modifier = Modifier
-                .size(28.dp)
-                .clickable(onClick = onBack),
-        )
-        Spacer(Modifier.width(10.dp))
+        if (showBackButton) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.Reply,
+                contentDescription = "Kembali",
+                tint = TextWhite,
+                modifier = Modifier
+                    .size(28.dp)
+                    .clickable(onClick = onBack),
+            )
+            Spacer(Modifier.width(10.dp))
+        }
         Text(
             text = title,
-            color = TextWhite,
+            color = Color.White,
             fontFamily = Poppins,
             fontWeight = FontWeight.Bold,
             fontSize = 20.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         if (showAdminBusinessNameButton && onOpenAdminBusinessNameRequests != null) {
@@ -359,26 +396,76 @@ private fun ProfileTab(
     }
 }
 
+@Preview(name = "Header Profil Sendiri (Tanpa Back)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun ProfileHeaderOwnPreview() {
+    OlahragaKuyTheme {
+        ProfileHeaderSection(
+            username = "bibi.olahraga",
+            displayName = "Bibi Olahraga",
+            postsCount = 8,
+            followers = 42,
+            following = 19,
+            bio = "Pelan-pelan yang penting konsisten!",
+            selectedTab = ProfileContentTab.FEED,
+            onTabSelected = {},
+            onBack = {},
+            onMenu = {},
+            onEditProfile = {},
+            onShareProfile = {},
+            showBackButton = false,
+        )
+    }
+}
+
+@Preview(name = "Header Profil Orang Lain (Dengan Back)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun ProfileHeaderOtherUserPreview() {
+    OlahragaKuyTheme {
+        ProfileHeaderSection(
+            username = "pecinta.jogging",
+            displayName = "Pecinta Jogging",
+            postsCount = 15,
+            followers = 128,
+            following = 64,
+            bio = "Jogging pagi tiap akhir pekan.",
+            selectedTab = ProfileContentTab.FEED,
+            onTabSelected = {},
+            onBack = {},
+            onMenu = {},
+            onEditProfile = {},
+            onShareProfile = {},
+            showBackButton = true,
+            showMenu = false,
+            primaryActionLabel = "Ikuti",
+            secondaryActionLabel = "Pesan",
+        )
+    }
+}
+
 @Preview(name = "Header Admin TopBar + Badge", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun ProfileHeaderAdminTopBarPreview() {
-    ProfileHeaderSection(
-        username = "AdminOlahraga",
-        displayName = "Admin OlahragaKuy",
-        postsCount = 12,
-        followers = 250,
-        following = 14,
-        bio = "Pengelola komunitas OlahragaKuy",
-        selectedTab = ProfileContentTab.FEED,
-        onTabSelected = {},
-        onBack = {},
-        onMenu = {},
-        onEditProfile = {},
-        onShareProfile = {},
-        showAdminDashboard = true,
-        onAdminDashboardClick = {},
-        showAdminBusinessNameButton = true,
-        pendingBusinessNameRequestCount = 3,
-        onOpenAdminBusinessNameRequests = {},
-    )
+    OlahragaKuyTheme {
+        ProfileHeaderSection(
+            username = "admin.olahragakuy",
+            displayName = "Admin OlahragaKuy",
+            postsCount = 12,
+            followers = 250,
+            following = 14,
+            bio = "Pengelola komunitas OlahragaKuy",
+            selectedTab = ProfileContentTab.FEED,
+            onTabSelected = {},
+            onBack = {},
+            onMenu = {},
+            onEditProfile = {},
+            onShareProfile = {},
+            showBackButton = false,
+            showAdminDashboard = true,
+            onAdminDashboardClick = {},
+            showAdminBusinessNameButton = true,
+            pendingBusinessNameRequestCount = 3,
+            onOpenAdminBusinessNameRequests = {},
+        )
+    }
 }

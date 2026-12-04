@@ -32,6 +32,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,11 +42,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.olahragakuy.R
+import com.example.olahragakuy.pages.profile.user.formatUsernameHandle
+import com.example.olahragakuy.pages.profile.user.normalizeDisplayName
+import com.example.olahragakuy.pages.profile.user.resolveSafeUsernameFallback
 import com.example.olahragakuy.ui.components.KuySuccessPopupOverlay
 import com.example.olahragakuy.ui.components.KuyUserAvatar
 import com.example.olahragakuy.ui.components.PostActionCard
@@ -66,12 +71,12 @@ private val PostSuccessIllustration = R.drawable.amico_home
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreatePostScreen(onBack: () -> Unit, onPosted: () -> Unit) {
+    val isPreview = LocalInspectionMode.current
     var showPhotoSheet by remember { mutableStateOf(false) }
     var selectedPhoto by rememberSaveable { mutableStateOf<Uri?>(null) }
     var draft by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf("") }
-    val auth = remember { FirebaseAuth.getInstance() }
-    val db = remember { FirebaseFirestore.getInstance() }
+    val currentUser = remember(isPreview) { if (isPreview) null else currentUserOrNull() }
     val context = LocalContext.current.applicationContext
     var menyimpan by remember { mutableStateOf(false) }
     var notice by rememberSaveable { mutableStateOf<String?>(null) }
@@ -80,7 +85,51 @@ fun CreatePostScreen(onBack: () -> Unit, onPosted: () -> Unit) {
         mutableStateOf(emptyList<FollowingFriend>())
     }
     var showSuccessPopup by rememberSaveable { mutableStateOf(false) }
-    val userDisplayName = remember(auth.currentUser) { auth.currentUser.resolveDisplayName() }
+
+    val fallbackDisplayName = remember(currentUser) {
+        currentUser.resolveDisplayName("Teman")
+    }
+    var authorDisplayName by remember(fallbackDisplayName) { mutableStateOf(fallbackDisplayName) }
+    var authorUsername by remember(currentUser, fallbackDisplayName) {
+        mutableStateOf(
+            resolveSafeUsernameFallback(
+                rawUsername = null,
+                rawDisplayName = fallbackDisplayName,
+                rawEmail = currentUser?.email,
+            ),
+        )
+    }
+    var authorPhotoUrl by remember(currentUser) { mutableStateOf(currentUser?.photoUrl?.toString()) }
+
+    LaunchedEffect(isPreview, currentUser?.uid) {
+        if (isPreview) return@LaunchedEffect
+        val user = currentUser ?: return@LaunchedEffect
+        FirebaseFirestore.getInstance()
+            .collection("users")
+            .document(user.uid)
+            .get()
+            .addOnSuccessListener { doc ->
+                if (doc == null || !doc.exists()) return@addOnSuccessListener
+                val loadedDisplay = doc.getString("displayName")
+                    ?.let(::normalizeDisplayName)
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: doc.getString("name")
+                        ?.let(::normalizeDisplayName)
+                        ?.takeIf { it.isNotEmpty() }
+                    ?: fallbackDisplayName
+                val loadedUsername = resolveSafeUsernameFallback(
+                    rawUsername = doc.getString("usernameLower")?.takeIf { it.isNotBlank() }
+                        ?: doc.getString("username"),
+                    rawDisplayName = loadedDisplay,
+                    rawEmail = user.email,
+                )
+                val loadedPhoto = doc.getString("photoUrl")?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: doc.getString("avatarUrl")?.trim()?.takeIf { it.isNotEmpty() }
+                authorDisplayName = loadedDisplay
+                authorUsername = loadedUsername
+                if (!loadedPhoto.isNullOrBlank()) authorPhotoUrl = loadedPhoto
+            }
+    }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -104,13 +153,15 @@ fun CreatePostScreen(onBack: () -> Unit, onPosted: () -> Unit) {
                     canPost = !menyimpan && draft.trim().length in 1..2000,
                     onBack = onBack,
                     onPostClick = {
+                        if (isPreview) return@CreatePostTopBar
                         menyimpan = true
                         notice = null
                         submitNewPost(
                             context = context,
-                            auth = auth,
-                            db = db,
-                            authorName = userDisplayName,
+                            auth = FirebaseAuth.getInstance(),
+                            db = FirebaseFirestore.getInstance(),
+                            authorName = authorDisplayName,
+                            authorUsername = authorUsername,
                             caption = draft.trim(),
                             category = category,
                             photoUri = selectedPhoto,
@@ -153,8 +204,20 @@ fun CreatePostScreen(onBack: () -> Unit, onPosted: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        KuyUserAvatar(name = userDisplayName)
-                        Text(userDisplayName, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        KuyUserAvatar(name = authorDisplayName, photoUrl = authorPhotoUrl)
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(
+                                text = authorDisplayName,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = HomeText,
+                            )
+                            Text(
+                                text = formatUsernameHandle(authorUsername, authorDisplayName),
+                                fontSize = 12.sp,
+                                color = HomeText.copy(alpha = 0.65f),
+                            )
+                        }
                     }
                     OutlinedTextField(
                         value = draft,

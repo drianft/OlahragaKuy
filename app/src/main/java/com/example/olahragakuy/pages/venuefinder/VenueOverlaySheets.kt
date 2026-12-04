@@ -112,6 +112,7 @@ import com.example.olahragakuy.ui.components.KuyUserAvatar
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
+import com.example.olahragakuy.ui.components.KuyBottomNavHeight
 import com.example.olahragakuy.ui.theme.HomeText
 import com.example.olahragakuy.ui.theme.KuyButton
 import com.example.olahragakuy.ui.theme.KuyNavy
@@ -124,9 +125,10 @@ import kotlinx.coroutines.launch
 private val SheetTopShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
 /**
- * Ruang aman bawah agar tombol aksi pada seluruh overlay tidak tertutup `KuyBottomNavBar`.
+ * Ruang aman bawah agar tombol aksi pada seluruh overlay duduk rapi tepat di atas
+ * `KuyBottomNavBar` (`KuyBottomNavHeight` = `54.dp` + stroke `0.8.dp` + `navigationBarsPadding()`).
  */
-val VenueBottomNavClearance: Dp = 80.dp
+val VenueBottomNavClearance: Dp = KuyBottomNavHeight + 2.dp
 
 private val AdminPendingBadgeRed = Color(0xFFE53935)
 

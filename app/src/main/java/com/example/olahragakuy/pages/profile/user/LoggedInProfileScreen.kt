@@ -22,7 +22,7 @@ import com.example.olahragakuy.pages.business.summarizeBusinessVenues
 import com.example.olahragakuy.pages.posts.EditPostTarget
 import com.example.olahragakuy.pages.profile.admin.AdminProfileScreen
 import com.example.olahragakuy.ui.components.HomeNavTab
-import com.example.olahragakuy.ui.theme.KuyNavy
+import com.example.olahragakuy.ui.theme.HomeNavy
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 
@@ -38,6 +38,7 @@ fun LoggedInProfileScreen(
     onOpenAdminBusinessNameRequests: (() -> Unit)? = null,
     onOpenVenueSettings: () -> Unit = {},
     onRoleChanged: ((String) -> Unit)? = null,
+    unreadChatCount: Int = 0,
 ) {
     val isPreview = LocalInspectionMode.current
     val refreshRegistry = LocalKuyRefresh.current
@@ -56,11 +57,21 @@ fun LoggedInProfileScreen(
     }
 
     key(currentUser.uid) {
-        val fallbackName = currentUser.displayName?.takeIf { it.isNotBlank() }
-            ?: currentUser.email?.substringBefore("@")?.takeIf { it.isNotBlank() }
+        val fallbackDisplayName = currentUser.displayName
+            ?.let(::normalizeDisplayName)
+            ?.takeIf { it.isNotEmpty() }
+            ?: currentUser.email?.substringBefore("@")
+                ?.let(::normalizeDisplayName)
+                ?.takeIf { it.isNotEmpty() }
             ?: "Pengguna"
-        var username by remember { mutableStateOf(fallbackName) }
-        var displayName by remember { mutableStateOf(fallbackName) }
+        val fallbackUsername = resolveSafeUsernameFallback(
+            rawUsername = null,
+            rawDisplayName = fallbackDisplayName,
+            rawEmail = currentUser.email,
+        )
+        var username by remember { mutableStateOf(fallbackUsername) }
+        var displayName by remember { mutableStateOf(fallbackDisplayName) }
+        var photoUrl by remember { mutableStateOf(currentUser.photoUrl?.toString()) }
         var bio by remember { mutableStateOf("") }
         var userRole by remember(initialRole) { mutableStateOf(initialRole) }
         var businessName by remember { mutableStateOf("") }
@@ -91,11 +102,28 @@ fun LoggedInProfileScreen(
                         if (error != null) {
                             showError = true
                         } else {
-                            val loadedUsername = (document?.get("username") as? String)
-                                ?.takeIf { it.isNotBlank() } ?: fallbackName
+                            val loadedDisplayName = document?.getString("displayName")
+                                ?.let(::normalizeDisplayName)
+                                ?.takeIf { it.isNotEmpty() }
+                                ?: document?.getString("name")
+                                    ?.let(::normalizeDisplayName)
+                                    ?.takeIf { it.isNotEmpty() }
+                                ?: document?.getString("username")
+                                    ?.let(::normalizeDisplayName)
+                                    ?.takeIf { it.isNotEmpty() }
+                                ?: fallbackDisplayName
+                            val loadedUsername = resolveSafeUsernameFallback(
+                                rawUsername = document?.getString("usernameLower")?.takeIf { it.isNotBlank() }
+                                    ?: document?.getString("username"),
+                                rawDisplayName = loadedDisplayName,
+                                rawEmail = currentUser.email,
+                            )
+                            val loadedPhotoUrl = document?.getString("photoUrl")?.trim()?.takeIf { it.isNotEmpty() }
+                                ?: document?.getString("avatarUrl")?.trim()?.takeIf { it.isNotEmpty() }
+                                ?: currentUser.photoUrl?.toString()
+                            displayName = loadedDisplayName
                             username = loadedUsername
-                            displayName = (document?.get("displayName") as? String)
-                                ?.takeIf { it.isNotBlank() } ?: loadedUsername
+                            photoUrl = loadedPhotoUrl
                             bio = (document?.get("bio") as? String) ?: ""
                             userRole = (document?.getString("role"))
                                 ?.takeIf { it.isNotBlank() } ?: initialRole
@@ -177,7 +205,7 @@ fun LoggedInProfileScreen(
         }
 
         if (loading) {
-            Scaffold(containerColor = KuyNavy) { padding ->
+            Scaffold(containerColor = HomeNavy) { padding ->
                 Box(
                     modifier = Modifier.fillMaxSize().padding(padding),
                     contentAlignment = Alignment.Center,
@@ -187,14 +215,39 @@ fun LoggedInProfileScreen(
             }
         } else {
             val handleProfileSaved: (String, String) -> Unit = { updatedUsername, updatedBio ->
-                username = updatedUsername
-                displayName = updatedUsername
-                bio = updatedBio
-                saveUserProfileToFirestore(
+                val targetDisplayName = displayName.ifBlank { fallbackDisplayName }
+                saveUserProfileWithUsernameTransaction(
                     user = currentUser,
+                    displayName = targetDisplayName,
                     username = updatedUsername,
                     bio = updatedBio,
+                    onSuccess = { savedDisplayName, savedUsername ->
+                        displayName = savedDisplayName
+                        username = savedUsername
+                        bio = updatedBio.trim()
+                    },
                     onError = { saveError = it },
+                )
+            }
+            val handleProfileSavedWithResult: (
+                String,
+                String,
+                String,
+                () -> Unit,
+                (String) -> Unit,
+            ) -> Unit = { updatedDisplayName, updatedUsername, updatedBio, onSuccess, onError ->
+                saveUserProfileWithUsernameTransaction(
+                    user = currentUser,
+                    displayName = updatedDisplayName,
+                    username = updatedUsername,
+                    bio = updatedBio,
+                    onSuccess = { savedDisplayName, savedUsername ->
+                        displayName = savedDisplayName
+                        username = savedUsername
+                        bio = updatedBio.trim()
+                        onSuccess()
+                    },
+                    onError = onError,
                 )
             }
             val handleDeletePost: (UserPost) -> Unit = { post ->
@@ -260,6 +313,9 @@ fun LoggedInProfileScreen(
                     onEditPost = handleEditPost,
                     onOpenDashboardReport = onOpenAdminDashboard,
                     onOpenAdminBusinessNameRequests = onOpenAdminBusinessNameRequests,
+                    photoUrl = photoUrl,
+                    unreadChatCount = unreadChatCount,
+                    onProfileSavedWithResult = handleProfileSavedWithResult,
                 )
             } else {
                 ProfileScreen(
@@ -288,6 +344,10 @@ fun LoggedInProfileScreen(
                         onRoleChanged?.invoke(newRole)
                     },
                     onOpenVenueSettings = onOpenVenueSettings,
+                    photoUrl = photoUrl,
+                    showBackButton = false,
+                    unreadChatCount = unreadChatCount,
+                    onProfileSavedWithResult = handleProfileSavedWithResult,
                 )
             }
         }

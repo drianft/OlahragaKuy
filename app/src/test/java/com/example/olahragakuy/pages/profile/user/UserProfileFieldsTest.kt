@@ -1,6 +1,9 @@
 package com.example.olahragakuy.pages.profile.user
 
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UserProfileFieldsTest {
@@ -9,6 +12,7 @@ class UserProfileFieldsTest {
         assertEquals(
             mapOf(
                 "username" to "ian",
+                "usernameLower" to "ian",
                 "displayName" to "ian",
                 "name" to "ian",
                 "followersCount" to 0,
@@ -20,37 +24,71 @@ class UserProfileFieldsTest {
         assertFalse(fields.keys.any { it in listOf("uid", "email", "password", "role", "createdAt", "bio") })
     }
 
-    @Test fun oldAccountUsesAuthNameAndPhoto() {
-        val fields = initialProfileFields(null, " Ian ", "ian@example.com", "https://example.com/photo")
-        assertEquals("Ian", fields["username"])
+    @Test fun oldAccountUsesAuthNameAndPhotoAndLowercaseUsername() {
+        val fields = initialProfileFields(null, " Ian Pratama ", "ian@example.com", "https://example.com/photo")
+        assertEquals("ian_pratama", fields["username"])
+        assertEquals("ian_pratama", fields["usernameLower"])
+        assertEquals("Ian Pratama", fields["displayName"])
+        assertEquals("Ian Pratama", fields["name"])
         assertEquals("https://example.com/photo", fields["photoUrl"])
+        assertFalse(fields.containsKey("role"))
     }
 
     @Test fun missingNameFallsBackToEmailThenGenericName() {
-        assertEquals("ian", initialProfileFields(null, " ", "ian@example.com", "")["username"])
-        assertEquals("Pengguna", initialProfileFields(null, null, null, null)["username"])
+        val fromEmail = initialProfileFields(null, " ", "ian@example.com", "")
+        assertEquals("ian", fromEmail["username"])
+        assertEquals("ian", fromEmail["usernameLower"])
+        assertEquals("ian", fromEmail["displayName"])
+
+        val generic = initialProfileFields(null, null, null, null)
+        assertEquals("pengguna", generic["username"])
+        assertEquals("pengguna", generic["usernameLower"])
+        assertEquals("Pengguna", generic["displayName"])
     }
 
     @Test fun preferredUsernameDoesNotReplaceAuthDisplayName() {
-        val fields = initialProfileFields("ian_123", "Ian", null, null)
+        val fields = initialProfileFields("Ian_123", "Ian Pratama", null, null)
         assertEquals("ian_123", fields["username"])
-        assertEquals("Ian", fields["displayName"])
+        assertEquals("ian_123", fields["usernameLower"])
+        assertEquals("Ian Pratama", fields["displayName"])
+        assertEquals("Ian Pratama", fields["name"])
     }
 
-    @Test fun updatedProfileFieldsTrimsAndProvidesFallbacks() {
-        val fields = updatedProfileFields("  BibiBaru  ", "  Semangat olahraga!  ", "BibiLama")
+    @Test fun updatedProfileFieldsSeparatesDisplayNameAndUsernameWithFallbacks() {
+        val separated = updatedProfileFields(
+            username = "  @Bibi.Baru  ",
+            bio = "  Semangat olahraga!  ",
+            fallbackUsername = "bibilama",
+            displayName = "  Bibi   Olahraga  ",
+            fallbackDisplayName = "Bibi Lama",
+        )
         assertEquals(
             mapOf(
-                "username" to "BibiBaru",
+                "username" to "bibi.baru",
+                "usernameLower" to "bibi.baru",
+                "displayName" to "Bibi Olahraga",
+                "name" to "Bibi Olahraga",
+                "bio" to "Semangat olahraga!",
+            ),
+            separated,
+        )
+
+        val legacyCall = updatedProfileFields("  BibiBaru  ", "  Semangat olahraga!  ", "BibiLama")
+        assertEquals(
+            mapOf(
+                "username" to "bibibaru",
+                "usernameLower" to "bibibaru",
                 "displayName" to "BibiBaru",
                 "name" to "BibiBaru",
                 "bio" to "Semangat olahraga!",
             ),
-            fields,
+            legacyCall,
         )
 
         val fallbackFields = updatedProfileFields("   ", "Bio", "BibiLama")
-        assertEquals("BibiLama", fallbackFields["username"])
+        assertEquals("bibilama", fallbackFields["username"])
+        assertEquals("bibilama", fallbackFields["usernameLower"])
+        assertEquals("BibiLama", fallbackFields["displayName"])
     }
 
     @Test fun parseAndSortUserPostsOrdersNewestFirstAndKeepsImageUrl() {
@@ -74,10 +112,11 @@ class UserProfileFieldsTest {
         assertNull(posts[1].imageUrl)
     }
 
-    @Test fun parseUserProfileSnapshotReadsAllOtherUserFields() {
-        val summary = parseUserProfileSnapshot(
+    @Test fun parseUserProfileSnapshotReadsNewAndLegacyDocuments() {
+        val modern = parseUserProfileSnapshot(
             data = mapOf(
-                "username" to "PecintaJogging",
+                "username" to "pecinta.jogging",
+                "usernameLower" to "pecinta.jogging",
                 "displayName" to "Pecinta Jogging",
                 "bio" to "Be yourself and Never Surrender",
                 "photoUrl" to "https://example.com/avatar.png",
@@ -87,18 +126,30 @@ class UserProfileFieldsTest {
             ),
             fallbackName = "Fallback",
         )
-        assertEquals("PecintaJogging", summary.username)
-        assertEquals("Pecinta Jogging", summary.displayName)
-        assertEquals("Be yourself and Never Surrender", summary.bio)
-        assertEquals("https://example.com/avatar.png", summary.photoUrl)
-        assertEquals(24, summary.followersCount)
-        assertEquals(42, summary.followingCount)
-        assertEquals(10, summary.postsCount)
+        assertEquals("pecinta.jogging", modern.username)
+        assertEquals("Pecinta Jogging", modern.displayName)
+        assertEquals("Be yourself and Never Surrender", modern.bio)
+        assertEquals("https://example.com/avatar.png", modern.photoUrl)
+        assertEquals(24, modern.followersCount)
+        assertEquals(42, modern.followingCount)
+        assertEquals(10, modern.postsCount)
+
+        // Dokumen lama tanpa usernameLower dan memakai avatarUrl
+        val legacy = parseUserProfileSnapshot(
+            data = mapOf(
+                "name" to "Pecinta Jogging",
+                "avatarUrl" to "https://example.com/old-avatar.png",
+            ),
+            fallbackName = "Fallback",
+        )
+        assertEquals("pecinta_jogging", legacy.username)
+        assertEquals("Pecinta Jogging", legacy.displayName)
+        assertEquals("https://example.com/old-avatar.png", legacy.photoUrl)
     }
 
     @Test fun parseUserProfileSnapshotFallsBackWhenMissing() {
         val summary = parseUserProfileSnapshot(emptyMap(), "Pecinta Jogging")
-        assertEquals("Pecinta Jogging", summary.username)
+        assertEquals("pecinta_jogging", summary.username)
         assertEquals("Pecinta Jogging", summary.displayName)
         assertEquals("", summary.bio)
         assertNull(summary.photoUrl)

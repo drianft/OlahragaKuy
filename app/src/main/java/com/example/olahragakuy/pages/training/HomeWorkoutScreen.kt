@@ -92,6 +92,7 @@ fun HomeWorkoutScreen(
     onTabSelected: (HomeNavTab) -> Unit = {},
     onGuidedWorkoutClick: (() -> Unit)? = null,
     onCustomWorkoutClick: (() -> Unit)? = null,
+    unreadChatCount: Int = 0,
 ) {
     var notice by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -101,8 +102,9 @@ fun HomeWorkoutScreen(
         contentColor = HomeText,
         bottomBar = {
             KuyBottomNavBar(
-                selectedTab = HomeNavTab.LATIHAN,
-                onTabSelected = onTabSelected,
+                selectedTab = HomeNavTab.TRAINING,
+                onSelectTab = onTabSelected,
+                unreadChatCount = unreadChatCount,
             )
         },
     ) { insets ->

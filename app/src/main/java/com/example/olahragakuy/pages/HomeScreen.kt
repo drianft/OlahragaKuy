@@ -1,36 +1,33 @@
 package com.example.olahragakuy.pages
 
-import com.example.olahragakuy.ui.components.LocalKuyRefresh
-import com.example.olahragakuy.ui.components.addRefreshableSnapshotListener
-
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.platform.LocalDensity
-import com.google.firebase.firestore.Source
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -41,6 +38,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -51,7 +50,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -63,6 +66,7 @@ import com.example.olahragakuy.pages.posts.CommentOverlay
 import com.example.olahragakuy.pages.posts.EditPostTarget
 import com.example.olahragakuy.pages.posts.LocalReportedPostIds
 import com.example.olahragakuy.pages.posts.PostUiModel
+import com.example.olahragakuy.pages.posts.RealtimeBadgeStore
 import com.example.olahragakuy.pages.posts.currentUserOrNull
 import com.example.olahragakuy.pages.posts.isOwnPost
 import com.example.olahragakuy.pages.posts.resolveDisplayName
@@ -71,16 +75,20 @@ import com.example.olahragakuy.pages.posts.syncCurrentUserToFirestore
 import com.example.olahragakuy.pages.posts.toPostUiModel
 import com.example.olahragakuy.pages.posts.togglePostLike
 import com.example.olahragakuy.pages.posts.withLocalState
-import com.example.olahragakuy.pages.profile.user.deleteUserPostFromFirestore
 import com.example.olahragakuy.pages.profile.admin.ReportSubmittedDialog
 import com.example.olahragakuy.pages.profile.admin.ReportSubmittedFeedback
-import com.example.olahragakuy.ui.components.CreatePostPromptBar
+import com.example.olahragakuy.pages.profile.user.deleteUserPostFromFirestore
 import com.example.olahragakuy.ui.components.HomeNavTab
 import com.example.olahragakuy.ui.components.HomePostCard
 import com.example.olahragakuy.ui.components.KuyBottomNavBar
+import com.example.olahragakuy.ui.components.KuyBottomNavHeight
 import com.example.olahragakuy.ui.components.KuyHomeTopBar
+import com.example.olahragakuy.ui.components.KuyHomeTopBarHeight
+import com.example.olahragakuy.ui.components.LocalKuyRefresh
+import com.example.olahragakuy.ui.components.RegisterKuyRefresh
 import com.example.olahragakuy.ui.components.ReportPostDialog
-import com.example.olahragakuy.ui.components.StreakBanner
+import com.example.olahragakuy.ui.components.addRefreshableSnapshotListener
+import com.example.olahragakuy.ui.components.rememberHomeFeedScrollState
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -92,7 +100,39 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val PreviewHomePosts = listOf(
+    PostUiModel(
+        id = "preview-home-1",
+        authorId = "u-budi",
+        authorName = "Budi Siregar",
+        authorDisplayName = "Budi Siregar",
+        authorUsername = "budi_lari",
+        time = "12 menit lalu",
+        compactTimeLabel = "12m",
+        caption = "Pemanasan ringan 10 menit sebelum jalan santai sore. Semangat olahraga tanpa tekanan!",
+        category = "Jalan Santai",
+        taggedNames = listOf("Siti"),
+        likesCount = 14L,
+        likedByNames = listOf("Siti", "Raka"),
+        commentsCount = 3L,
+        sharesCount = 1L,
+    ),
+    PostUiModel(
+        id = "preview-home-2",
+        authorId = "u-siti",
+        authorName = "Siti Rahma",
+        authorDisplayName = "Siti Rahma",
+        authorUsername = "siti.sehat",
+        time = "2 jam lalu",
+        compactTimeLabel = "2j",
+        caption = "Baru selesai sesi workout rumahan 15 menit hari ini. Badan langsung lebih segar!",
+        category = "Workout Rumahan",
+        likesCount = 29L,
+        commentsCount = 6L,
+        sharesCount = 2L,
+    ),
+)
+
 @Composable
 fun HomeScreen(
     streakDaysCount: Int = 0,
@@ -101,13 +141,17 @@ fun HomeScreen(
     onStreakClick: () -> Unit = {},
     onCreatePost: () -> Unit = {},
     onEditPost: (EditPostTarget) -> Unit = {},
-    onSearchClick: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onSearchClick: () -> Unit = {},
     onNotificationClick: () -> Unit = {},
-    onChatClick: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onChatClick: () -> Unit = {},
     onTabSelected: (HomeNavTab) -> Unit = {},
     onUserProfileClick: (userId: String, displayName: String) -> Unit = { _, _ -> },
+    onProfileClick: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val refreshRegistry = LocalKuyRefresh.current
+    val isPreview = LocalInspectionMode.current
+
     var notice by rememberSaveable { mutableStateOf<String?>(null) }
     var activeCommentPostId by remember { mutableStateOf<String?>(null) }
     var postPendingReport by remember { mutableStateOf<PostUiModel?>(null) }
@@ -115,21 +159,78 @@ fun HomeScreen(
     var reportError by remember { mutableStateOf<String?>(null) }
     var postPendingDelete by remember { mutableStateOf<PostUiModel?>(null) }
     var reportFeedback by remember { mutableStateOf<ReportSubmittedFeedback?>(null) }
-    var posts by remember { mutableStateOf<List<PostUiModel>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
+    var posts by remember { mutableStateOf(if (isPreview) PreviewHomePosts else emptyList()) }
+    var loading by remember { mutableStateOf(!isPreview) }
     var feedError by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     var imageRetry by remember { mutableIntStateOf(0) }
-    val refreshRegistry = LocalKuyRefresh.current
-    val isPreview = LocalInspectionMode.current
 
-    com.example.olahragakuy.ui.components.RegisterKuyRefresh { imageRetry++ }
+    val currentUser = remember(isPreview) { if (isPreview) null else currentUserOrNull() }
+    var currentUserDisplayName by remember(currentUser, isPreview) {
+        mutableStateOf(
+            if (isPreview) "Budi Siregar" else currentUser.resolveDisplayName("Pengguna"),
+        )
+    }
+    var currentUserAvatarUrl by remember(currentUser, isPreview) {
+        mutableStateOf(
+            if (isPreview) null else currentUser?.photoUrl?.toString(),
+        )
+    }
+
+    val feedScrollState = rememberHomeFeedScrollState()
+    val lazyListState = rememberLazyListState()
+    val isAtTop by remember(lazyListState) {
+        derivedStateOf {
+            lazyListState.firstVisibleItemIndex == 0 && lazyListState.firstVisibleItemScrollOffset == 0
+        }
+    }
+
+    LaunchedEffect(isAtTop) {
+        if (isAtTop) {
+            feedScrollState.reset()
+        }
+    }
+
+    RegisterKuyRefresh {
+        imageRetry++
+        feedScrollState.reset()
+    }
+
+    DisposableEffect(isPreview, currentUser?.uid) {
+        var profileListener: ListenerRegistration? = null
+        val uid = currentUser?.uid
+        if (!isPreview && uid != null) {
+            try {
+                profileListener = FirebaseFirestore.getInstance()
+                    .collection("users")
+                    .document(uid)
+                    .addRefreshableSnapshotListener(refreshRegistry) { doc, error ->
+                        if (error == null && doc != null && doc.exists()) {
+                            val resolvedName = listOf("displayName", "name", "username")
+                                .firstNotNullOfOrNull { key ->
+                                    doc.getString(key)?.trim()?.takeIf { it.isNotEmpty() }
+                                }
+                            if (resolvedName != null) {
+                                currentUserDisplayName = resolvedName
+                            }
+                            val resolvedPhoto = listOf("photoUrl", "avatarUrl")
+                                .firstNotNullOfOrNull { key ->
+                                    doc.getString(key)?.trim()?.takeIf { it.isNotEmpty() }
+                                }
+                            currentUserAvatarUrl = resolvedPhoto ?: currentUser.photoUrl?.toString()
+                        }
+                    }
+            } catch (_: Exception) {
+                // Gunakan fallback FirebaseAuth bila Firestore sementara tidak terjangkau.
+            }
+        }
+        onDispose { profileListener?.remove() }
+    }
 
     DisposableEffect(isPreview, retry) {
         var listener: ListenerRegistration? = null
         if (isPreview) {
             loading = false
-            // Refresh progress is managed by KuyRefreshHost.
         } else {
             syncCurrentUserToFirestore(onError = { notice = it })
             if (posts.isEmpty()) {
@@ -143,7 +244,6 @@ fun HomeScreen(
                     .limit(20)
                     .addRefreshableSnapshotListener(refreshRegistry) { snapshot, error ->
                         loading = false
-                        // Refresh progress is managed by KuyRefreshHost.
                         if (error != null) {
                             feedError = error.localizedMessage ?: "Gagal mengambil postingan."
                         } else {
@@ -153,82 +253,117 @@ fun HomeScreen(
                     }
             } catch (error: Exception) {
                 loading = false
-                // Refresh progress is managed by KuyRefreshHost.
                 feedError = error.localizedMessage ?: "Gagal menghubungkan Firebase."
             }
         }
         onDispose { listener?.remove() }
     }
 
-    val currentUser = remember { currentUserOrNull() }
-    val userDisplayName = remember(currentUser) { currentUser.resolveDisplayName() }
+    val effectiveUnreadChatCount = when {
+        unreadChatCount > 0 -> unreadChatCount
+        isPreview -> 0
+        else -> RealtimeBadgeStore.unreadChatTotalFor(currentUser?.uid)
+    }
 
-    Scaffold(
-        containerColor = HomeNavy,
-        contentColor = HomeText,
-        topBar = {
-            KuyHomeTopBar(
-                onSearchClick = onSearchClick,
-                onNotificationClick = onNotificationClick,
-                onChatClick = onChatClick,
-                unreadNotificationCount = unreadNotificationCount,
-                unreadChatCount = unreadChatCount,
-            )
-        },
-        bottomBar = {
-            KuyBottomNavBar(
-                selectedTab = HomeNavTab.KOMUNITAS,
-                onTabSelected = onTabSelected,
-            )
-        },
-    ) { insets ->
-        BoxWithConstraints(Modifier.fillMaxSize().padding(insets)) {
+    val statusBarTopPadding = if (isPreview) {
+        0.dp
+    } else {
+        WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    }
+    val navBarBottomPadding = if (isPreview) {
+        0.dp
+    } else {
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    }
+    val feedTopPadding = statusBarTopPadding + KuyHomeTopBarHeight + 1.dp
+    val feedBottomPadding = navBarBottomPadding + KuyBottomNavHeight + 88.dp
+
+    val handleOwnProfileClick: () -> Unit = {
+        if (onProfileClick != null) {
+            onProfileClick()
+        } else {
+            onUserProfileClick(currentUser?.uid.orEmpty(), currentUserDisplayName)
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(HomeNavy)
+            .nestedScroll(feedScrollState.nestedScrollConnection),
+    ) {
+        // Lapisan dasar: Lini masa postingan gaya X (1 warna HomeNavy + pembatas horizontal tipis)
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             val widthPx = with(LocalDensity.current) {
-                (maxWidth - 40.dp).roundToPx().coerceAtLeast(1)
+                (maxWidth - 84.dp).roundToPx().coerceAtLeast(1)
             }
             val images = rememberPreparedFeedImages(posts, widthPx, imageRetry)
             val visiblePosts = posts.filter { it.imageUrl == null || it.id in images.painters }
+
             LazyColumn(
+                state = lazyListState,
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(
+                    top = feedTopPadding,
+                    bottom = feedBottomPadding,
+                ),
             ) {
-                item {
-                    StreakBanner(
-                        streakDaysCount = streakDaysCount,
-                        onClick = onStreakClick,
-                    )
-                }
-                item {
-                    CreatePostPromptBar(
-                        userDisplayName = userDisplayName,
-                        onClick = onCreatePost,
-                    )
-                }
-                if (images.preparing) item {
-                    Text("Menyiapkan foto postingan…", Modifier.padding(20.dp), color = HomeText)
-                }
-                if (images.failed) item {
-                    Column(Modifier.padding(20.dp)) {
-                        Text("Beberapa foto belum berhasil dimuat", color = HomeText)
-                        TextButton(onClick = { imageRetry++ }) { Text("Coba lagi") }
+                if (images.preparing) {
+                    item(key = "home_preparing_images") {
+                        Text(
+                            text = "Menyiapkan foto postingan…",
+                            modifier = Modifier.padding(20.dp),
+                            color = HomeText,
+                            fontFamily = Poppins,
+                            fontSize = 13.sp,
+                        )
                     }
                 }
-                when {
-                    loading -> item {
-                        Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = HomeOrange)
-                        }
-                    }
-                    feedError != null -> item {
-                        Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                            Text("Gagal memuat postingan: $feedError", color = HomeText)
-                            TextButton(onClick = { retry++ }) {
-                                Text("Coba lagi", color = HomeOrange)
+                if (images.failed) {
+                    item(key = "home_failed_images") {
+                        Column(Modifier.padding(20.dp)) {
+                            Text(
+                                text = "Beberapa foto belum berhasil dimuat",
+                                color = HomeText,
+                                fontFamily = Poppins,
+                                fontSize = 13.sp,
+                            )
+                            TextButton(onClick = { imageRetry++ }) {
+                                Text("Coba lagi", color = HomeOrange, fontFamily = Poppins)
                             }
                         }
                     }
-                    posts.isEmpty() -> item {
-                        Text("Belum ada postingan.", Modifier.padding(20.dp), color = HomeText)
+                }
+                when {
+                    loading -> item(key = "home_loading") {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(28.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(color = HomeOrange)
+                        }
+                    }
+                    feedError != null -> item(key = "home_error") {
+                        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+                            Text(
+                                text = "Gagal memuat postingan: $feedError",
+                                color = HomeText,
+                                fontFamily = Poppins,
+                            )
+                            TextButton(onClick = { retry++ }) {
+                                Text("Coba lagi", color = HomeOrange, fontFamily = Poppins)
+                            }
+                        }
+                    }
+                    posts.isEmpty() -> item(key = "home_empty") {
+                        Text(
+                            text = "Belum ada postingan.",
+                            modifier = Modifier.padding(20.dp),
+                            color = HomeText,
+                            fontFamily = Poppins,
+                        )
                     }
                     else -> items(visiblePosts, key = { "post:${it.id}" }) { rawPost ->
                         val post = rawPost.withLocalState()
@@ -252,7 +387,7 @@ fun HomeScreen(
                                     EditPostTarget(
                                         postId = post.id,
                                         authorId = post.authorId,
-                                        authorName = post.authorName,
+                                        authorName = post.authorDisplayName,
                                         caption = post.caption,
                                         imageUrl = post.imageUrl,
                                         category = post.category,
@@ -268,7 +403,7 @@ fun HomeScreen(
                             },
                             onShareClick = {
                                 val shareText = buildString {
-                                    append("${post.authorName}: ${post.caption}")
+                                    append("${post.authorDisplayName}: ${post.caption}")
                                     if (!post.imageUrl.isNullOrBlank()) {
                                         append("\n${post.imageUrl}")
                                     }
@@ -300,12 +435,72 @@ fun HomeScreen(
                             },
                             onAction = { notice = it },
                             onCommentClick = { activeCommentPostId = post.id },
-                            onAuthorClick = { onUserProfileClick(post.authorId, post.authorName) },
+                            onAuthorClick = { onUserProfileClick(post.authorId, post.authorDisplayName) },
                         )
                     }
                 }
             }
         }
+
+        // Lapisan atas: Top Bar Home bergaya X dengan auto-hide 1:1
+        KuyHomeTopBar(
+            userAvatarUrl = currentUserAvatarUrl,
+            userDisplayName = currentUserDisplayName,
+            streakCount = streakDaysCount,
+            unreadNotificationCount = unreadNotificationCount,
+            onProfileClick = handleOwnProfileClick,
+            onStreakClick = onStreakClick,
+            onNotificationClick = onNotificationClick,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .onSizeChanged { size ->
+                    feedScrollState.updateTopBarHeightPx(size.height.toFloat())
+                }
+                .graphicsLayer {
+                    translationY = feedScrollState.topBarTranslationYPx
+                },
+        )
+
+        // FAB `+` Oranye melayang di kanan bawah, ikut turun 1:1 bersama KuyBottomNavBar
+        Surface(
+            onClick = onCreatePost,
+            shape = CircleShape,
+            color = HomeOrange,
+            contentColor = Color.White,
+            shadowElevation = 6.dp,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 16.dp, bottom = KuyBottomNavHeight + 16.dp)
+                .graphicsLayer {
+                    translationY = feedScrollState.fabTranslationYPx
+                }
+                .size(56.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = "Buat Postingan",
+                    tint = Color.White,
+                    modifier = Modifier.size(28.dp),
+                )
+            }
+        }
+
+        // Lapisan bawah: Bottom Navigation Bar 5 tab dengan auto-hide 1:1
+        KuyBottomNavBar(
+            selectedTab = HomeNavTab.HOME,
+            onSelectTab = onTabSelected,
+            unreadChatCount = effectiveUnreadChatCount,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .onSizeChanged { size ->
+                    feedScrollState.updateBottomBarHeightPx(size.height.toFloat())
+                }
+                .graphicsLayer {
+                    translationY = feedScrollState.bottomBarTranslationYPx
+                },
+        )
     }
 
     postPendingDelete?.let { target ->
@@ -368,7 +563,7 @@ fun HomeScreen(
 
     postPendingReport?.let { targetPost ->
         ReportPostDialog(
-            authorName = targetPost.authorName,
+            authorName = targetPost.authorDisplayName,
             submitting = reportSubmitting,
             errorMessage = reportError,
             onDismiss = {
@@ -390,7 +585,7 @@ fun HomeScreen(
                         postPendingReport = null
                         reportError = null
                         reportFeedback = ReportSubmittedFeedback(
-                            reportedUsername = targetPost.authorName,
+                            reportedUsername = targetPost.authorDisplayName,
                             reportCategory = reason.label,
                         )
                     },
@@ -431,24 +626,24 @@ fun HomeScreen(
 fun InProgressTabScreen(
     selectedTab: HomeNavTab,
     onTabSelected: (HomeNavTab) -> Unit = {},
-    onSearchClick: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onSearchClick: () -> Unit = {},
     onNotificationClick: () -> Unit = {},
-    onChatClick: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onChatClick: () -> Unit = {},
+    unreadChatCount: Int = 0,
 ) {
     Scaffold(
         containerColor = HomeNavy,
         contentColor = HomeText,
         topBar = {
             KuyHomeTopBar(
-                onSearchClick = onSearchClick,
                 onNotificationClick = onNotificationClick,
-                onChatClick = onChatClick,
             )
         },
         bottomBar = {
             KuyBottomNavBar(
                 selectedTab = selectedTab,
-                onTabSelected = onTabSelected,
+                onSelectTab = onTabSelected,
+                unreadChatCount = unreadChatCount,
             )
         },
     ) { insets ->
@@ -521,5 +716,11 @@ fun InProgressTabScreen(
 @Preview(showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun HomeScreenPreview() {
-    OlahragaKuyTheme { HomeScreen() }
+    OlahragaKuyTheme {
+        HomeScreen(
+            streakDaysCount = 3,
+            unreadNotificationCount = 2,
+            unreadChatCount = 1,
+        )
+    }
 }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -177,6 +178,7 @@ fun NotificationScreen(
     onEditPost: (EditPostTarget) -> Unit = {},
     onUserProfileClick: (userId: String, displayName: String) -> Unit = { _, _ -> },
     onTabSelected: (HomeNavTab) -> Unit = {},
+    unreadChatCount: Int = 0,
 ) {
     val refreshRegistry = LocalKuyRefresh.current
     val isPreview = LocalInspectionMode.current
@@ -464,8 +466,9 @@ fun NotificationScreen(
         },
         bottomBar = {
             KuyBottomNavBar(
-                selectedTab = HomeNavTab.KOMUNITAS,
-                onTabSelected = onTabSelected,
+                selectedTab = null,
+                onSelectTab = onTabSelected,
+                unreadChatCount = unreadChatCount,
             )
         },
     ) { insets ->
@@ -568,6 +571,7 @@ fun NotificationScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(insets),
+                contentPadding = PaddingValues(bottom = 16.dp),
             ) {
                 when {
                     loading -> item {

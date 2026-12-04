@@ -90,6 +90,7 @@ fun CustomWorkoutListScreen(
     onTabSelected: (HomeNavTab) -> Unit = {},
     onWorkoutClick: (String) -> Unit = {},
     onAddWorkoutClick: () -> Unit = {},
+    unreadChatCount: Int = 0,
 ) {
     Scaffold(
         modifier = modifier,
@@ -97,8 +98,9 @@ fun CustomWorkoutListScreen(
         contentColor = HomeText,
         bottomBar = {
             KuyBottomNavBar(
-                selectedTab = HomeNavTab.LATIHAN,
-                onTabSelected = onTabSelected,
+                selectedTab = HomeNavTab.TRAINING,
+                onSelectTab = onTabSelected,
+                unreadChatCount = unreadChatCount,
             )
         },
     ) { insets ->

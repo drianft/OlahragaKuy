@@ -80,7 +80,9 @@ import androidx.compose.ui.unit.sp
 import android.util.Log
 import com.example.olahragakuy.R
 import com.example.olahragakuy.pages.venuefinder.VenueChatBridge
+import com.example.olahragakuy.ui.components.HomeNavTab
 import com.example.olahragakuy.ui.components.KuyBackButton
+import com.example.olahragakuy.ui.components.KuyBottomNavBar
 import com.example.olahragakuy.ui.components.KuyPostSearchBar
 import com.example.olahragakuy.ui.components.KuyUserAvatar
 import com.example.olahragakuy.ui.theme.HomeBlue
@@ -655,6 +657,10 @@ fun ChatScreen(
     exitOnDetailBack: Boolean = false,
     returnDirectlyOnBack: Boolean = false,
     onOpenVenueFinder: ((String) -> Unit)? = null,
+    showBottomBar: Boolean = false,
+    showBackButton: Boolean = true,
+    unreadChatCount: Int = 0,
+    onSelectTab: (HomeNavTab) -> Unit = {},
 ) {
     val refreshRegistry = LocalKuyRefresh.current
     val isPreview = LocalInspectionMode.current
@@ -911,6 +917,10 @@ fun ChatScreen(
             },
             onCreateGroupClick = { showCreateGroupDialog = true },
             onBack = onBack,
+            showBottomBar = showBottomBar,
+            showBackButton = showBackButton,
+            unreadChatCount = unreadChatCount,
+            onSelectTab = onSelectTab,
             modifier = modifier,
         )
     }
@@ -985,6 +995,10 @@ private fun ChatListContent(
     onCreateGroupClick: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    showBottomBar: Boolean = false,
+    showBackButton: Boolean = true,
+    unreadChatCount: Int = 0,
+    onSelectTab: (HomeNavTab) -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier,
@@ -996,10 +1010,29 @@ private fun ChatListContent(
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 12.dp),
+                contentAlignment = Alignment.CenterStart,
             ) {
-                KuyBackButton(
-                    text = "Pesan",
-                    onClick = onBack,
+                if (showBackButton) {
+                    KuyBackButton(
+                        text = "Pesan",
+                        onClick = onBack,
+                    )
+                } else {
+                    Text(
+                        text = "Pesan",
+                        color = HomeText,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        },
+        bottomBar = {
+            if (showBottomBar) {
+                KuyBottomNavBar(
+                    selectedTab = HomeNavTab.CHAT,
+                    onSelectTab = onSelectTab,
+                    unreadChatCount = unreadChatCount,
                 )
             }
         },

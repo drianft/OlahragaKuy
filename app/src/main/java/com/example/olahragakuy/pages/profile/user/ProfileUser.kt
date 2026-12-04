@@ -1,30 +1,40 @@
 package com.example.olahragakuy.pages.profile.user
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.tooling.preview.Preview
 import com.example.olahragakuy.pages.business.ACCOUNT_ROLE_MEMBER
 import com.example.olahragakuy.pages.business.BusinessVenueSummary
 import com.example.olahragakuy.pages.business.isBusinessRole
 import com.example.olahragakuy.ui.components.HomeNavTab
 import com.example.olahragakuy.ui.components.KuyBottomNavBar
+import com.example.olahragakuy.ui.theme.HomeNavy
+import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
+import com.google.firebase.auth.FirebaseAuth
 
 @Composable
 fun ProfileScreen(
     initialUsername: String = "BibiOlahraga",
-    initialDisplayName: String = "Bibi Olahraga",
+    initialDisplayName: String = initialUsername,
     followers: Int = 4,
     following: Int = 5,
     initialBio: String = "You Can Do it",
     initialTab: Int = 0, // 0 = Feed, 1 = Grid, 2 = Ditandai
     feedPosts: List<UserPost> = listOf(
-        UserPost(1, "Always on Proces", "2 jam lalu")
+        UserPost(1, "Always on Proces", "2 jam lalu"),
     ),
     gridPosts: List<UserPost> = listOf(
-        UserPost(1, "Always on Proces", "2 jam lalu")
+        UserPost(1, "Always on Proces", "2 jam lalu"),
     ),
     taggedPosts: List<UserPost> = emptyList(),
     onBack: () -> Unit = {},
@@ -48,28 +58,118 @@ fun ProfileScreen(
     isLoadingBusinessSummary: Boolean = false,
     onRoleChanged: ((String) -> Unit)? = null,
     onOpenVenueSettings: () -> Unit = {},
+    photoUrl: String? = null,
+    showBackButton: Boolean = false,
+    unreadChatCount: Int = 0,
+    onProfileSavedWithResult: ((
+        displayName: String,
+        username: String,
+        bio: String,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit,
+    ) -> Unit)? = null,
 ) {
+    val isPreview = LocalInspectionMode.current
+
     var state by rememberSaveable(stateSaver = ProfileUiState.Saver) {
         mutableStateOf(
-            ProfileUiState(initialUsername, initialBio, ProfileContentTab.fromIndex(initialTab))
+            ProfileUiState(
+                username = initialUsername,
+                bio = initialBio,
+                selectedTab = ProfileContentTab.fromIndex(initialTab),
+                displayName = initialDisplayName,
+            ),
         )
     }
     // Incoming profile changes replace only the fields whose source values changed.
-    val currentState = state.syncInputs(initialUsername, initialBio)
+    val currentState = state.syncInputs(
+        username = initialUsername,
+        bio = initialBio,
+        displayName = initialDisplayName,
+    )
     if (currentState != state) state = currentState
 
+    BackHandler(enabled = currentState.subScreen != ProfileSubScreen.PROFILE) {
+        state = state.backToProfile()
+    }
+
     when (currentState.subScreen) {
-        ProfileSubScreen.EDIT_PROFILE -> EditProfileScreen(
-            currentUsername = currentState.username,
-            currentBio = currentState.bio,
-            onBack = { state = state.backToProfile() },
-            onSave = { username, bio ->
-                val trimmedUsername = username.trim().ifEmpty { currentState.username }
-                val trimmedBio = bio.trim()
-                state = state.saveProfile(trimmedUsername, trimmedBio)
-                onProfileSaved(trimmedUsername, trimmedBio)
+        ProfileSubScreen.EDIT_PROFILE -> {
+            val activeFirebaseUser = remember(isPreview) {
+                if (isPreview) {
+                    null
+                } else {
+                    try {
+                        FirebaseAuth.getInstance().currentUser
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
             }
-        )
+            val bridgedSaveWithResult: ((
+                displayName: String,
+                username: String,
+                bio: String,
+                onSuccess: (String, String) -> Unit,
+                onError: (String) -> Unit,
+            ) -> Unit)? = when {
+                onProfileSavedWithResult != null -> { newDisplayName, newUsername, newBio, onSuccess, onError ->
+                    onProfileSavedWithResult(
+                        newDisplayName,
+                        newUsername,
+                        newBio,
+                        {
+                            state = state.saveProfile(
+                                username = newUsername,
+                                bio = newBio,
+                                displayName = newDisplayName,
+                            )
+                            onSuccess(newDisplayName, newUsername)
+                        },
+                        onError,
+                    )
+                }
+                !isPreview && activeFirebaseUser != null -> { newDisplayName, newUsername, newBio, onSuccess, onError ->
+                    saveUserProfileWithUsernameTransaction(
+                        user = activeFirebaseUser,
+                        displayName = newDisplayName,
+                        username = newUsername,
+                        bio = newBio,
+                        onSuccess = { savedDisplayName, savedUsername ->
+                            state = state.saveProfile(
+                                username = savedUsername,
+                                bio = newBio,
+                                displayName = savedDisplayName,
+                            )
+                            onSuccess(savedDisplayName, savedUsername)
+                        },
+                        onError = onError,
+                    )
+                }
+                else -> null
+            }
+
+            EditProfileScreen(
+                currentUsername = currentState.safeUsername,
+                currentDisplayName = currentState.safeDisplayName,
+                currentBio = currentState.bio,
+                currentPhotoUrl = photoUrl,
+                onBack = { state = state.backToProfile() },
+                onSave = { username, bio ->
+                    if (bridgedSaveWithResult == null) {
+                        val trimmedUsername = username.trim().ifEmpty { currentState.safeUsername }
+                        val trimmedBio = bio.trim()
+                        state = state.saveProfile(
+                            username = trimmedUsername,
+                            bio = trimmedBio,
+                            displayName = currentState.safeDisplayName,
+                        )
+                        onProfileSaved(trimmedUsername, trimmedBio)
+                    }
+                },
+                onSaveProfileWithResult = bridgedSaveWithResult,
+            )
+        }
         ProfileSubScreen.ACCOUNT_SETTINGS -> AccountSettingsScreen(
             onBack = { state = state.backToProfile() },
             onChangeEmail = { /* Aksi ganti email */ },
@@ -82,79 +182,90 @@ fun ProfileScreen(
             currentBusinessName = businessName,
             onRoleChanged = onRoleChanged,
         )
-        ProfileSubScreen.PROFILE -> Scaffold(
-            containerColor = NavyDark,
-            bottomBar = {
-                KuyBottomNavBar(
-                    selectedTab = HomeNavTab.PROFIL,
-                    onTabSelected = { tab ->
-                        onTabSelected(tab)
-                        if (tab == HomeNavTab.KOMUNITAS) onHomeClick()
-                    }
-                )
-            }
-        ) { padding ->
-            val header: @Composable () -> Unit = {
-                ProfileHeaderSection(
-                    username = currentState.username,
-                    displayName = initialDisplayName,
-                    postsCount = maxOf(feedPosts.size, gridPosts.size),
-                    followers = followers,
-                    following = following,
-                    bio = currentState.bio,
-                    selectedTab = currentState.selectedTab,
-                    onTabSelected = { state = state.selectTab(it) },
-                    onBack = onBack,
-                    onMenu = {
-                        if (onMenuClick != null) {
-                            onMenuClick()
-                        } else {
-                            state = state.openSettings()
-                        }
-                    },
-                    onEditProfile = { state = state.openEdit() },
-                    onShareProfile = {},
-                    showAdminDashboard = showAdminDashboard,
-                    onAdminDashboardClick = onAdminDashboardClick,
-                    showAdminBusinessNameButton = showAdminBusinessNameButton,
-                    pendingBusinessNameRequestCount = pendingBusinessNameRequestCount,
-                    onOpenAdminBusinessNameRequests = onOpenAdminBusinessNameRequests,
-                    isBusinessAccount = isBusinessRole(userRole),
-                    businessName = businessName,
-                    businessSummary = businessSummary,
-                    isLoadingBusinessSummary = isLoadingBusinessSummary,
-                    onOpenVenueSettings = onOpenVenueSettings,
-                )
-            }
-            val contentModifier = Modifier.fillMaxSize().padding(padding)
-            when (currentState.selectedTab) {
-                ProfileContentTab.FEED -> ProfileFeedContent(
-                    username = currentState.username,
-                    posts = feedPosts,
-                    onPostClick = onPostClick,
-                    onDeletePost = onDeletePost,
-                    onEditPost = onEditPost,
-                    onOpenEditPost = onOpenEditPost,
-                    modifier = contentModifier,
-                    header = header
-                )
-                ProfileContentTab.GRID -> ProfileGridContent(
-                    posts = gridPosts,
-                    tagged = false,
-                    onPostClick = { post ->
-                        onPostClick(post)
-                        state = state.selectTab(ProfileContentTab.FEED)
-                    },
-                    modifier = contentModifier,
-                    header = header
-                )
-                ProfileContentTab.TAGGED -> ProfileGridContent(
-                    posts = taggedPosts,
-                    tagged = true,
-                    onPostClick = onPostClick,
-                    modifier = contentModifier,
-                    header = header
-                )
+        ProfileSubScreen.PROFILE -> {
+            BackHandler(onBack = onBack)
+
+            Scaffold(
+                containerColor = HomeNavy,
+                bottomBar = {
+                    KuyBottomNavBar(
+                        selectedTab = null,
+                        onSelectTab = { tab ->
+                            onTabSelected(tab)
+                            if (tab == HomeNavTab.HOME) onHomeClick()
+                        },
+                        unreadChatCount = unreadChatCount,
+                    )
+                },
+            ) { padding ->
+                val header: @Composable () -> Unit = {
+                    ProfileHeaderSection(
+                        username = currentState.safeUsername,
+                        displayName = currentState.safeDisplayName,
+                        postsCount = maxOf(feedPosts.size, gridPosts.size),
+                        followers = followers,
+                        following = following,
+                        bio = currentState.bio,
+                        selectedTab = currentState.selectedTab,
+                        onTabSelected = { state = state.selectTab(it) },
+                        onBack = onBack,
+                        onMenu = {
+                            if (onMenuClick != null) {
+                                onMenuClick()
+                            } else {
+                                state = state.openSettings()
+                            }
+                        },
+                        onEditProfile = { state = state.openEdit() },
+                        onShareProfile = {},
+                        photoUrl = photoUrl,
+                        showBackButton = showBackButton,
+                        showAdminDashboard = showAdminDashboard,
+                        onAdminDashboardClick = onAdminDashboardClick,
+                        showAdminBusinessNameButton = showAdminBusinessNameButton,
+                        pendingBusinessNameRequestCount = pendingBusinessNameRequestCount,
+                        onOpenAdminBusinessNameRequests = onOpenAdminBusinessNameRequests,
+                        isBusinessAccount = isBusinessRole(userRole),
+                        businessName = businessName,
+                        businessSummary = businessSummary,
+                        isLoadingBusinessSummary = isLoadingBusinessSummary,
+                        onOpenVenueSettings = onOpenVenueSettings,
+                    )
+                }
+                val contentModifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                when (currentState.selectedTab) {
+                    ProfileContentTab.FEED -> ProfileFeedContent(
+                        username = currentState.safeUsername,
+                        displayName = currentState.safeDisplayName,
+                        photoUrl = photoUrl,
+                        posts = feedPosts,
+                        onPostClick = onPostClick,
+                        onDeletePost = onDeletePost,
+                        onEditPost = onEditPost,
+                        onOpenEditPost = onOpenEditPost,
+                        modifier = contentModifier,
+                        header = header,
+                    )
+                    ProfileContentTab.GRID -> ProfileGridContent(
+                        posts = gridPosts,
+                        tagged = false,
+                        onPostClick = { post ->
+                            onPostClick(post)
+                            state = state.selectTab(ProfileContentTab.FEED)
+                        },
+                        modifier = contentModifier,
+                        header = header,
+                    )
+                    ProfileContentTab.TAGGED -> ProfileGridContent(
+                        posts = taggedPosts,
+                        tagged = true,
+                        onPostClick = onPostClick,
+                        modifier = contentModifier,
+                        header = header,
+                    )
+                }
             }
         }
     }
@@ -163,23 +274,49 @@ fun ProfileScreen(
 @Preview(name = "Feed", showBackground = true, showSystemUi = true)
 @Composable
 private fun ProfileFeedPreview() {
-    ProfileScreen(initialTab = 0)
+    OlahragaKuyTheme {
+        ProfileScreen(
+            initialUsername = "bibi.olahraga",
+            initialDisplayName = "Bibi Olahraga",
+            initialTab = 0,
+            unreadChatCount = 2,
+        )
+    }
 }
 
 @Preview(name = "Grid", showBackground = true, showSystemUi = true)
 @Composable
 private fun ProfileGridPreview() {
-    ProfileScreen(initialTab = 1)
+    OlahragaKuyTheme {
+        ProfileScreen(
+            initialUsername = "bibi.olahraga",
+            initialDisplayName = "Bibi Olahraga",
+            initialTab = 1,
+        )
+    }
 }
 
 @Preview(name = "Ditandai kosong", showBackground = true)
 @Composable
 private fun ProfileTaggedEmptyPreview() {
-    ProfileScreen(initialTab = 2)
+    OlahragaKuyTheme {
+        ProfileScreen(
+            initialUsername = "bibi.olahraga",
+            initialDisplayName = "Bibi Olahraga",
+            initialTab = 2,
+        )
+    }
 }
 
 @Preview(name = "Ditandai berisi", showBackground = true)
 @Composable
 private fun ProfileTaggedPreview() {
-    ProfileScreen(initialTab = 2, taggedPosts = listOf(UserPost(2, "Latihan bersama", "1 jam lalu")))
+    OlahragaKuyTheme {
+        ProfileScreen(
+            initialUsername = "bibi.olahraga",
+            initialDisplayName = "Bibi Olahraga",
+            initialTab = 2,
+            taggedPosts = listOf(UserPost(2, "Latihan bersama", "1 jam lalu")),
+        )
+    }
 }

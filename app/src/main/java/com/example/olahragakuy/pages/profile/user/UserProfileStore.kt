@@ -4,6 +4,7 @@ import com.example.olahragakuy.pages.posts.taggedFriendNamesFrom
 import com.example.olahragakuy.pages.posts.taggedFriendsFrom
 
 import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.UserProfileChangeRequest
@@ -11,7 +12,11 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import java.security.SecureRandom
 import java.text.DateFormat
+
+private const val MAX_AUTO_USERNAME_ATTEMPTS = 8
+private val autoUsernameRandom = SecureRandom()
 
 internal data class UserProfileSummary(
     val username: String,
@@ -30,14 +35,24 @@ internal fun initialProfileFields(
     email: String?,
     photoUrl: String?,
 ): Map<String, Any> {
-    val username = preferredUsername?.trim()?.takeIf { it.isNotEmpty() }
-        ?: displayName?.trim()?.takeIf { it.isNotEmpty() }
-        ?: email?.substringBefore("@")?.takeIf { it.isNotBlank() }
+    val resolvedUsername = resolveSafeUsernameFallback(
+        rawUsername = preferredUsername,
+        rawDisplayName = displayName,
+        rawEmail = email,
+    )
+    val resolvedDisplayName = listOf(
+        displayName,
+        preferredUsername,
+        email?.substringBefore("@"),
+    )
+        .firstNotNullOfOrNull { raw -> raw?.let(::normalizeDisplayName)?.takeIf { it.isNotEmpty() } }
+        ?.take(DISPLAY_NAME_MAX_LENGTH)
         ?: "Pengguna"
     return buildMap {
-        put("username", username)
-        put("displayName", displayName?.trim()?.takeIf { it.isNotEmpty() } ?: username)
-        put("name", displayName?.trim()?.takeIf { it.isNotEmpty() } ?: username)
+        put("username", resolvedUsername)
+        put("usernameLower", resolvedUsername)
+        put("displayName", resolvedDisplayName)
+        put("name", resolvedDisplayName)
         put("followersCount", 0)
         put("followingCount", 0)
         put("postsCount", 0)
@@ -50,14 +65,27 @@ internal fun updatedProfileFields(
     username: String,
     bio: String,
     fallbackUsername: String = "Pengguna",
+    displayName: String? = null,
+    fallbackDisplayName: String = fallbackUsername,
 ): Map<String, Any> {
-    val resolvedUsername = username.trim().takeIf { it.isNotEmpty() }
-        ?: fallbackUsername.trim().takeIf { it.isNotEmpty() }
+    val resolvedUsername = resolveSafeUsernameFallback(
+        rawUsername = username,
+        rawDisplayName = fallbackUsername,
+    )
+    val resolvedDisplayName = listOf(
+        displayName,
+        if (displayName == null) username else null,
+        fallbackDisplayName,
+        fallbackUsername,
+    )
+        .firstNotNullOfOrNull { raw -> raw?.let(::normalizeDisplayName)?.takeIf { it.isNotEmpty() } }
+        ?.take(DISPLAY_NAME_MAX_LENGTH)
         ?: "Pengguna"
     return mapOf(
         "username" to resolvedUsername,
-        "displayName" to resolvedUsername,
-        "name" to resolvedUsername,
+        "usernameLower" to resolvedUsername,
+        "displayName" to resolvedDisplayName,
+        "name" to resolvedDisplayName,
         "bio" to bio.trim(),
     )
 }
@@ -67,14 +95,17 @@ internal fun parseUserProfileSnapshot(
     data: Map<String, Any?>,
     fallbackName: String,
 ): UserProfileSummary {
-    val cleanFallback = fallbackName.trim().ifEmpty { "Pengguna" }
-    val username = (data["username"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
-        ?: (data["displayName"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
-        ?: (data["name"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+    val cleanFallback = normalizeDisplayName(fallbackName).ifEmpty { "Pengguna" }
+    val rawUsername = (data["usernameLower"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: (data["username"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+    val rawDisplayName = (data["displayName"] as? String)?.let(::normalizeDisplayName)?.takeIf { it.isNotEmpty() }
+        ?: (data["name"] as? String)?.let(::normalizeDisplayName)?.takeIf { it.isNotEmpty() }
+        ?: (data["username"] as? String)?.let(::normalizeDisplayName)?.takeIf { it.isNotEmpty() }
         ?: cleanFallback
-    val displayName = (data["displayName"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
-        ?: (data["name"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
-        ?: username
+    val resolvedUsername = resolveSafeUsernameFallback(
+        rawUsername = rawUsername,
+        rawDisplayName = rawDisplayName,
+    )
     val bio = (data["bio"] as? String)?.trim().orEmpty()
     val photoUrl = (data["photoUrl"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
         ?: (data["avatarUrl"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
@@ -82,14 +113,46 @@ internal fun parseUserProfileSnapshot(
     val following = (data["followingCount"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0
     val posts = (data["postsCount"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0
     return UserProfileSummary(
-        username = username,
-        displayName = displayName,
+        username = resolvedUsername,
+        displayName = rawDisplayName,
         bio = bio,
         photoUrl = photoUrl,
         followersCount = followers,
         followingCount = following,
         postsCount = posts,
     )
+}
+
+/**
+ * Cek cepat ketersediaan username pra-register dengan membaca 1 dokumen `usernames/{usernameLower}`
+ * (0 composite index).
+ */
+internal fun checkUsernameAvailability(
+    rawUsername: String,
+    onAvailable: () -> Unit,
+    onTaken: (String) -> Unit,
+    onError: (String) -> Unit,
+) {
+    val validationError = validateUsername(rawUsername)
+    if (validationError != null) {
+        onError(validationError)
+        return
+    }
+    val normalized = normalizeUsername(rawUsername)
+    FirebaseFirestore.getInstance()
+        .collection(USERNAMES_COLLECTION)
+        .document(normalized)
+        .get()
+        .addOnSuccessListener { doc ->
+            if (doc != null && doc.exists()) {
+                onTaken(normalized)
+            } else {
+                onAvailable()
+            }
+        }
+        .addOnFailureListener { err ->
+            onError(err.localizedMessage ?: "Gagal memeriksa ketersediaan username.")
+        }
 }
 
 /**
@@ -157,38 +220,90 @@ internal fun parseAndSortUserPosts(
 internal fun List<DocumentSnapshot>.toSortedUserPosts(): List<UserPost> =
     parseAndSortUserPosts(map { it.id to it.data.orEmpty() })
 
-/**
- * Ensures the user's `users/{uid}` document exists with the standard profile schema
- * (`displayName`, `followersCount`, `followingCount`, `name`, `postsCount`, `updatedAt`, `username`)
- * and syncs the loaded `username` / `displayName` back to FirebaseAuth if blank.
- */
-internal fun ensureUserProfile(
+private data class EnsureProfileTransactionResult(
+    val role: String,
+    val displayNameToSync: String?,
+)
+
+private fun unwrapUsernameTakenException(error: Throwable?): UsernameTakenException? {
+    var current: Throwable? = error
+    while (current != null) {
+        if (current is UsernameTakenException) return current
+        current = current.cause
+    }
+    return null
+}
+
+private fun nextAutoUsernameSuffix(attemptIndex: Int): String = when (attemptIndex) {
+    1 -> "2"
+    2 -> "3"
+    3 -> "4"
+    else -> (1000 + autoUsernameRandom.nextInt(9000)).toString()
+}
+
+private fun runEnsureUserProfileAttempt(
+    db: FirebaseFirestore,
     user: FirebaseUser,
-    preferredUsername: String? = null,
+    baseUsername: String,
+    candidateUsername: String,
+    defaults: Map<String, Any>,
+    strictPreferredUsername: Boolean,
+    attemptIndex: Int,
 ): Task<String> {
-    val db = FirebaseFirestore.getInstance()
-    val reference = db.collection("users").document(user.uid)
-    val defaults = initialProfileFields(
-        preferredUsername, user.displayName, user.email, user.photoUrl?.toString(),
-    )
-    return db.runTransaction { transaction ->
-        val document = transaction.get(reference)
-        if (!document.exists()) {
+    val userRef = db.collection("users").document(user.uid)
+    val txTask: Task<EnsureProfileTransactionResult> = db.runTransaction { transaction ->
+        // FASE READ: seluruh transaction.get() wajib dijalankan sebelum penulisan apa pun.
+        val userDoc = transaction.get(userRef)
+
+        val existingValidUsername = if (userDoc.exists()) {
+            val rawExisting = userDoc.getString("usernameLower")?.takeIf { it.isNotBlank() }
+                ?: userDoc.getString("username")
+            rawExisting?.let(::normalizeUsername)?.takeIf(::isValidUsernameFormat)
+        } else {
+            null
+        }
+
+        // Pada percobaan pertama untuk akun eksisting, pertahankan username lama bila valid.
+        // Bila ternyata bentrok dengan UID lain (migrasi akun lama kembar), percobaan berikutnya memakai kandidat baru.
+        val targetUsername = if (existingValidUsername != null && attemptIndex == 0 && !strictPreferredUsername) {
+            existingValidUsername
+        } else {
+            candidateUsername
+        }
+
+        val usernameRef = db.collection(USERNAMES_COLLECTION).document(targetUsername)
+        val usernameDoc = transaction.get(usernameRef)
+
+        val ownerUid = usernameDoc.getString("uid")?.trim().orEmpty()
+        if (usernameDoc.exists() && ownerUid != user.uid) {
+            throw UsernameTakenException(targetUsername)
+        }
+
+        // FASE WRITE: klaim usernames/{targetUsername} dan lengkapi/buat dokumen users/{uid}.
+        if (!usernameDoc.exists()) {
             transaction.set(
-                reference,
-                defaults + ("updatedAt" to FieldValue.serverTimestamp()),
+                usernameRef,
+                mapOf(
+                    "uid" to user.uid,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
             )
-            val createdName = (defaults["displayName"] as? String)
-                ?: (defaults["username"] as? String)
-            if (user.displayName.isNullOrBlank() && !createdName.isNullOrBlank()) {
-                user.updateProfile(
-                    UserProfileChangeRequest.Builder().setDisplayName(createdName).build(),
-                )
+        }
+
+        val displayNameToSync: String?
+        if (!userDoc.exists()) {
+            val createPayload = LinkedHashMap(defaults).apply {
+                put("username", targetUsername)
+                put("usernameLower", targetUsername)
+                put("updatedAt", FieldValue.serverTimestamp())
             }
+            transaction.set(userRef, createPayload)
+            displayNameToSync = (createPayload["displayName"] as? String)
+                ?.takeIf { it.isNotBlank() && user.displayName != it }
         } else {
             val missingFields = mutableMapOf<String, Any>()
             for ((key, defaultVal) in defaults) {
-                val existing = document.get(key)
+                val existing = userDoc.get(key)
                 val isMissing = when (existing) {
                     null -> true
                     is String -> existing.isBlank()
@@ -198,63 +313,255 @@ internal fun ensureUserProfile(
                     missingFields[key] = defaultVal
                 }
             }
+            val storedUsername = userDoc.getString("username")?.trim().orEmpty()
+            val storedUsernameLower = userDoc.getString("usernameLower")?.trim().orEmpty()
+            if (storedUsername != targetUsername && (!isValidUsernameFormat(storedUsername) || attemptIndex > 0)) {
+                missingFields["username"] = targetUsername
+            }
+            if (storedUsernameLower != targetUsername) {
+                missingFields["usernameLower"] = targetUsername
+            }
             if (missingFields.isNotEmpty()) {
                 missingFields["updatedAt"] = FieldValue.serverTimestamp()
-                transaction.set(reference, missingFields, SetOptions.merge())
+                transaction.set(userRef, missingFields, SetOptions.merge())
             }
-            val loadedName = document.getString("displayName")?.takeIf { it.isNotBlank() }
-                ?: document.getString("username")?.takeIf { it.isNotBlank() }
-                ?: document.getString("name")?.takeIf { it.isNotBlank() }
-            if (!loadedName.isNullOrBlank() && user.displayName != loadedName) {
+            val loadedName = userDoc.getString("displayName")?.takeIf { it.isNotBlank() }
+                ?: userDoc.getString("name")?.takeIf { it.isNotBlank() }
+                ?: userDoc.getString("username")?.takeIf { it.isNotBlank() }
+            displayNameToSync = loadedName?.takeIf { user.displayName != it }
+        }
+
+        EnsureProfileTransactionResult(
+            role = userDoc.getString("role")?.takeIf { it.isNotBlank() } ?: "member",
+            displayNameToSync = displayNameToSync,
+        )
+    }
+
+    return txTask.continueWithTask { completed ->
+        if (completed.isSuccessful) {
+            val result = completed.result
+            val syncName = result.displayNameToSync
+            if (!syncName.isNullOrBlank()) {
                 user.updateProfile(
-                    UserProfileChangeRequest.Builder().setDisplayName(loadedName).build(),
+                    UserProfileChangeRequest.Builder().setDisplayName(syncName).build(),
                 )
             }
+            Tasks.forResult(result.role)
+        } else {
+            val err = completed.exception
+            val taken = unwrapUsernameTakenException(err)
+            if (taken != null && !strictPreferredUsername && attemptIndex + 1 < MAX_AUTO_USERNAME_ATTEMPTS) {
+                val nextAttempt = attemptIndex + 1
+                val nextCandidate = buildUsernameCandidateWithSuffix(
+                    base = baseUsername,
+                    suffix = nextAutoUsernameSuffix(nextAttempt),
+                )
+                runEnsureUserProfileAttempt(
+                    db = db,
+                    user = user,
+                    baseUsername = baseUsername,
+                    candidateUsername = nextCandidate,
+                    defaults = defaults,
+                    strictPreferredUsername = false,
+                    attemptIndex = nextAttempt,
+                )
+            } else {
+                Tasks.forException(taken ?: err ?: IllegalStateException("Gagal menyiapkan profil pengguna."))
+            }
         }
-        document.getString("role") ?: "member"
     }
 }
 
 /**
- * Uploads edited profile fields (`username`, `displayName`, `name`, `bio`, `updatedAt`) to
- * `users/{uid}` in Firestore, falling back to rules without `bio` if the server rules haven't
- * added `bio` yet, and keeps FirebaseAuth `displayName` synchronized.
+ * Memastikan dokumen `users/{uid}` dan klaim unik `usernames/{usernameLower}` tersedia secara atomik
+ * melalui `db.runTransaction`.
+ *
+ * - Mode ketat (`strictPreferredUsername = true`, untuk Register): melempar [UsernameTakenException]
+ *   bila [preferredUsername] sudah dimiliki UID lain.
+ * - Mode auto-generate (`strictPreferredUsername = false`, untuk Google Sign-In / Login / migrasi akun lama):
+ *   mencoba kandidat dasar lalu menambahkan akhiran angka secara atomik bila terjadi bentrok.
+ */
+internal fun ensureUserProfile(
+    user: FirebaseUser,
+    preferredUsername: String? = null,
+    preferredDisplayName: String? = null,
+    strictPreferredUsername: Boolean = false,
+): Task<String> {
+    if (strictPreferredUsername) {
+        val rawUsername = preferredUsername.orEmpty()
+        val usernameError = validateUsername(rawUsername)
+        if (usernameError != null) {
+            return Tasks.forException(IllegalArgumentException(usernameError))
+        }
+        val rawDisplayName = preferredDisplayName ?: rawUsername
+        val displayNameError = validateDisplayName(rawDisplayName)
+        if (displayNameError != null) {
+            return Tasks.forException(IllegalArgumentException(displayNameError))
+        }
+    }
+
+    val db = FirebaseFirestore.getInstance()
+    val effectiveDisplayName = preferredDisplayName?.let(::normalizeDisplayName)?.takeIf { it.isNotEmpty() }
+        ?: user.displayName?.let(::normalizeDisplayName)?.takeIf { it.isNotEmpty() }
+    val defaults = initialProfileFields(
+        preferredUsername = preferredUsername,
+        displayName = effectiveDisplayName,
+        email = user.email,
+        photoUrl = user.photoUrl?.toString(),
+    )
+    val baseUsername = if (strictPreferredUsername && !preferredUsername.isNullOrBlank()) {
+        normalizeUsername(preferredUsername)
+    } else {
+        defaults["usernameLower"] as String
+    }
+
+    return runEnsureUserProfileAttempt(
+        db = db,
+        user = user,
+        baseUsername = baseUsername,
+        candidateUsername = baseUsername,
+        defaults = defaults,
+        strictPreferredUsername = strictPreferredUsername,
+        attemptIndex = 0,
+    )
+}
+
+/**
+ * Menyimpan perubahan profil (`displayName`, `name`, `username`, `usernameLower`, `bio`, `updatedAt`)
+ * sekaligus mengklaim `usernames/{newUsernameLower}` dan melepas `usernames/{oldUsernameLower}`
+ * secara atomik dalam satu `db.runTransaction`.
+ */
+internal fun saveUserProfileWithUsernameTransaction(
+    user: FirebaseUser,
+    displayName: String,
+    username: String,
+    bio: String,
+    onSuccess: (savedDisplayName: String, savedUsername: String) -> Unit = { _, _ -> },
+    onError: (String) -> Unit = {},
+) {
+    val displayNameError = validateDisplayName(displayName)
+    if (displayNameError != null) {
+        onError(displayNameError)
+        return
+    }
+    val usernameError = validateUsername(username)
+    if (usernameError != null) {
+        onError(usernameError)
+        return
+    }
+
+    val normalizedDisplayName = normalizeDisplayName(displayName)
+    val normalizedUsername = normalizeUsername(username)
+    val trimmedBio = bio.trim()
+
+    val db = FirebaseFirestore.getInstance()
+    val userRef = db.collection("users").document(user.uid)
+    val newUsernameRef = db.collection(USERNAMES_COLLECTION).document(normalizedUsername)
+
+    db.runTransaction { transaction ->
+        // FASE READ: seluruh transaction.get() sebelum penulisan.
+        val userSnap = transaction.get(userRef)
+        val rawOldUsername = userSnap.getString("usernameLower")?.takeIf { it.isNotBlank() }
+            ?: userSnap.getString("username")
+        val oldUsernameLower = rawOldUsername
+            ?.let(::normalizeUsername)
+            ?.takeIf(::isValidUsernameFormat)
+
+        val isChangingUsername = oldUsernameLower != normalizedUsername
+        val newUsernameSnap = transaction.get(newUsernameRef)
+        val oldUsernameRef = if (isChangingUsername && oldUsernameLower != null) {
+            db.collection(USERNAMES_COLLECTION).document(oldUsernameLower)
+        } else {
+            null
+        }
+        val oldUsernameSnap = oldUsernameRef?.let { transaction.get(it) }
+
+        // Validasi keunikan global.
+        val existingOwnerUid = newUsernameSnap.getString("uid")?.trim().orEmpty()
+        if (newUsernameSnap.exists() && existingOwnerUid != user.uid) {
+            throw UsernameTakenException(normalizedUsername)
+        }
+
+        // FASE WRITE: klaim username baru, hapus klaim lama (jika milik user ini), perbarui users/{uid}.
+        if (!newUsernameSnap.exists()) {
+            transaction.set(
+                newUsernameRef,
+                mapOf(
+                    "uid" to user.uid,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+        }
+        if (oldUsernameRef != null &&
+            oldUsernameSnap != null &&
+            oldUsernameSnap.exists() &&
+            oldUsernameSnap.getString("uid")?.trim() == user.uid
+        ) {
+            transaction.delete(oldUsernameRef)
+        }
+
+        val payload = updatedProfileFields(
+            username = normalizedUsername,
+            bio = trimmedBio,
+            fallbackUsername = normalizedUsername,
+            displayName = normalizedDisplayName,
+            fallbackDisplayName = normalizedDisplayName,
+        ) + ("updatedAt" to FieldValue.serverTimestamp())
+        transaction.set(userRef, payload, SetOptions.merge())
+    }
+        .addOnSuccessListener {
+            user.updateProfile(
+                UserProfileChangeRequest.Builder().setDisplayName(normalizedDisplayName).build(),
+            )
+            onSuccess(normalizedDisplayName, normalizedUsername)
+        }
+        .addOnFailureListener { err ->
+            val taken = unwrapUsernameTakenException(err)
+            if (taken != null) {
+                onError(taken.message ?: "Username @$normalizedUsername sudah digunakan.")
+                return@addOnFailureListener
+            }
+            val isPermissionDenied = err.message?.contains("PERMISSION_DENIED", ignoreCase = true) == true
+            onError(
+                if (isPermissionDenied) {
+                    "Perubahan profil ditolak oleh Firestore Rules. Pastikan aturan koleksi users & usernames terbaru sudah dipublikasikan."
+                } else {
+                    err.localizedMessage ?: "Gagal menyimpan perubahan profil ke Firestore."
+                },
+            )
+        }
+}
+
+/**
+ * Wrapper kompatibel untuk menyimpan perubahan profil ke Firestore via transaksi atomik username.
  */
 internal fun saveUserProfileToFirestore(
     user: FirebaseUser,
     username: String,
     bio: String,
+    displayName: String? = null,
     onSuccess: () -> Unit = {},
     onError: (String) -> Unit = {},
 ) {
-    val db = FirebaseFirestore.getInstance()
-    val reference = db.collection("users").document(user.uid)
-    val fallbackName = user.displayName?.takeIf { it.isNotBlank() }
-        ?: user.email?.substringBefore("@")?.takeIf { it.isNotBlank() }
+    val fallbackDisplayName = user.displayName?.let(::normalizeDisplayName)?.takeIf { it.isNotEmpty() }
+        ?: user.email?.substringBefore("@")?.let(::normalizeDisplayName)?.takeIf { it.isNotEmpty() }
         ?: "Pengguna"
-    val fields = updatedProfileFields(username, bio, fallbackName)
-    val resolvedUsername = fields["username"] as String
-    val fullPayload = fields + ("updatedAt" to FieldValue.serverTimestamp())
+    val effectiveDisplayName = displayName?.let(::normalizeDisplayName)?.takeIf { it.isNotEmpty() }
+        ?: normalizeDisplayName(username).ifEmpty { fallbackDisplayName }
+    val effectiveUsername = if (displayName != null) {
+        username
+    } else {
+        resolveSafeUsernameFallback(rawUsername = username, rawDisplayName = effectiveDisplayName)
+    }
 
-    user.updateProfile(
-        UserProfileChangeRequest.Builder().setDisplayName(resolvedUsername).build(),
+    saveUserProfileWithUsernameTransaction(
+        user = user,
+        displayName = effectiveDisplayName,
+        username = effectiveUsername,
+        bio = bio,
+        onSuccess = { _, _ -> onSuccess() },
+        onError = onError,
     )
-
-    reference.set(fullPayload, SetOptions.merge())
-        .addOnSuccessListener { onSuccess() }
-        .addOnFailureListener {
-            val compatPayload = mapOf(
-                "username" to resolvedUsername,
-                "displayName" to resolvedUsername,
-                "name" to resolvedUsername,
-                "updatedAt" to FieldValue.serverTimestamp(),
-            )
-            reference.set(compatPayload, SetOptions.merge())
-                .addOnSuccessListener { onSuccess() }
-                .addOnFailureListener { err ->
-                    onError(err.localizedMessage ?: "Gagal menyimpan perubahan profil ke Firestore.")
-                }
-        }
 }
 
 /**

@@ -15,10 +15,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -80,6 +80,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
@@ -94,6 +95,7 @@ import com.example.olahragakuy.pages.posts.FollowingFriend
 import com.example.olahragakuy.pages.posts.MAX_POST_REPORT_DETAIL_LENGTH
 import com.example.olahragakuy.pages.posts.PostReportReason
 import com.example.olahragakuy.pages.posts.PostUiModel
+import com.example.olahragakuy.pages.profile.user.formatUsernameHandle
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -240,6 +242,15 @@ fun CreatePostPromptBar(
     }
 }
 
+private val PostMetaMutedColor = Color(0xFF8EA4BD)
+private val PostDividerColor = HomeBlue.copy(alpha = 0.7f)
+private val PostAvatarPalette = listOf(
+    Color(0xFF5B7CFA),
+    Color(0xFF4FC3A1),
+    Color(0xFFF2B84B),
+    Color(0xFF7FA7E8),
+)
+
 @Composable
 fun HomePostCard(
     post: PostUiModel,
@@ -266,236 +277,361 @@ fun HomePostCard(
     val hasBottomAction = showDelete || showReport
     val hasMenuActions = hasTopActions || hasBottomAction
 
+    val displayName = post.authorDisplayName.ifBlank { post.authorName.ifBlank { "Pengguna" } }
+    val handleText = remember(post.authorUsername, displayName) {
+        formatUsernameHandle(
+            rawUsername = post.authorUsername.takeIf { it.isNotBlank() },
+            fallbackDisplayName = displayName,
+        )
+    }
+    val compactTime = post.compactTimeLabel.ifBlank { post.time }
+    val avatarColor = PostAvatarPalette[displayName.hashCode().mod(PostAvatarPalette.size)]
+    val subtleMeta = remember(post.taggedNames, post.category) {
+        buildList {
+            if (post.taggedNames.isNotEmpty()) {
+                add("bersama ${post.taggedNames.joinToString()}")
+            }
+            if (post.category.isNotBlank()) {
+                add(post.category)
+            }
+        }.joinToString(" · ")
+    }
+
     Column(
-        modifier
+        modifier = modifier
             .fillMaxWidth()
-            .background(HomeBlue)
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .background(HomeNavy),
     ) {
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.Top,
         ) {
-            val avatarPalette = listOf(
-                Color(0xFF5B7CFA),
-                Color(0xFF4FC3A1),
-                Color(0xFFF2B84B),
-                Color(0xFF7FA7E8),
-            )
-            val avatarColor = avatarPalette[post.authorName.hashCode().mod(avatarPalette.size)]
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .then(
-                        if (onAuthorClick != null) {
-                            Modifier.clickable(
-                                role = Role.Button,
-                                onClickLabel = "Buka profil ${post.authorName}",
-                                onClick = onAuthorClick,
-                            )
-                        } else {
-                            Modifier
-                        },
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            // Kolom Kiri: Avatar penulis bulat 40.dp
+            Box(
+                modifier = Modifier.then(
+                    if (onAuthorClick != null) {
+                        Modifier.clickable(
+                            role = Role.Button,
+                            onClickLabel = "Buka profil $displayName",
+                            onClick = onAuthorClick,
+                        )
+                    } else {
+                        Modifier
+                    },
+                ),
             ) {
                 KuyUserAvatar(
-                    name = post.authorName,
-                    size = 50.dp,
-                    fontSize = 20.sp,
+                    name = displayName,
+                    size = 40.dp,
+                    fontSize = 16.sp,
                     backgroundColor = avatarColor,
                 )
-                Column(Modifier.weight(1f)) {
-                    Text(post.authorName, color = HomeText, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    if (post.taggedNames.isNotEmpty()) {
-                        Text(
-                            "bersama ${post.taggedNames.joinToString()}",
-                            color = HomeText.copy(alpha = 0.8f),
-                            fontSize = 12.sp,
-                        )
-                    }
-                    if (post.category.isNotBlank()) {
-                        Text(
-                            post.category,
-                            color = HomeText.copy(alpha = 0.7f),
-                            fontSize = 11.sp,
-                        )
-                    }
-                    Text(post.time, color = HomeOrange, fontSize = 12.sp)
-                }
             }
-            Box {
-                IconButton(
-                    onClick = {
-                        if (hasMenuActions) {
-                            menuExpanded = true
-                        } else {
-                            onAction("Menu postingan belum tersedia.")
-                        }
-                    },
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            // Kolom Kanan: Header 1 baris, metadata ringan, caption, media, action bar
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                // 1. Header 1 baris anti-patah (Display Name + @username + · waktu ringkas + ⋮)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.MoreVert,
-                        contentDescription = "Opsi postingan",
-                        tint = HomeText,
-                        modifier = Modifier.size(26.dp),
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .then(
+                                if (onAuthorClick != null) {
+                                    Modifier.clickable(
+                                        role = Role.Button,
+                                        onClickLabel = "Buka profil $displayName",
+                                        onClick = onAuthorClick,
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = buildAnnotatedString {
+                                withStyle(
+                                    SpanStyle(
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = Poppins,
+                                        fontSize = 14.sp,
+                                    ),
+                                ) {
+                                    append(displayName)
+                                }
+                                append(" ")
+                                withStyle(
+                                    SpanStyle(
+                                        color = PostMetaMutedColor,
+                                        fontWeight = FontWeight.Normal,
+                                        fontFamily = Poppins,
+                                        fontSize = 13.sp,
+                                    ),
+                                ) {
+                                    append(handleText)
+                                }
+                            },
+                            modifier = Modifier.weight(1f, fill = false),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (compactTime.isNotBlank()) {
+                            Text(
+                                text = " · $compactTime",
+                                color = PostMetaMutedColor,
+                                fontFamily = Poppins,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+
+                    Box {
+                        IconButton(
+                            onClick = {
+                                if (hasMenuActions) {
+                                    menuExpanded = true
+                                } else {
+                                    onAction("Menu postingan belum tersedia.")
+                                }
+                            },
+                            modifier = Modifier.size(30.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = "Opsi postingan",
+                                tint = PostMetaMutedColor,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        if (hasMenuActions) {
+                            DropdownMenu(
+                                expanded = menuExpanded,
+                                onDismissRequest = { menuExpanded = false },
+                                containerColor = Color(0xFF16324F),
+                            ) {
+                                if (showEdit) {
+                                    DropdownMenuItem(
+                                        text = { Text("Edit Caption", color = HomeText, fontFamily = Poppins) },
+                                        leadingIcon = {
+                                            Icon(Icons.Default.Edit, contentDescription = null, tint = HomeText)
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onEditClick.invoke()
+                                        },
+                                    )
+                                }
+                                if (onCopyClick != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("Salin Caption", color = HomeText, fontFamily = Poppins) },
+                                        leadingIcon = {
+                                            Icon(Icons.Default.ContentCopy, contentDescription = null, tint = HomeText)
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onCopyClick()
+                                        },
+                                    )
+                                }
+                                if (onShareClick != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("Bagikan", color = HomeText, fontFamily = Poppins) },
+                                        leadingIcon = {
+                                            Icon(Icons.Default.Share, contentDescription = null, tint = HomeText)
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onShareClick()
+                                        },
+                                    )
+                                }
+                                if (hasTopActions && hasBottomAction) {
+                                    HorizontalDivider(color = Color(0xFF4A86C8).copy(alpha = 0.25f))
+                                }
+                                if (showDelete) {
+                                    val deleteRed = Color(0xFFE53935)
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = "Hapus Postingan",
+                                                color = deleteRed,
+                                                fontFamily = Poppins,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(Icons.Default.Delete, contentDescription = null, tint = deleteRed)
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onDeleteClick.invoke()
+                                        },
+                                    )
+                                } else if (showReport) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = if (isReported) "Sudah Dilaporkan" else "Laporkan Postingan",
+                                                color = if (isReported) HomeText.copy(alpha = 0.55f) else HomeOrange,
+                                                fontFamily = Poppins,
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.Flag,
+                                                contentDescription = null,
+                                                tint = if (isReported) HomeText.copy(alpha = 0.55f) else HomeOrange,
+                                            )
+                                        },
+                                        enabled = !isReported,
+                                        onClick = {
+                                            menuExpanded = false
+                                            onReportClick.invoke()
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 2. Metadata ringan (opsional, 1 baris halus)
+                if (subtleMeta.isNotEmpty()) {
+                    Text(
+                        text = subtleMeta,
+                        color = PostMetaMutedColor,
+                        fontFamily = Poppins,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (hasMenuActions) {
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                        containerColor = Color(0xFF16324F),
-                    ) {
-                        if (showEdit) {
-                            DropdownMenuItem(
-                                text = { Text("Edit Caption", color = HomeText, fontFamily = Poppins) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Edit, contentDescription = null, tint = HomeText)
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    onEditClick.invoke()
-                                },
-                            )
-                        }
-                        if (onCopyClick != null) {
-                            DropdownMenuItem(
-                                text = { Text("Salin Caption", color = HomeText, fontFamily = Poppins) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.ContentCopy, contentDescription = null, tint = HomeText)
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    onCopyClick()
-                                },
-                            )
-                        }
-                        if (onShareClick != null) {
-                            DropdownMenuItem(
-                                text = { Text("Bagikan", color = HomeText, fontFamily = Poppins) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Share, contentDescription = null, tint = HomeText)
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    onShareClick()
-                                },
-                            )
-                        }
-                        if (hasTopActions && hasBottomAction) {
-                            HorizontalDivider(color = Color(0xFF4A86C8).copy(alpha = 0.25f))
-                        }
-                        if (showDelete) {
-                            val deleteRed = Color(0xFFE53935)
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "Hapus Postingan",
-                                        color = deleteRed,
-                                        fontFamily = Poppins,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Delete, contentDescription = null, tint = deleteRed)
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    onDeleteClick.invoke()
-                                },
-                            )
-                        } else if (showReport) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = if (isReported) "Sudah Dilaporkan" else "Laporkan Postingan",
-                                        color = if (isReported) HomeText.copy(alpha = 0.55f) else HomeOrange,
-                                        fontFamily = Poppins,
-                                        fontWeight = FontWeight.Medium,
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.Flag,
-                                        contentDescription = null,
-                                        tint = if (isReported) HomeText.copy(alpha = 0.55f) else HomeOrange,
-                                    )
-                                },
-                                enabled = !isReported,
-                                onClick = {
-                                    menuExpanded = false
-                                    onReportClick.invoke()
-                                },
-                            )
-                        }
+
+                // 3. Caption postingan
+                if (post.caption.isNotBlank()) {
+                    Text(
+                        text = post.caption,
+                        color = HomeText,
+                        fontFamily = Poppins,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                    )
+                }
+
+                // 4. Media / Foto Postingan (Rounded 12.dp + border 0.8.dp HomeBlue + max 360.dp)
+                if (post.imageUrl != null) {
+                    val mediaShape = RoundedCornerShape(12.dp)
+                    val mediaModifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                        .heightIn(min = 180.dp, max = 360.dp)
+                        .clip(mediaShape)
+                        .border(0.8.dp, HomeBlue, mediaShape)
+
+                    if (preparedImage != null) {
+                        Image(
+                            painter = preparedImage,
+                            contentDescription = "Foto postingan oleh $displayName",
+                            contentScale = ContentScale.Crop,
+                            modifier = mediaModifier,
+                        )
+                    } else {
+                        SubcomposeAsyncImage(
+                            model = post.imageUrl,
+                            contentDescription = "Foto postingan oleh $displayName",
+                            contentScale = ContentScale.Crop,
+                            modifier = mediaModifier,
+                            loading = {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(200.dp)
+                                        .background(HomeBlue.copy(alpha = 0.35f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    CircularProgressIndicator(color = HomeOrange, modifier = Modifier.size(28.dp))
+                                }
+                            },
+                            error = {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(180.dp)
+                                        .background(HomeBlue.copy(alpha = 0.35f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text("Foto gagal dimuat", color = PostMetaMutedColor, fontSize = 12.sp)
+                                }
+                            },
+                        )
                     }
+                }
+
+                // 5. Action Bar kompak ala X (Komentar, Like, Share)
+                val mutedActionTint = HomeText.copy(alpha = 0.7f)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                ) {
+                    PostStatButton(
+                        iconRes = R.drawable.ic_comment,
+                        contentDescription = "Komentar",
+                        count = post.commentsCount,
+                        iconTint = mutedActionTint,
+                        textColor = mutedActionTint,
+                        onClick = onCommentClick,
+                    )
+                    PostStatButton(
+                        iconRes = if (isLiked) R.drawable.ic_likes else R.drawable.ic_like,
+                        contentDescription = "Suka",
+                        count = post.likesCount,
+                        iconTint = if (isLiked) HomeOrange else mutedActionTint,
+                        textColor = if (isLiked) HomeOrange else mutedActionTint,
+                        onClick = {
+                            if (onLikeClick != null) onLikeClick()
+                            else onAction("Fitur suka belum tersedia.")
+                        },
+                    )
+                    PostStatButton(
+                        iconRes = R.drawable.ic_share,
+                        contentDescription = "Bagikan",
+                        count = post.sharesCount,
+                        iconTint = mutedActionTint,
+                        textColor = mutedActionTint,
+                        onClick = {
+                            if (onShareClick != null) onShareClick()
+                            else onAction("Fitur bagikan belum tersedia.")
+                        },
+                    )
+                }
+
+                if (post.likedByNames.isNotEmpty()) {
+                    LikedBySummaryRow(likedByNames = post.likedByNames)
                 }
             }
         }
-        Text(post.caption, color = HomeText, fontSize = 14.sp)
-        if (post.imageUrl != null && preparedImage != null) {
-            Image(
-                painter = preparedImage,
-                contentDescription = "Foto postingan oleh ${post.authorName}",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxWidth().aspectRatio(1.28f)
-                    .clip(RoundedCornerShape(24.dp)),
-            )
-        } else if (post.imageUrl != null) {
-            SubcomposeAsyncImage(
-                model = post.imageUrl,
-                contentDescription = "Foto postingan oleh ${post.authorName}",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1.28f)
-                    .clip(RoundedCornerShape(24.dp)),
-                loading = {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = HomeOrange)
-                    }
-                },
-                error = {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("Foto gagal dimuat", color = HomeText)
-                    }
-                },
-            )
-        }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            PostStatButton(
-                iconRes = if (isLiked) R.drawable.ic_likes else R.drawable.ic_like,
-                contentDescription = "Suka",
-                count = post.likesCount,
-                fontSize = 14.sp,
-                iconTint = if (isLiked) HomeOrange else HomeText,
-                onClick = {
-                    if (onLikeClick != null) onLikeClick()
-                    else onAction("Fitur suka belum tersedia.")
-                },
-            )
-            PostStatButton(
-                iconRes = R.drawable.ic_comment,
-                contentDescription = "Komentar",
-                count = post.commentsCount,
-                onClick = onCommentClick,
-            )
-            PostStatButton(
-                iconRes = R.drawable.ic_share,
-                contentDescription = "Bagikan",
-                count = post.sharesCount,
-                onClick = { onAction("Fitur bagikan belum tersedia.") },
-            )
-        }
-        if (post.likedByNames.isNotEmpty()) {
-            LikedBySummaryRow(likedByNames = post.likedByNames)
-        }
+
+        HorizontalDivider(
+            thickness = 0.8.dp,
+            color = PostDividerColor,
+        )
     }
 }
 
@@ -505,14 +641,14 @@ private fun LikedBySummaryRow(likedByNames: List<String>) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.padding(start = 8.dp),
+        modifier = Modifier.padding(top = 2.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
             likedByNames.take(2).forEachIndexed { index, name ->
                 KuyUserAvatar(
                     name = name,
-                    size = 18.dp,
-                    fontSize = 9.sp,
+                    size = 16.dp,
+                    fontSize = 8.sp,
                     backgroundColor = avatarColors[index % avatarColors.size],
                 )
             }
@@ -520,12 +656,15 @@ private fun LikedBySummaryRow(likedByNames: List<String>) {
         Text(
             text = buildAnnotatedString {
                 append("disukai oleh ")
-                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = HomeText)) {
                     append(likedByNames.take(3).joinToString(", "))
                 }
             },
-            color = HomeText,
-            fontSize = 10.sp,
+            color = PostMetaMutedColor,
+            fontFamily = Poppins,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -536,22 +675,31 @@ private fun PostStatButton(
     contentDescription: String,
     count: Long,
     fontSize: TextUnit = 12.sp,
-    iconTint: Color = HomeText,
+    iconTint: Color = HomeText.copy(alpha = 0.7f),
+    textColor: Color = HomeText.copy(alpha = 0.7f),
     onClick: () -> Unit,
 ) {
-    TextButton(onClick = onClick) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = contentDescription,
-                tint = iconTint,
-                modifier = Modifier.size(20.dp),
-            )
-            Text("$count", color = HomeText, fontSize = fontSize)
-        }
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = contentDescription,
+            tint = iconTint,
+            modifier = Modifier.size(19.dp),
+        )
+        Text(
+            text = count.toString(),
+            color = textColor,
+            fontFamily = Poppins,
+            fontSize = fontSize,
+            maxLines = 1,
+        )
     }
 }
 
@@ -1022,6 +1170,59 @@ fun ReportPostDialog(
             }
         },
     )
+}
+
+@Preview(name = "HomePostCard Gaya X", showBackground = true, widthDp = 393, heightDp = 360)
+@Composable
+private fun HomePostCardXStylePreview() {
+    OlahragaKuyTheme {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(HomeNavy),
+        ) {
+            HomePostCard(
+                post = PostUiModel(
+                    id = "preview-x-1",
+                    authorId = "uid-1",
+                    authorName = "Raka Pratama",
+                    authorDisplayName = "Raka Pratama",
+                    authorUsername = "raka.lari",
+                    time = "12 menit yang lalu",
+                    compactTimeLabel = "12m",
+                    caption = "Lari santai 3 km sore ini, ritme pelan saja yang penting konsisten!",
+                    category = "Lari",
+                    taggedNames = listOf("Nadia", "Bima"),
+                    likesCount = 8L,
+                    likedByNames = listOf("Nadia", "Bima"),
+                    commentsCount = 3L,
+                    sharesCount = 1L,
+                ),
+                isLiked = true,
+                onAction = {},
+                onCommentClick = {},
+                onLikeClick = {},
+                onShareClick = {},
+            )
+            HomePostCard(
+                post = PostUiModel(
+                    id = "preview-x-2",
+                    authorId = "uid-2",
+                    authorName = "Nadia Kusuma",
+                    authorDisplayName = "Nadia Kusuma",
+                    authorUsername = "nadia_fit",
+                    time = "2 jam yang lalu",
+                    compactTimeLabel = "2j",
+                    caption = "Stretching ringan 15 menit setelah kerja, badan langsung lebih lega.",
+                    likesCount = 4L,
+                    commentsCount = 1L,
+                ),
+                onAction = {},
+                onCommentClick = {},
+                onLikeClick = {},
+            )
+        }
+    }
 }
 
 @Preview(name = "Dialog Laporkan Postingan", showBackground = true, widthDp = 393, heightDp = 700)

@@ -131,7 +131,16 @@ internal suspend fun signInWithGoogle(context: Context): GoogleSignInResult {
     val isNewUser = authResult.additionalUserInfo?.isNewUser == true
 
     return try {
-        val role = ensureUserProfile(user).awaitTask()
+        val preferredDisplayName = user.displayName
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: user.email?.substringBefore("@")?.trim()?.takeIf { it.isNotEmpty() }
+        val role = ensureUserProfile(
+            user = user,
+            preferredUsername = null,
+            preferredDisplayName = preferredDisplayName,
+            strictPreferredUsername = false,
+        ).awaitTask()
         if (auth.currentUser?.uid != user.uid) {
             GoogleSignInResult.Cancelled
         } else {

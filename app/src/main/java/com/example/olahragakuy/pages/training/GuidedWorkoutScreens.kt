@@ -80,6 +80,7 @@ fun GuidedWorkoutDaysScreen(
     onTabSelected: (HomeNavTab) -> Unit = {},
     onDayClick: (Int) -> Unit = {},
     onSeedClick: () -> Unit = { WorkoutCatalogSeeder.seedToFirestore(onlyIfEmpty = false) },
+    unreadChatCount: Int = 0,
 ) {
     var lockedNotice by rememberSaveable(currentUserId) { mutableStateOf<String?>(null) }
     val columns = 7
@@ -91,8 +92,9 @@ fun GuidedWorkoutDaysScreen(
         contentColor = HomeText,
         bottomBar = {
             KuyBottomNavBar(
-                selectedTab = HomeNavTab.LATIHAN,
-                onTabSelected = onTabSelected,
+                selectedTab = HomeNavTab.TRAINING,
+                onSelectTab = onTabSelected,
+                unreadChatCount = unreadChatCount,
             )
         },
     ) { insets ->

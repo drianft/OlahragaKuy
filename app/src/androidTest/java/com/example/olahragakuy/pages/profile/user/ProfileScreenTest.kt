@@ -1,8 +1,18 @@
 package com.example.olahragakuy.pages.profile.user
 
-import androidx.compose.ui.test.*
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.filter
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.espresso.Espresso.closeSoftKeyboard
 import com.example.olahragakuy.ui.components.HomeNavTab
 import org.junit.Assert.assertEquals
@@ -14,35 +24,74 @@ class ProfileScreenTest {
     val compose = createComposeRule()
 
     @Test
+    fun ownProfileHidesTopBackButtonAndShowsFiveOfficialNavTabs() {
+        compose.setContent {
+            ProfileScreen(
+                initialUsername = "bibi.olahraga",
+                initialDisplayName = "Bibi Olahraga",
+            )
+        }
+        compose.onNodeWithContentDescription("Kembali").assertDoesNotExist()
+        compose.onNodeWithText("Bibi Olahraga").assertIsDisplayed()
+        compose.onNodeWithText("@bibi.olahraga").assertIsDisplayed()
+        compose.onNodeWithContentDescription(HomeNavTab.HOME.label).assertExists()
+        compose.onNodeWithContentDescription(HomeNavTab.SEARCH.label).assertExists()
+        compose.onNodeWithContentDescription(HomeNavTab.TRAINING.label).assertExists()
+        compose.onNodeWithContentDescription(HomeNavTab.VENUE.label).assertExists()
+        compose.onNodeWithContentDescription(HomeNavTab.CHAT.label).assertExists()
+    }
+
+    @Test
+    fun otherUserProfileKeepsTopBackButton() {
+        var backClicks = 0
+        compose.setContent {
+            OtherUserProfileContent(
+                username = "pecinta.jogging",
+                displayName = "Pecinta Jogging",
+                bio = "Jogging pagi",
+                onBack = { backClicks++ },
+            )
+        }
+        compose.onNodeWithContentDescription("Kembali").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, backClicks) }
+    }
+
+    @Test
     fun editDraftSurvivesRestorationAndCancelDiscardsIt() {
         val restoration = StateRestorationTester(compose)
         restoration.setContent { ProfileScreen() }
         compose.onNodeWithText("Edit Profil").performClick()
-        compose.onNodeWithText("Nama Pengguna").performTextReplacement("Draft")
+        compose.onNodeWithText("Username").performTextReplacement("draft.user")
         compose.onNodeWithText("Bio profil").performTextReplacement("Draft bio")
         closeSoftKeyboard()
         restoration.emulateSavedInstanceStateRestore()
-        compose.onNodeWithText("Draft").assertExists()
+        compose.onNodeWithText("draft.user").assertExists()
         compose.onNodeWithText("Draft bio").assertExists()
         compose.onNodeWithText("Kembali").performClick()
-        compose.onNodeWithText("@BibiOlahraga").assertExists()
+        compose.onNodeWithText("@bibiolahraga").assertExists()
         compose.onNodeWithText("Edit Profil").performClick()
-        compose.onNodeWithText("BibiOlahraga").assertExists()
+        compose.onNodeWithText("bibiolahraga").assertExists()
         compose.onNodeWithText("You Can Do it").assertExists()
-        compose.onNodeWithText("Draft").assertDoesNotExist()
+        compose.onNodeWithText("draft.user").assertDoesNotExist()
     }
 
     @Test
     fun savedProfileSurvivesRestoration() {
         val restoration = StateRestorationTester(compose)
-        restoration.setContent { ProfileScreen() }
+        restoration.setContent {
+            ProfileScreen(
+                onProfileSavedWithResult = { _, _, _, onSuccess, _ -> onSuccess() },
+            )
+        }
         compose.onNodeWithText("Edit Profil").performClick()
-        compose.onNodeWithText("Nama Pengguna").performTextReplacement("NamaBaru")
+        compose.onNodeWithText("Nama Lengkap").performTextReplacement("Bibi Baru")
+        compose.onNodeWithText("Username").performTextReplacement("nama.baru")
         compose.onNodeWithText("Bio profil").performTextReplacement("Bio baru")
         closeSoftKeyboard()
         compose.onNodeWithText("Simpan Perubahan").performClick()
         restoration.emulateSavedInstanceStateRestore()
-        compose.onNodeWithText("@NamaBaru").assertExists()
+        compose.onNodeWithText("Bibi Baru").assertExists()
+        compose.onNodeWithText("@nama.baru").assertExists()
         compose.onNodeWithText("Bio baru").assertExists()
     }
 
@@ -61,7 +110,7 @@ class ProfileScreenTest {
         compose.onNodeWithText("Keluar Akun").performClick()
         compose.onNodeWithText("Yakin").performClick()
         compose.runOnIdle { assertEquals(1, logoutCount) }
-        compose.onNodeWithText("@BibiOlahraga").assertExists()
+        compose.onNodeWithText("@bibiolahraga").assertExists()
     }
 
     @Test
@@ -70,13 +119,17 @@ class ProfileScreenTest {
         val post = UserPost(5, "Grid post", "Waktu post")
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
-            ProfileScreen(initialTab = 1, gridPosts = listOf(post), feedPosts = listOf(post),
-                onPostClick = { clicked = it })
+            ProfileScreen(
+                initialTab = 1,
+                gridPosts = listOf(post),
+                feedPosts = listOf(post),
+                onPostClick = { clicked = it },
+            )
         }
         restoration.emulateSavedInstanceStateRestore()
         compose.onNodeWithContentDescription("Grid post").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(post, clicked) }
-        compose.onNodeWithText("Waktu post").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Waktu post", substring = true).performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -86,17 +139,20 @@ class ProfileScreenTest {
         var tab: HomeNavTab? = null
         var homeCount = 0
         compose.setContent {
-            ProfileScreen(initialTab = 2, taggedPosts = listOf(post),
+            ProfileScreen(
+                initialTab = 2,
+                taggedPosts = listOf(post),
                 onPostClick = { clicked = it },
                 onTabSelected = { tab = it },
-                onHomeClick = { homeCount++ })
+                onHomeClick = { homeCount++ },
+            )
         }
         compose.onNodeWithContentDescription("Tagged post").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Tagged post").assertExists()
         compose.runOnIdle { assertEquals(post, clicked) }
-        compose.onNodeWithContentDescription("Komunitas").performClick()
+        compose.onNodeWithContentDescription(HomeNavTab.HOME.label).performClick()
         compose.runOnIdle {
-            assertEquals(HomeNavTab.KOMUNITAS, tab)
+            assertEquals(HomeNavTab.HOME, tab)
             assertEquals(1, homeCount)
         }
     }

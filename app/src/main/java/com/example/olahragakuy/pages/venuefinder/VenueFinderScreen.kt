@@ -76,6 +76,7 @@ fun VenueFinderScreen(
     onOpenBusinessSettings: (() -> Unit)? = null,
     returnDirectlyOnDetailBack: Boolean = false,
     currentUserBusinessName: String = "",
+    unreadChatCount: Int = 0,
 ) {
     val refreshRegistry = com.example.olahragakuy.ui.components.LocalKuyRefresh.current
     val isPreview = LocalInspectionMode.current
@@ -799,10 +800,11 @@ fun VenueFinderScreen(
             }
         }
 
-        // Bottom Navigation Bar 4 ikon konsisten dengan tab utama lainnya (tab Lokasi aktif).
+        // Bottom Navigation Bar 5 ikon (pinned di tab Lokasi/Venue agar tidak bentrok drag peta).
         KuyBottomNavBar(
-            selectedTab = HomeNavTab.LOKASI,
-            onTabSelected = onTabSelected,
+            selectedTab = HomeNavTab.VENUE,
+            onSelectTab = onTabSelected,
+            unreadChatCount = unreadChatCount,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
     }

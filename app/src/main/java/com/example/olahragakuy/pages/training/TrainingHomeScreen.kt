@@ -113,6 +113,7 @@ fun TrainingHomeScreen(
     onHomeWorkoutClick: (() -> Unit)? = null,
     onStepTrackerClick: (() -> Unit)? = null,
     onWaterReminderClick: (() -> Unit)? = null,
+    unreadChatCount: Int = 0,
 ) {
     var notice by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -125,8 +126,9 @@ fun TrainingHomeScreen(
         },
         bottomBar = {
             KuyBottomNavBar(
-                selectedTab = HomeNavTab.LATIHAN,
-                onTabSelected = onTabSelected,
+                selectedTab = HomeNavTab.TRAINING,
+                onSelectTab = onTabSelected,
+                unreadChatCount = unreadChatCount,
             )
         },
     ) { insets ->
@@ -179,7 +181,7 @@ fun TrainingHomeScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(12.dp))
         }
     }
 

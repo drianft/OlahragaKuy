@@ -47,10 +47,17 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.olahragakuy.R
+import com.example.olahragakuy.pages.profile.user.DISPLAY_NAME_MAX_LENGTH
+import com.example.olahragakuy.pages.profile.user.formatUsernameHandle
+import com.example.olahragakuy.pages.profile.user.isValidUsernameFormat
+import com.example.olahragakuy.pages.profile.user.normalizeDisplayName
+import com.example.olahragakuy.pages.profile.user.normalizeUsername
+import com.example.olahragakuy.pages.profile.user.resolveSafeUsernameFallback
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -66,6 +73,11 @@ data class CommentData(
     val text: String,
     val avatarColor: Color = Color(0xFF6587A4),
     val avatarText: String = "",
+    val authorDisplayName: String = name,
+    val authorUsername: String = resolveSafeUsernameFallback(
+        rawUsername = null,
+        rawDisplayName = name,
+    ),
 )
 
 private val AvatarColors = listOf(
@@ -88,6 +100,7 @@ fun CommentOverlay(
 
     BackHandler(enabled = visible) { onDismiss() }
 
+    val isPreview = LocalInspectionMode.current
     val refreshRegistry = LocalKuyRefresh.current
     val context = LocalContext.current
     val inputFocus = remember { FocusRequester() }
@@ -96,15 +109,56 @@ fun CommentOverlay(
     var newCommentText by remember(postId) { mutableStateOf("") }
     var firestoreComments by remember(postId) { mutableStateOf<List<CommentData>>(emptyList()) }
     var sending by remember(postId) { mutableStateOf(false) }
-    var loading by remember(postId) { mutableStateOf(true) }
+    var loading by remember(postId) { mutableStateOf(!isPreview) }
     var loadError by remember(postId) { mutableStateOf<String?>(null) }
     var sendError by remember(postId) { mutableStateOf<String?>(null) }
     var retry by remember(postId) { mutableIntStateOf(0) }
-    val currentUser = remember { currentUserOrNull() }
-    val currentUserName = remember(currentUser) { currentUser.resolveDisplayName("Pengguna") }
+    val currentUser = remember(isPreview) { if (isPreview) null else currentUserOrNull() }
+    val fallbackUserName = remember(currentUser) { currentUser.resolveDisplayName("Pengguna") }
+    var currentDisplayName by remember(fallbackUserName) { mutableStateOf(fallbackUserName) }
+    var currentUsername by remember(currentUser, fallbackUserName) {
+        mutableStateOf(
+            resolveSafeUsernameFallback(
+                rawUsername = null,
+                rawDisplayName = fallbackUserName,
+                rawEmail = currentUser?.email,
+            ),
+        )
+    }
+
+    LaunchedEffect(isPreview, currentUser?.uid) {
+        if (isPreview) return@LaunchedEffect
+        val user = currentUser ?: return@LaunchedEffect
+        FirebaseFirestore.getInstance()
+            .collection("users")
+            .document(user.uid)
+            .get()
+            .addOnSuccessListener { doc ->
+                if (doc == null || !doc.exists()) return@addOnSuccessListener
+                val loadedDisplay = doc.getString("displayName")
+                    ?.let(::normalizeDisplayName)
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: doc.getString("name")
+                        ?.let(::normalizeDisplayName)
+                        ?.takeIf { it.isNotEmpty() }
+                    ?: fallbackUserName
+                val loadedUsername = resolveSafeUsernameFallback(
+                    rawUsername = doc.getString("usernameLower")?.takeIf { it.isNotBlank() }
+                        ?: doc.getString("username"),
+                    rawDisplayName = loadedDisplay,
+                    rawEmail = user.email,
+                )
+                currentDisplayName = loadedDisplay
+                currentUsername = loadedUsername
+            }
+    }
 
     // Listen to Firestore comments for this post
-    DisposableEffect(postId, retry) {
+    DisposableEffect(isPreview, postId, retry) {
+        if (isPreview) {
+            loading = false
+            return@DisposableEffect onDispose {}
+        }
         loading = true
         loadError = null
         val listener = FirebaseFirestore.getInstance()
@@ -117,32 +171,40 @@ fun CommentOverlay(
                 loadError = if (error != null) "Komentar gagal dimuat. Coba lagi." else null
                 if (snapshot != null && error == null) {
                     val list = snapshot.documents.map { doc ->
-                        val author = doc.getString("authorName") ?: "Pengguna"
+                        val rawAuthorName = doc.getString("authorName")?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: "Pengguna"
+                        val authorDisplayName = doc.getString("authorDisplayName")
+                            ?.let(::normalizeDisplayName)
+                            ?.takeIf { it.isNotEmpty() }
+                            ?: normalizeDisplayName(rawAuthorName).ifEmpty { "Pengguna" }
+                        val authorUsername = resolveSafeUsernameFallback(
+                            rawUsername = doc.getString("authorUsername"),
+                            rawDisplayName = authorDisplayName,
+                        )
                         // Prefer stable account identity; support older comments without authorId.
                         val avatarKey = doc.getString("authorId")?.takeIf { it.isNotBlank() }
-                            ?: author
+                            ?: authorDisplayName
                         val avatarIndex = Math.floorMod(avatarKey.hashCode(), AvatarColors.size)
                         val text = doc.getString("text") ?: ""
                         val timestamp = doc.getTimestamp("createdAt")?.toDate()
                         val timeStr = if (timestamp != null) {
-                            val diffMinutes = (System.currentTimeMillis() - timestamp.time) / 60000
-                            when {
-                                diffMinutes < 1 -> "Baru saja"
-                                diffMinutes < 60 -> "$diffMinutes menit lalu"
-                                else -> "${diffMinutes / 60} jam lalu"
-                            }
-                        } else "Baru saja"
+                            formatCompactPostTime(timestamp.time)
+                        } else {
+                            "Baru"
+                        }
 
                         CommentData(
                             id = doc.id,
                             authorId = doc.getString("authorId").orEmpty(),
                             replyToCommentId = doc.getString("replyToCommentId"),
                             replyToAuthorName = doc.getString("replyToAuthorName"),
-                            name = author,
+                            name = rawAuthorName,
                             time = timeStr,
                             text = text,
                             avatarColor = AvatarColors[avatarIndex],
-                            avatarText = author.take(1).uppercase(),
+                            avatarText = authorDisplayName.take(1).uppercase(),
+                            authorDisplayName = authorDisplayName,
+                            authorUsername = authorUsername,
                         )
                     }
                     firestoreComments = list
@@ -173,6 +235,7 @@ fun CommentOverlay(
     }
 
     val handleSendComment: (String) -> Unit = send@{ commentText ->
+        if (isPreview) return@send
         val user = FirebaseAuth.getInstance().currentUser
         if (user == null) {
             sendError = "Silakan masuk kembali untuk mengirim komentar."
@@ -186,12 +249,20 @@ fun CommentOverlay(
             val db = FirebaseFirestore.getInstance()
             sending = true
             sendError = null
+            val safeDisplayName = normalizeDisplayName(currentDisplayName)
+                .ifEmpty { "Pengguna" }
+                .take(DISPLAY_NAME_MAX_LENGTH)
+            val safeUsername = normalizeUsername(currentUsername).takeIf(::isValidUsernameFormat)
             val commentMap = hashMapOf<String, Any>(
                 "authorId" to user.uid,
-                "authorName" to currentUserName.take(100),
+                "authorName" to safeDisplayName,
+                "authorDisplayName" to safeDisplayName,
                 "text" to commentText,
                 "createdAt" to FieldValue.serverTimestamp(),
             )
+            if (safeUsername != null) {
+                commentMap["authorUsername"] = safeUsername
+            }
             replyTarget?.let { target ->
                 commentMap["replyToCommentId"] = target.id
                 commentMap["replyToAuthorId"] = target.authorId
@@ -213,7 +284,7 @@ fun CommentOverlay(
                             db = db,
                             recipientUid = recipientUid,
                             actorId = user.uid,
-                            actorName = currentUserName.take(100),
+                            actorName = safeDisplayName,
                             postId = postId,
                             type = NotificationType.COMMENT,
                         )
@@ -540,17 +611,46 @@ private fun CommentContent(
             Text(comment.avatarText, color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 14.sp)
         }
         Column(Modifier.weight(1f)) {
+            val headerDisplayName = comment.authorDisplayName.ifBlank { comment.name }
+            val headerHandle = formatUsernameHandle(comment.authorUsername, headerDisplayName)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Text(
-                    comment.name, color = Color(0xFFF2F2F2),
-                    fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    text = buildAnnotatedString {
+                        withStyle(
+                            SpanStyle(
+                                color = Color(0xFFF2F2F2),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                            ),
+                        ) {
+                            append(headerDisplayName)
+                        }
+                        append(" ")
+                        withStyle(
+                            SpanStyle(
+                                color = Color(0xFFA3B4C8),
+                                fontWeight = FontWeight.Normal,
+                                fontSize = 11.sp,
+                            ),
+                        ) {
+                            append(headerHandle)
+                        }
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                Text(comment.time, color = Color(0xFFE87A44), fontSize = 11.sp)
+                if (comment.time.isNotBlank()) {
+                    Text(
+                        text = "· ${comment.time}",
+                        color = Color(0xFFE87A44),
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                    )
+                }
             }
             Spacer(Modifier.height(4.dp))
             Box(

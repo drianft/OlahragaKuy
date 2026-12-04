@@ -7,6 +7,10 @@ import com.example.olahragakuy.pages.posts.PostUiModel
 import com.example.olahragakuy.pages.posts.currentUserOrNull
 import com.example.olahragakuy.pages.posts.resolveDisplayName
 import com.example.olahragakuy.pages.profile.user.UserPost
+import com.example.olahragakuy.pages.profile.user.isValidUsernameFormat
+import com.example.olahragakuy.pages.profile.user.normalizeDisplayName
+import com.example.olahragakuy.pages.profile.user.normalizeUsername
+import com.example.olahragakuy.pages.profile.user.validateDisplayName
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FieldValue
@@ -369,7 +373,8 @@ internal fun buildResolveReportPayload(
 internal fun sanitizePostBackupMap(raw: Map<String, Any?>?): Map<String, Any>? {
     if (raw.isNullOrEmpty()) return null
     val allowedKeys = setOf(
-        "authorId", "authorName", "caption", "category", "searchKeywords",
+        "authorId", "authorName", "authorDisplayName", "authorUsername",
+        "caption", "category", "searchKeywords",
         "imageUrl", "taggedFriendIds", "taggedFriends",
         "likes", "likedByIds", "likedByNames", "comment", "Share",
     )
@@ -398,9 +403,22 @@ internal fun buildRestorePostPayload(
 
     if (authorId.isEmpty()) return null
 
+    val restoredDisplayName = (backup?.get("authorDisplayName") as? String)
+        ?.let(::normalizeDisplayName)
+        ?.takeIf { validateDisplayName(it) == null }
+    val restoredUsername = (backup?.get("authorUsername") as? String)
+        ?.let(::normalizeUsername)
+        ?.takeIf(::isValidUsernameFormat)
+
     return buildMap {
         put("authorId", authorId.take(128))
         put("authorName", authorName.take(100))
+        if (restoredDisplayName != null) {
+            put("authorDisplayName", restoredDisplayName)
+        }
+        if (restoredUsername != null) {
+            put("authorUsername", restoredUsername)
+        }
         put("caption", caption)
         (backup?.get("category") as? String)?.takeIf { it.isNotBlank() }?.let {
             put("category", it.take(200))

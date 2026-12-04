@@ -354,14 +354,31 @@ fun AuthNavigation(
         }
     }
 
+    val navigateToOwnProfile: () -> Unit = {
+        if (navController.currentDestination?.route != "profile") {
+            navController.navigate("profile") {
+                popUpTo("home") {
+                    inclusive = false
+                }
+                launchSingleTop = true
+            }
+        }
+    }
+
     val navigateToTab: (HomeNavTab) -> Unit = { tab ->
         val targetRoute = when (tab) {
-            HomeNavTab.KOMUNITAS -> "home"
-            HomeNavTab.LOKASI -> "lokasi"
-            HomeNavTab.LATIHAN -> "latihan"
-            HomeNavTab.PROFIL -> "profile"
+            HomeNavTab.HOME -> "home"
+            HomeNavTab.SEARCH -> "search_posts"
+            HomeNavTab.TRAINING -> "latihan"
+            HomeNavTab.VENUE -> "lokasi"
+            HomeNavTab.CHAT -> "chat?returnDirectlyOnBack=false"
         }
-        if (navController.currentDestination?.route != targetRoute) {
+        val currentBaseRoute = navController.currentDestination?.route?.substringBefore("?")
+        val targetBaseRoute = targetRoute.substringBefore("?")
+        if (tab == HomeNavTab.CHAT) {
+            VenueChatBridge.setPendingTarget(null)
+        }
+        if (currentBaseRoute != targetBaseRoute) {
             navController.navigate(targetRoute) {
                 popUpTo("home") {
                     inclusive = false
@@ -379,7 +396,7 @@ fun AuthNavigation(
         val isOwnProfile = (cleanUid.isNotEmpty() && cleanUid == currentUid) ||
             (cleanUid.isEmpty() && currentDisplayName.isNotEmpty() && displayName.trim().equals(currentDisplayName, ignoreCase = true))
         if (isOwnProfile) {
-            navigateToTab(HomeNavTab.PROFIL)
+            navigateToOwnProfile()
         } else {
             val encodedUid = Uri.encode(cleanUid)
             val encodedName = Uri.encode(displayName.trim().ifEmpty { "Pengguna" })
@@ -424,7 +441,16 @@ fun AuthNavigation(
         }
     }
 
-    val mainTabRoutes = remember { setOf("home", "lokasi", "latihan", "profile") }
+    val mainTabRoutes = remember {
+        setOf(
+            "home",
+            "search_posts",
+            "latihan",
+            "lokasi",
+            "chat?returnDirectlyOnBack={returnDirectlyOnBack}&roomId={roomId}",
+            "profile",
+        )
+    }
 
     KuyRefreshHost(
         registry = refreshRegistry,
@@ -540,7 +566,7 @@ fun AuthNavigation(
                 streakDaysCount = streakSummary.currentStreakDays,
                 unreadNotificationCount = unreadNotifCount,
                 unreadChatCount = unreadChatCount,
-                onStreakClick = { navigateToTab(HomeNavTab.LATIHAN) },
+                onStreakClick = { navigateToTab(HomeNavTab.TRAINING) },
                 onCreatePost = {
                     navController.navigate("create_post") { launchSingleTop = true }
                 },
@@ -557,13 +583,16 @@ fun AuthNavigation(
                 },
                 onTabSelected = navigateToTab,
                 onUserProfileClick = navigateToUserProfile,
+                onProfileClick = navigateToOwnProfile,
             )
         }
         composable("lokasi") {
+            val activeUid = currentUserUid ?: auth.currentUser?.uid
+            val unreadChatCount = RealtimeBadgeStore.unreadChatTotalFor(activeUid)
             VenueFinderScreen(
                 onBack = {
                     if (!navController.popBackStack()) {
-                        navigateToTab(HomeNavTab.KOMUNITAS)
+                        navigateToTab(HomeNavTab.HOME)
                     }
                 },
                 isAdmin = isAdminRole(currentUserRole),
@@ -573,6 +602,7 @@ fun AuthNavigation(
                 onOpenBusinessSettings = navigateToBusinessVenueSettings,
                 returnDirectlyOnDetailBack = false,
                 currentUserBusinessName = currentUserBusinessName,
+                unreadChatCount = unreadChatCount,
             )
         }
         composable(
@@ -582,6 +612,8 @@ fun AuthNavigation(
             ),
         ) { entry ->
             val venueName = entry.arguments?.getString("venueName").orEmpty().ifBlank { null }
+            val activeUid = currentUserUid ?: auth.currentUser?.uid
+            val unreadChatCount = RealtimeBadgeStore.unreadChatTotalFor(activeUid)
             VenueFinderScreen(
                 onBack = { navController.popBackStack() },
                 initialFocusedVenueName = venueName,
@@ -592,6 +624,7 @@ fun AuthNavigation(
                 onOpenBusinessSettings = navigateToBusinessVenueSettings,
                 returnDirectlyOnDetailBack = true,
                 currentUserBusinessName = currentUserBusinessName,
+                unreadChatCount = unreadChatCount,
             )
         }
         composable("business_venue_settings") {
@@ -603,6 +636,7 @@ fun AuthNavigation(
         composable("latihan") {
             val activeUid = currentUserUid ?: auth.currentUser?.uid
             val streakSummary = TrainingStreakStore.summaryFor(activeUid)
+            val unreadChatCount = RealtimeBadgeStore.unreadChatTotalFor(activeUid)
             TrainingHomeScreen(
                 streakDaysCount = streakSummary.currentStreakDays,
                 streakDays = streakSummary.weekDays,
@@ -623,13 +657,16 @@ fun AuthNavigation(
                         launchSingleTop = true
                     }
                 },
+                unreadChatCount = unreadChatCount,
             )
         }
         composable("workout_rumahan") {
+            val activeUid = currentUserUid ?: auth.currentUser?.uid
+            val unreadChatCount = RealtimeBadgeStore.unreadChatTotalFor(activeUid)
             HomeWorkoutScreen(
                 onBack = {
                     if (!navController.popBackStack()) {
-                        navigateToTab(HomeNavTab.LATIHAN)
+                        navigateToTab(HomeNavTab.TRAINING)
                     }
                 },
                 onTabSelected = navigateToTab,
@@ -643,13 +680,16 @@ fun AuthNavigation(
                         launchSingleTop = true
                     }
                 },
+                unreadChatCount = unreadChatCount,
             )
         }
         composable("custom_workout_list") {
+            val activeUid = currentUserUid ?: auth.currentUser?.uid
+            val unreadChatCount = RealtimeBadgeStore.unreadChatTotalFor(activeUid)
             CustomWorkoutListScreen(
                 onBack = {
                     if (!navController.popBackStack()) {
-                        navigateToTab(HomeNavTab.LATIHAN)
+                        navigateToTab(HomeNavTab.TRAINING)
                     }
                 },
                 onTabSelected = navigateToTab,
@@ -663,6 +703,7 @@ fun AuthNavigation(
                         launchSingleTop = true
                     }
                 },
+                unreadChatCount = unreadChatCount,
             )
         }
         composable("custom_workout_create") {
@@ -743,6 +784,7 @@ fun AuthNavigation(
         composable("guided_workout_days") {
             val activeUid = currentUserUid ?: auth.currentUser?.uid
             val syncedForCurrentUser = activeUid != null && GuidedWorkoutProgressStore.activeUserId == activeUid
+            val unreadChatCount = RealtimeBadgeStore.unreadChatTotalFor(activeUid)
             GuidedWorkoutDaysScreen(
                 currentUserId = activeUid,
                 isLoadingProgress = !syncedForCurrentUser || GuidedWorkoutProgressStore.isLoading,
@@ -750,7 +792,7 @@ fun AuthNavigation(
                 completedDays = if (syncedForCurrentUser) GuidedWorkoutProgressStore.completedDays else emptySet(),
                 onBack = {
                     if (!navController.popBackStack()) {
-                        navigateToTab(HomeNavTab.LATIHAN)
+                        navigateToTab(HomeNavTab.TRAINING)
                     }
                 },
                 onTabSelected = navigateToTab,
@@ -759,6 +801,7 @@ fun AuthNavigation(
                         launchSingleTop = true
                     }
                 },
+                unreadChatCount = unreadChatCount,
             )
         }
         composable(
@@ -825,7 +868,7 @@ fun AuthNavigation(
             DrinkReminderScreen(
                 onBack = {
                     if (!navController.popBackStack()) {
-                        navigateToTab(HomeNavTab.LATIHAN)
+                        navigateToTab(HomeNavTab.TRAINING)
                     }
                 },
             )
@@ -834,19 +877,21 @@ fun AuthNavigation(
             StepTrackerScreen(
                 onBack = {
                     if (!navController.popBackStack()) {
-                        navigateToTab(HomeNavTab.LATIHAN)
+                        navigateToTab(HomeNavTab.TRAINING)
                     }
                 },
             )
         }
         composable("profile") {
+            val activeUid = currentUserUid ?: auth.currentUser?.uid
+            val unreadChatCount = RealtimeBadgeStore.unreadChatTotalFor(activeUid)
             LoggedInProfileScreen(
                 onBack = {
                     if (!navController.popBackStack()) {
-                        navigateToTab(HomeNavTab.KOMUNITAS)
+                        navigateToTab(HomeNavTab.HOME)
                     }
                 },
-                onHomeClick = { navigateToTab(HomeNavTab.KOMUNITAS) },
+                onHomeClick = { navigateToTab(HomeNavTab.HOME) },
                 onTabSelected = navigateToTab,
                 onEditPostRequest = navigateToEditPost,
                 initialRole = currentUserRole,
@@ -864,6 +909,7 @@ fun AuthNavigation(
                 onRoleChanged = { newRole ->
                     currentUserRole = normalizeAccountRole(newRole)
                 },
+                unreadChatCount = unreadChatCount,
                 onLogout = {
                     currentUserRole = ACCOUNT_ROLE_MEMBER
                     GuidedWorkoutProgressStore.reset()
@@ -916,10 +962,19 @@ fun AuthNavigation(
             )
         }
         composable("search_posts") {
+            val activeUid = currentUserUid ?: auth.currentUser?.uid
+            val unreadChatCount = RealtimeBadgeStore.unreadChatTotalFor(activeUid)
             SearchPostScreen(
-                onBack = { navController.popBackStack() },
+                onBack = {
+                    if (!navController.popBackStack()) {
+                        navigateToTab(HomeNavTab.HOME)
+                    }
+                },
                 onUserProfileClick = navigateToUserProfile,
+                onOpenAccountProfile = navigateToUserProfile,
                 onTabSelected = navigateToTab,
+                showBackButton = false,
+                unreadChatCount = unreadChatCount,
             )
         }
         composable(
@@ -932,12 +987,15 @@ fun AuthNavigation(
             ),
         ) { entry ->
             val postId = entry.arguments?.getString("postId").orEmpty().ifBlank { null }
+            val activeUid = currentUserUid ?: auth.currentUser?.uid
+            val unreadChatCount = RealtimeBadgeStore.unreadChatTotalFor(activeUid)
             NotificationScreen(
                 onBack = { navController.popBackStack() },
                 initialSelectedPostId = postId,
                 onEditPost = navigateToEditPost,
                 onUserProfileClick = navigateToUserProfile,
                 onTabSelected = navigateToTab,
+                unreadChatCount = unreadChatCount,
             )
         }
         composable(
@@ -955,11 +1013,22 @@ fun AuthNavigation(
         ) { entry ->
             val returnDirectlyOnBack = entry.arguments?.getBoolean("returnDirectlyOnBack") ?: false
             val roomId = entry.arguments?.getString("roomId").orEmpty().ifBlank { null }
+            val activeUid = currentUserUid ?: auth.currentUser?.uid
+            val unreadChatCount = RealtimeBadgeStore.unreadChatTotalFor(activeUid)
+            val openedFromBottomNav = !returnDirectlyOnBack
             ChatScreen(
-                onBack = { navController.popBackStack() },
+                onBack = {
+                    if (!navController.popBackStack()) {
+                        navigateToTab(HomeNavTab.HOME)
+                    }
+                },
                 initialSelectedRoomId = roomId,
                 returnDirectlyOnBack = returnDirectlyOnBack,
                 onOpenVenueFinder = navigateToVenueFinder,
+                showBottomBar = openedFromBottomNav,
+                showBackButton = !openedFromBottomNav,
+                unreadChatCount = unreadChatCount,
+                onSelectTab = navigateToTab,
             )
         }
         composable(
@@ -971,13 +1040,16 @@ fun AuthNavigation(
         ) { entry ->
             val targetUserId = entry.arguments?.getString("userId").orEmpty()
             val targetName = entry.arguments?.getString("name").orEmpty().ifBlank { "Pengguna" }
+            val activeUid = currentUserUid ?: auth.currentUser?.uid
+            val unreadChatCount = RealtimeBadgeStore.unreadChatTotalFor(activeUid)
             OtherUserProfileScreen(
                 targetUserId = targetUserId,
                 initialDisplayName = targetName,
                 onBack = { navController.popBackStack() },
                 onMessageClick = navigateToDirectChat,
                 onTabSelected = navigateToTab,
-                onHomeClick = { navigateToTab(HomeNavTab.KOMUNITAS) },
+                onHomeClick = { navigateToTab(HomeNavTab.HOME) },
+                unreadChatCount = unreadChatCount,
             )
         }
         composable(
@@ -1006,6 +1078,8 @@ fun AuthNavigation(
                 initialDirectRoom = directRoom,
                 exitOnDetailBack = true,
                 onOpenVenueFinder = navigateToVenueFinder,
+                showBottomBar = false,
+                showBackButton = true,
             )
         }
     }

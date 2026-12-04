@@ -1,6 +1,7 @@
 package com.example.olahragakuy.ui.components
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -9,8 +10,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -22,6 +23,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.FitnessCenter
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -32,9 +47,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -42,15 +60,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.olahragakuy.R
 import com.example.olahragakuy.pages.posts.formatBadgeCount
+import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
+import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.KuyBlue
-import com.example.olahragakuy.ui.theme.KuyButton
-import com.example.olahragakuy.ui.theme.KuyNavy
-import com.example.olahragakuy.ui.theme.KuyOrange
 import com.example.olahragakuy.ui.theme.KuyText
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
+import com.example.olahragakuy.ui.theme.Poppins
 
-private val UnreadBadgeRed = Color(0xFFE53935)
+private val UnreadBadgeRed = Color(0xFFEF4444)
+private val MutedNavIconColor = Color(0xFF8EA4BD)
+private val NavDividerColor = Color.White.copy(alpha = 0.12f)
+
+/** Tinggi konten Bottom Navigation Bar (di luar inset `navigationBarsPadding`). */
+val KuyBottomNavHeight = 54.dp
+
+/** Tinggi konten Top Bar Home (di luar inset `statusBarsPadding`). */
+val KuyHomeTopBarHeight = 54.dp
 
 @Composable
 fun KuyBackButton(
@@ -78,100 +104,294 @@ fun KuyBackButton(
     }
 }
 
-enum class HomeNavTab(val label: String, @param:DrawableRes val iconRes: Int) {
-    KOMUNITAS("Komunitas", R.drawable.ic_nav_community),
-    LOKASI("Lokasi", R.drawable.ic_nav_location),
-    LATIHAN("Latihan", R.drawable.ic_nav_workout),
-    PROFIL("Profil", R.drawable.ic_nav_profile),
+enum class HomeNavTab(
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    @param:DrawableRes val iconRes: Int,
+) {
+    HOME(
+        label = "Beranda",
+        selectedIcon = Icons.Filled.Home,
+        unselectedIcon = Icons.Outlined.Home,
+        iconRes = R.drawable.ic_nav_community,
+    ),
+    SEARCH(
+        label = "Cari",
+        selectedIcon = Icons.Rounded.Search,
+        unselectedIcon = Icons.Outlined.Search,
+        iconRes = R.drawable.ic_baseline_search,
+    ),
+    TRAINING(
+        label = "Latihan",
+        selectedIcon = Icons.Filled.FitnessCenter,
+        unselectedIcon = Icons.Outlined.FitnessCenter,
+        iconRes = R.drawable.ic_nav_workout,
+    ),
+    VENUE(
+        label = "Lokasi",
+        selectedIcon = Icons.Filled.LocationOn,
+        unselectedIcon = Icons.Outlined.LocationOn,
+        iconRes = R.drawable.ic_nav_location,
+    ),
+    CHAT(
+        label = "Pesan",
+        selectedIcon = Icons.Filled.ChatBubble,
+        unselectedIcon = Icons.Outlined.ChatBubbleOutline,
+        iconRes = R.drawable.ic_mingcute_message_3_fill,
+    ),
+    ;
+
+    companion object {
+        /** 5 tab resmi yang dirender pada Bottom Navigation Bar. */
+        val primaryTabs: List<HomeNavTab> = listOf(HOME, SEARCH, TRAINING, VENUE, CHAT)
+
+        // Alias backward-compatible sementara hingga seluruh layar selesai diperbarui di Kloter 6–9.
+        val KOMUNITAS: HomeNavTab = HOME
+        val LOKASI: HomeNavTab = VENUE
+        val LATIHAN: HomeNavTab = TRAINING
+        val PROFIL: HomeNavTab? = null
+    }
 }
 
 @Composable
 fun KuyHomeTopBar(
-    onSearchClick: () -> Unit,
-    onNotificationClick: () -> Unit,
-    onChatClick: () -> Unit,
     modifier: Modifier = Modifier,
+    userAvatarUrl: String? = null,
+    userDisplayName: String = "",
+    streakCount: Int = 0,
     unreadNotificationCount: Int = 0,
-    unreadChatCount: Int = 0,
+    onProfileClick: () -> Unit = {},
+    onStreakClick: () -> Unit = {},
+    onNotificationClick: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onSearchClick: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onChatClick: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") unreadChatCount: Int = 0,
 ) {
-    Row(
-        modifier
+    val safeStreakCount = streakCount.coerceAtLeast(0)
+    val streakActive = safeStreakCount >= 1
+    val notifBadgeText = formatBadgeCount(unreadNotificationCount)
+
+    Column(
+        modifier = modifier
             .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .background(HomeNavy)
+            .statusBarsPadding(),
     ) {
-        Image(
-            painter = painterResource(R.drawable.login_wordmark),
-            contentDescription = "OlahragaKUY",
-            modifier = Modifier.height(24.dp),
-            contentScale = ContentScale.FillHeight,
-        )
-        Spacer(Modifier.weight(1f))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(KuyHomeTopBarHeight)
+                .padding(horizontal = 16.dp),
         ) {
-            HomeLogoButton(
-                label = "Cari",
-                iconRes = R.drawable.ic_baseline_search,
-                onClick = onSearchClick,
+            // Kiri: Avatar profil user bulat (30.dp) menuju halaman Profil sendiri.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onProfileClick)
+                    .semantics { contentDescription = "Profil" },
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                KuyUserAvatar(
+                    name = userDisplayName.trim().ifEmpty { "P" },
+                    size = 30.dp,
+                    fontSize = 13.sp,
+                    photoUrl = userAvatarUrl,
+                )
+            }
+
+            // Tengah (exact center): Logo grafis OlahragaKuy.
+            Image(
+                painter = painterResource(R.drawable.logo_olahragakuy_1),
+                contentDescription = "OlahragaKUY",
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .height(32.dp),
+                contentScale = ContentScale.Fit,
             )
-            HomeLogoButton(
-                label = "Notifikasi",
-                iconRes = R.drawable.ic_mingcute_notification_fill,
-                badgeCount = unreadNotificationCount,
-                onClick = onNotificationClick,
-            )
-            HomeLogoButton(
-                label = "Chat",
-                iconRes = R.drawable.ic_mingcute_message_3_fill,
-                badgeCount = unreadChatCount,
-                onClick = onChatClick,
-            )
+
+            // Kanan: Mini Pill Streak + Ikon Notifikasi.
+            Row(
+                modifier = Modifier.align(Alignment.CenterEnd),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Surface(
+                    onClick = onStreakClick,
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (streakActive) HomeBlue.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.06f),
+                    border = BorderStroke(
+                        width = 0.8.dp,
+                        color = if (streakActive) HomeOrange.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.14f),
+                    ),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocalFireDepartment,
+                            contentDescription = "Streak $safeStreakCount hari",
+                            tint = if (streakActive) HomeOrange else MutedNavIconColor,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = safeStreakCount.toString(),
+                            color = if (streakActive) Color.White else MutedNavIconColor,
+                            fontFamily = Poppins,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier.size(40.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button, onClick = onNotificationClick),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Notifications,
+                            contentDescription = if (notifBadgeText != null) {
+                                "Notifikasi ($notifBadgeText baru)"
+                            } else {
+                                "Notifikasi"
+                            },
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                    if (notifBadgeText != null) {
+                        UnreadCountBadge(
+                            text = notifBadgeText,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 3.dp, end = 2.dp),
+                        )
+                    }
+                }
+            }
         }
+        HorizontalDivider(thickness = 0.8.dp, color = NavDividerColor)
     }
 }
 
 @Composable
 fun KuyBottomNavBar(
-    onTabSelected: (HomeNavTab) -> Unit,
+    selectedTab: HomeNavTab?,
+    onSelectTab: (HomeNavTab) -> Unit,
     modifier: Modifier = Modifier,
-    selectedTab: HomeNavTab = HomeNavTab.KOMUNITAS,
+    unreadChatCount: Int = 0,
 ) {
-    Surface(
-        modifier = modifier,
-        color = KuyNavy,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        shadowElevation = 8.dp,
+    val chatBadgeText = formatBadgeCount(unreadChatCount)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(HomeNavy),
     ) {
+        HorizontalDivider(thickness = 0.8.dp, color = NavDividerColor)
         Row(
-            Modifier
+            modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
+                .height(KuyBottomNavHeight),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            HomeNavTab.entries.forEach { tab ->
+            HomeNavTab.primaryTabs.forEach { tab ->
                 val selected = tab == selectedTab
+                val iconTint = if (selected) Color.White else MutedNavIconColor
+                val iconVector = if (selected) tab.selectedIcon else tab.unselectedIcon
+                val iconSize = if (tab == HomeNavTab.SEARCH && selected) 26.dp else 24.dp
+                val description = if (tab == HomeNavTab.CHAT && chatBadgeText != null) {
+                    "${tab.label} ($chatBadgeText baru)"
+                } else {
+                    tab.label
+                }
+
                 Box(
                     modifier = Modifier
-                        .size(55.dp)
-                        .clip(CircleShape)
-                        .background(if (selected) KuyButton else Color.Transparent)
-                        .clickable(role = Role.Tab) { onTabSelected(tab) },
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(role = Role.Tab) { onSelectTab(tab) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        painter = painterResource(tab.iconRes),
-                        contentDescription = tab.label,
-                        tint = if (selected) Color.White else KuyOrange,
-                        modifier = Modifier.size(35.dp),
-                    )
+                    Box(
+                        modifier = Modifier.size(36.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = iconVector,
+                            contentDescription = description,
+                            tint = iconTint,
+                            modifier = Modifier.size(iconSize),
+                        )
+                        if (tab == HomeNavTab.CHAT && chatBadgeText != null) {
+                            UnreadCountBadge(
+                                text = chatBadgeText,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 1.dp, end = 0.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+/** Overload backward-compatible sementara untuk layar yang masih memanggil parameter `onTabSelected`. */
+@Composable
+fun KuyBottomNavBar(
+    onTabSelected: (HomeNavTab) -> Unit,
+    modifier: Modifier = Modifier,
+    selectedTab: HomeNavTab? = HomeNavTab.HOME,
+    unreadChatCount: Int = 0,
+) {
+    KuyBottomNavBar(
+        selectedTab = selectedTab,
+        onSelectTab = onTabSelected,
+        modifier = modifier,
+        unreadChatCount = unreadChatCount,
+    )
+}
+
+@Composable
+private fun UnreadCountBadge(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(HomeNavy)
+            .padding(1.5.dp)
+            .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(UnreadBadgeRed)
+            .padding(horizontal = 4.dp, vertical = 1.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = Color.White,
+            fontSize = 9.sp,
+            lineHeight = 10.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+        )
     }
 }
 
@@ -203,29 +423,12 @@ fun HomeLogoButton(
                 )
             }
             if (badgeText != null) {
-                Box(
+                UnreadCountBadge(
+                    text = badgeText,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(top = 1.dp, end = 1.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(HomeNavy)
-                        .padding(1.5.dp)
-                        .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(UnreadBadgeRed)
-                        .padding(horizontal = 4.dp, vertical = 1.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = badgeText,
-                        color = Color.White,
-                        fontSize = 10.sp,
-                        lineHeight = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                    )
-                }
+                        .padding(top = 1.dp, end = 1.dp),
+                )
             }
         }
     } else {
@@ -242,16 +445,50 @@ fun HomeLogoButton(
     }
 }
 
-@Preview(name = "Top Bar Dengan Badge", showBackground = true, backgroundColor = 0xFF0A1D33)
+@Preview(name = "Top Bar Streak Aktif + Badge", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
-private fun KuyHomeTopBarWithBadgesPreview() {
+private fun KuyHomeTopBarActivePreview() {
     OlahragaKuyTheme {
         KuyHomeTopBar(
-            onSearchClick = {},
-            onNotificationClick = {},
-            onChatClick = {},
+            userDisplayName = "Budi Siregar",
+            streakCount = 5,
             unreadNotificationCount = 3,
-            unreadChatCount = 1,
+        )
+    }
+}
+
+@Preview(name = "Top Bar Streak 0", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun KuyHomeTopBarZeroStreakPreview() {
+    OlahragaKuyTheme {
+        KuyHomeTopBar(
+            userDisplayName = "Siti",
+            streakCount = 0,
+            unreadNotificationCount = 0,
+        )
+    }
+}
+
+@Preview(name = "Bottom Nav 5 Tab + Badge Chat", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun KuyBottomNavBarPreview() {
+    OlahragaKuyTheme {
+        KuyBottomNavBar(
+            selectedTab = HomeNavTab.HOME,
+            onSelectTab = {},
+            unreadChatCount = 12,
+        )
+    }
+}
+
+@Preview(name = "Bottom Nav Profil (Tanpa Tab Aktif)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun KuyBottomNavBarUnselectedPreview() {
+    OlahragaKuyTheme {
+        KuyBottomNavBar(
+            selectedTab = null,
+            onSelectTab = {},
+            unreadChatCount = 120,
         )
     }
 }

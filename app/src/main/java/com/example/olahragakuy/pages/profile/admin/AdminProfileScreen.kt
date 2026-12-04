@@ -26,7 +26,10 @@ private enum class AdminProfileSubScreen {
 
 /**
  * Halaman Profil khusus pengguna dengan role Admin.
- * Menggunakan struktur yang sama dengan [ProfileScreen], dengan tambahan:
+ * Menggunakan struktur yang sama dengan [ProfileScreen] (termasuk
+ * [com.example.olahragakuy.pages.profile.user.EditProfileScreen] untuk
+ * pemisahan Nama Tampilan & `@username` unik), dengan tambahan:
+ * - Tombol Permintaan Ubah Nama Bisnis (`Storefront` + badge merah) di kiri tombol Laporan.
  * - Tombol Dashboard Laporan di kanan atas yang mengarah ke [AdminDashboardReportScreen].
  * - Tombol Menu (kanan atas paling ujung) yang mengarah ke [AdminProfileEditScreen] ->
  *   [AdminHistoryActionScreen] -> [AdminHistoryActionDetailScreen].
@@ -38,7 +41,7 @@ private enum class AdminProfileSubScreen {
 @Composable
 fun AdminProfileScreen(
     initialUsername: String = "BibiOlahraga",
-    initialDisplayName: String = "Bibi Olahraga",
+    initialDisplayName: String = initialUsername,
     followers: Int = 4,
     following: Int = 5,
     initialBio: String = "You Can Do it",
@@ -62,6 +65,15 @@ fun AdminProfileScreen(
     onOpenDashboardReport: (() -> Unit)? = null,
     onOpenAdminBusinessNameRequests: (() -> Unit)? = null,
     previewPendingBusinessNameCount: Int = 0,
+    photoUrl: String? = null,
+    unreadChatCount: Int = 0,
+    onProfileSavedWithResult: ((
+        displayName: String,
+        username: String,
+        bio: String,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit,
+    ) -> Unit)? = null,
 ) {
     val isPreview = LocalInspectionMode.current
     var activeSubScreen by rememberSaveable { mutableStateOf(AdminProfileSubScreen.PROFILE) }
@@ -103,7 +115,7 @@ fun AdminProfileScreen(
                         actionDateShort = formatReportDateShort(now),
                         actionDateLong = formatReportDateIndonesian(now),
                         actionTimestampMillis = now,
-                        resolvedByName = initialUsername,
+                        resolvedByName = initialDisplayName.ifBlank { initialUsername },
                         warningTitle = warningTitle,
                         warningDescription = warningDescription,
                     ),
@@ -217,19 +229,26 @@ fun AdminProfileScreen(
                 onMenuClick = {
                     activeSubScreen = AdminProfileSubScreen.PROFILE_EDIT
                 },
+                photoUrl = photoUrl,
+                showBackButton = false,
+                unreadChatCount = unreadChatCount,
+                onProfileSavedWithResult = onProfileSavedWithResult,
             )
         }
     }
 }
 
-@Preview(name = "Admin Profile - Feed", showBackground = true, showSystemUi = true)
+@Preview(name = "Admin Profile - Feed (Tanpa Back)", showBackground = true, showSystemUi = true)
 @Composable
 private fun AdminProfileFeedPreview() {
     OlahragaKuyTheme {
         AdminProfileScreen(
+            initialUsername = "admin.olahragakuy",
+            initialDisplayName = "Admin OlahragaKuy",
             initialTab = 0,
             onOpenAdminBusinessNameRequests = {},
             previewPendingBusinessNameCount = 4,
+            unreadChatCount = 2,
         )
     }
 }
@@ -238,6 +257,10 @@ private fun AdminProfileFeedPreview() {
 @Composable
 private fun AdminProfileGridPreview() {
     OlahragaKuyTheme {
-        AdminProfileScreen(initialTab = 1)
+        AdminProfileScreen(
+            initialUsername = "admin.olahragakuy",
+            initialDisplayName = "Admin OlahragaKuy",
+            initialTab = 1,
+        )
     }
 }

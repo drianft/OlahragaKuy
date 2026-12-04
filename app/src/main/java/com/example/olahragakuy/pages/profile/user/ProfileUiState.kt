@@ -23,40 +23,76 @@ internal data class ProfileUiState(
     val subScreen: ProfileSubScreen = ProfileSubScreen.PROFILE,
     private val sourceUsername: String = username,
     private val sourceBio: String = bio,
+    val displayName: String = username,
+    private val sourceDisplayName: String = displayName,
 ) {
-    fun syncInputs(username: String, bio: String): ProfileUiState = copy(
+    val safeUsername: String
+        get() = resolveSafeUsernameFallback(
+            rawUsername = username,
+            rawDisplayName = displayName,
+        )
+
+    val safeDisplayName: String
+        get() = normalizeDisplayName(displayName)
+            .ifEmpty { normalizeDisplayName(username).ifEmpty { "Pengguna" } }
+
+    fun syncInputs(
+        username: String,
+        bio: String,
+        displayName: String = this.sourceDisplayName,
+    ): ProfileUiState = copy(
         username = if (username != sourceUsername) username else this.username,
         bio = if (bio != sourceBio) bio else this.bio,
+        displayName = if (displayName != sourceDisplayName) displayName else this.displayName,
         sourceUsername = username,
         sourceBio = bio,
+        sourceDisplayName = displayName,
     )
 
     fun selectTab(tab: ProfileContentTab) = copy(selectedTab = tab)
     fun openEdit() = copy(subScreen = ProfileSubScreen.EDIT_PROFILE)
     fun openSettings() = copy(subScreen = ProfileSubScreen.ACCOUNT_SETTINGS)
     fun backToProfile() = copy(subScreen = ProfileSubScreen.PROFILE)
-    fun saveProfile(username: String, bio: String) = copy(
+
+    fun saveProfile(
+        username: String,
+        bio: String,
+        displayName: String = this.displayName,
+    ) = copy(
         username = username,
         bio = bio,
+        displayName = displayName,
         subScreen = ProfileSubScreen.PROFILE,
     )
 
     companion object {
         val Saver = listSaver<ProfileUiState, String>(
             save = {
-                listOf(it.username, it.bio, it.selectedTab.name, it.subScreen.name,
-                    it.sourceUsername, it.sourceBio)
+                listOf(
+                    it.username,
+                    it.bio,
+                    it.selectedTab.name,
+                    it.subScreen.name,
+                    it.sourceUsername,
+                    it.sourceBio,
+                    it.displayName,
+                    it.sourceDisplayName,
+                )
             },
             restore = {
+                val restoredUsername = it[0]
+                val restoredSourceUsername = it[4]
                 ProfileUiState(
-                    username = it[0],
+                    username = restoredUsername,
                     bio = it[1],
                     selectedTab = ProfileContentTab.valueOf(it[2]),
                     subScreen = ProfileSubScreen.valueOf(it[3]),
-                    sourceUsername = it[4],
+                    sourceUsername = restoredSourceUsername,
                     sourceBio = it[5],
+                    displayName = it.getOrNull(6) ?: restoredUsername,
+                    sourceDisplayName = it.getOrNull(7) ?: restoredSourceUsername,
                 )
-            }
+            },
         )
     }
 }

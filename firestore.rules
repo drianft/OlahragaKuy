@@ -193,6 +193,23 @@ service cloud.firestore {
       return request.resource.data.keys().hasOnly(fields);
     }
 
+    function isValidDisplayName(val) {
+      return val is string
+        && val.size() >= 1
+        && val.size() <= 50
+        && val.matches('[\\s\\S]*[^\\s][\\s\\S]*');
+    }
+
+    function isValidUsernameFormat(val) {
+      return val is string
+        && val.size() >= 3
+        && val.size() <= 24
+        && val.matches('^[a-z0-9._]+$')
+        && !val.matches('^\\..*')
+        && !val.matches('.*\\.$')
+        && !val.matches('.*\\.\\..*');
+    }
+
     function isValidNotification(data) {
       return hasRequiredFields(['actorId', 'actorName', 'postId', 'type', 'createdAt'])
         && hasOnlyAllowedFields(['actorId', 'actorName', 'postId', 'type', 'createdAt'])
@@ -320,7 +337,8 @@ service cloud.firestore {
     function isValidPostCreate(data) {
       return hasRequiredFields(['authorId', 'authorName', 'caption', 'createdAt'])
         && hasOnlyAllowedFields([
-          'authorId', 'authorName', 'caption', 'category', 'searchKeywords',
+          'authorId', 'authorName', 'authorDisplayName', 'authorUsername',
+          'caption', 'category', 'searchKeywords',
           'imageUrl', 'taggedFriendIds', 'taggedFriends', 'createdAt',
           'likes', 'likedByIds', 'likedByNames', 'comment', 'Share'
         ])
@@ -329,6 +347,8 @@ service cloud.firestore {
         && data.authorName is string
         && data.authorName.size() > 0
         && data.authorName.size() <= 100
+        && (!('authorDisplayName' in data) || isValidDisplayName(data.authorDisplayName))
+        && (!('authorUsername' in data) || isValidUsernameFormat(data.authorUsername))
         && data.caption is string
         && data.caption.size() <= 2000
         && (!('category' in data) || (data.category is string && data.category.size() <= 200))
@@ -343,7 +363,8 @@ service cloud.firestore {
     function isValidAdminPostRestore(data) {
       return hasRequiredFields(['authorId', 'authorName', 'caption', 'createdAt'])
         && hasOnlyAllowedFields([
-          'authorId', 'authorName', 'caption', 'category', 'searchKeywords',
+          'authorId', 'authorName', 'authorDisplayName', 'authorUsername',
+          'caption', 'category', 'searchKeywords',
           'imageUrl', 'taggedFriendIds', 'taggedFriends', 'createdAt',
           'likes', 'likedByIds', 'likedByNames', 'comment', 'Share'
         ])
@@ -353,6 +374,8 @@ service cloud.firestore {
         && data.authorName is string
         && data.authorName.size() > 0
         && data.authorName.size() <= 100
+        && (!('authorDisplayName' in data) || isValidDisplayName(data.authorDisplayName))
+        && (!('authorUsername' in data) || isValidUsernameFormat(data.authorUsername))
         && data.caption is string
         && data.caption.size() <= 2000
         && (!('category' in data) || (data.category is string && data.category.size() <= 200))
@@ -386,6 +409,23 @@ service cloud.firestore {
         && (!('imageUrl' in invite) || (invite.imageUrl is string && invite.imageUrl.size() <= 1000))
         && (!('latitude' in invite) || (invite.latitude is number && invite.latitude >= -90 && invite.latitude <= 90))
         && (!('longitude' in invite) || (invite.longitude is number && invite.longitude >= -180 && invite.longitude <= 180));
+    }
+
+    match /usernames/{usernameKey} {
+      allow get: if isValidUsernameFormat(usernameKey);
+      allow list: if false;
+      allow create: if isAuthenticated()
+        && isValidUsernameFormat(usernameKey)
+        && !exists(/databases/$(database)/documents/usernames/$(usernameKey))
+        && hasRequiredFields(['uid', 'updatedAt'])
+        && hasOnlyAllowedFields(['uid', 'updatedAt'])
+        && request.resource.data.uid is string
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.updatedAt is timestamp
+        && request.resource.data.updatedAt == request.time;
+      allow update: if false;
+      allow delete: if isAuthenticated()
+        && resource.data.uid == request.auth.uid;
     }
 
     match /users/{userId} {
@@ -434,19 +474,42 @@ service cloud.firestore {
           && next.updatedAt == request.time;
       }
 
-      allow read: if isAuthenticated();
-      allow create: if isOwner(userId)
-        && hasOnlyAllowedFields([
-          'displayName', 'username', 'name', 'bio', 'photoUrl', 'avatarUrl',
-          'followersCount', 'followingCount', 'postsCount',
-          'guidedHighestUnlockedDay', 'guidedCompletedDays', 'updatedAt'
-        ]);
-      allow update: if (isOwner(userId)
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'displayName', 'username', 'name', 'bio', 'photoUrl', 'avatarUrl',
+      function validOwnerProfileCreate() {
+        let next = request.resource.data;
+        return isOwner(userId)
+          && hasOnlyAllowedFields([
+            'displayName', 'username', 'usernameLower', 'name', 'bio', 'photoUrl', 'avatarUrl',
             'followersCount', 'followingCount', 'postsCount',
             'guidedHighestUnlockedDay', 'guidedCompletedDays', 'updatedAt'
-          ]))
+          ])
+          && (!('displayName' in next) || isValidDisplayName(next.displayName))
+          && (!('name' in next) || isValidDisplayName(next.name))
+          && (!('username' in next) || isValidUsernameFormat(next.username))
+          && (!('usernameLower' in next)
+            || (isValidUsernameFormat(next.usernameLower)
+              && (!('username' in next) || next.usernameLower == next.username)));
+      }
+
+      function validOwnerProfileUpdate() {
+        let next = request.resource.data;
+        let changed = next.diff(resource.data).affectedKeys();
+        return isOwner(userId)
+          && changed.hasOnly([
+            'displayName', 'username', 'usernameLower', 'name', 'bio', 'photoUrl', 'avatarUrl',
+            'followersCount', 'followingCount', 'postsCount',
+            'guidedHighestUnlockedDay', 'guidedCompletedDays', 'updatedAt'
+          ])
+          && (!changed.hasAny(['displayName']) || isValidDisplayName(next.displayName))
+          && (!changed.hasAny(['name']) || isValidDisplayName(next.name))
+          && (!changed.hasAny(['username']) || isValidUsernameFormat(next.username))
+          && (!changed.hasAny(['usernameLower'])
+            || (isValidUsernameFormat(next.usernameLower)
+              && (!('username' in next) || next.usernameLower == next.username)));
+      }
+
+      allow read: if isAuthenticated();
+      allow create: if validOwnerProfileCreate();
+      allow update: if validOwnerProfileUpdate()
         || validSelfBusinessRoleSwitch()
         || validAdminBusinessNameUpdate()
         || validFollowerCountUpdate();
@@ -581,7 +644,10 @@ service cloud.firestore {
         allow create: if isAuthenticated()
           && exists(/databases/$(database)/documents/posts/$(postId))
           && request.resource.data.keys().hasAll(['authorId', 'authorName', 'text', 'createdAt'])
-          && request.resource.data.keys().hasOnly(['authorId', 'authorName', 'text', 'createdAt', 'replyToCommentId', 'replyToAuthorId', 'replyToAuthorName'])
+          && request.resource.data.keys().hasOnly([
+            'authorId', 'authorName', 'authorDisplayName', 'authorUsername',
+            'text', 'createdAt', 'replyToCommentId', 'replyToAuthorId', 'replyToAuthorName'
+          ])
           && (
             !request.resource.data.keys().hasAny(['replyToCommentId', 'replyToAuthorId', 'replyToAuthorName'])
             || (request.resource.data.keys().hasAll(['replyToCommentId', 'replyToAuthorId', 'replyToAuthorName']) && validReply())
@@ -590,6 +656,8 @@ service cloud.firestore {
           && request.resource.data.authorName is string
           && request.resource.data.authorName.size() > 0
           && request.resource.data.authorName.size() <= 100
+          && (!('authorDisplayName' in request.resource.data) || isValidDisplayName(request.resource.data.authorDisplayName))
+          && (!('authorUsername' in request.resource.data) || isValidUsernameFormat(request.resource.data.authorUsername))
           && request.resource.data.text is string
           && request.resource.data.text.size() > 0
           && request.resource.data.text.size() <= 2000
