@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -63,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.SubcomposeAsyncImage
+import com.example.olahragakuy.pages.venuefinder.softDeleteAdminVenue
 import com.example.olahragakuy.ui.components.KuyBackButton
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
@@ -77,12 +79,15 @@ import com.example.olahragakuy.ui.theme.Poppins
 private val ManagedCardStart = Color(0xFF1E3B5C)
 private val ManagedCardEnd = Color(0xFF122740)
 private val ActiveBadgeGreen = Color(0xFF4ADE80)
+private val PendingEditBadgeAmber = Color(0xFFFBBF24)
+private val RejectedEditBadgeRed = Color(0xFFF87171)
 private val DeleteActionRed = Color(0xFFE53935)
 private val DeleteDialogBg = Color(0xFF162D48)
 
 /**
- * Layar **`Atur Lokasi`** menampilkan seluruh venue milik sendiri yang sudah disetujui
- * dan sedang aktif tampil di peta umum (`approvalStatus == APPROVED && isActive`).
+ * Layar **`Atur Lokasi`** (Akun Bisnis) / **`Atur & Tambah Lokasi`** (Admin)
+ * menampilkan venue yang sudah disetujui dan sedang aktif tampil di peta umum
+ * (`approvalStatus == APPROVED && isActive`).
  */
 @Composable
 fun BusinessManagedVenuesScreen(
@@ -93,6 +98,8 @@ fun BusinessManagedVenuesScreen(
     isLoading: Boolean = false,
     errorMessage: String? = null,
     onRetry: () -> Unit = {},
+    isAdmin: Boolean = false,
+    onAddVenueClick: (() -> Unit)? = null,
 ) {
     val activeVenues = remember(venues) { filterApprovedActiveVenues(venues) }
 
@@ -111,22 +118,30 @@ fun BusinessManagedVenuesScreen(
         Spacer(Modifier.height(18.dp))
 
         Text(
-            text = "Atur Lokasi",
+            text = if (isAdmin) "Atur & Tambah Lokasi" else "Atur Lokasi",
             color = Color.White,
             fontFamily = Poppins,
             fontWeight = FontWeight.Bold,
             fontSize = 24.sp,
         )
         Text(
-            text = if (activeVenues.isEmpty()) {
-                "Lokasi yang disetujui Admin dan tampil di peta akan muncul di sini."
-            } else {
-                "${activeVenues.size} lokasi aktif tampil di peta OlahragaKuy"
+            text = when {
+                activeVenues.isEmpty() && isAdmin ->
+                    "Tambahkan lokasi olahraga baru agar langsung tampil aktif di peta."
+                activeVenues.isEmpty() ->
+                    "Lokasi yang disetujui Admin dan tampil di peta akan muncul di sini."
+                else ->
+                    "${activeVenues.size} lokasi aktif tampil di peta OlahragaKuy"
             },
             color = HomeText.copy(alpha = 0.78f),
             fontFamily = Poppins,
             fontSize = 13.sp,
         )
+
+        if (isAdmin && onAddVenueClick != null) {
+            Spacer(Modifier.height(16.dp))
+            AddLocationBannerButton(onClick = onAddVenueClick)
+        }
 
         Spacer(Modifier.height(18.dp))
 
@@ -174,6 +189,7 @@ fun BusinessManagedVenuesScreen(
                     ) { venue ->
                         ManagedVenueListCard(
                             venue = venue,
+                            showOwnerInfo = isAdmin,
                             onClick = { onSelectVenue(venue) },
                         )
                     }
@@ -188,6 +204,7 @@ private fun ManagedVenueListCard(
     venue: BusinessVenueItem,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    showOwnerInfo: Boolean = false,
 ) {
     Row(
         modifier = modifier
@@ -259,6 +276,53 @@ private fun ManagedVenueListCard(
                 overflow = TextOverflow.Ellipsis,
             )
 
+            if (venue.hasPendingEdit || venue.isActiveWithRejectedEdit) {
+                val badgeText = if (venue.hasPendingEdit) "Ada pengajuan edit" else "Edit ditolak"
+                val badgeColor = if (venue.hasPendingEdit) PendingEditBadgeAmber else RejectedEditBadgeRed
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = badgeColor.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.7f)),
+                ) {
+                    Text(
+                        text = badgeText,
+                        color = badgeColor,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 10.sp,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
+
+            val metaParts = buildList {
+                if (venue.operatingHours.isNotBlank()) add(venue.operatingHours)
+                if (showOwnerInfo) add(venue.ownerName.ifBlank { "Belum diklaim" })
+            }
+            if (metaParts.isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (venue.operatingHours.isNotBlank()) {
+                        Icon(
+                            imageVector = Icons.Rounded.Schedule,
+                            contentDescription = null,
+                            tint = HomeOrange,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                    Text(
+                        text = metaParts.joinToString(" • "),
+                        color = HomeText.copy(alpha = 0.82f),
+                        fontFamily = Poppins,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
             Text(
                 text = venue.shortDescription.ifBlank { venue.description },
                 color = KuyText.copy(alpha = 0.78f),
@@ -277,7 +341,8 @@ private fun ManagedVenueListCard(
  * - Hero foto venue dengan judul, kategori, dan ikon Edit oranye.
  * - Section `"Detail Lokasi"` dengan ikon Edit oranye & Hapus merah, tabel metadata lengkap.
  * - Mini-map MapLibre dark navy dengan pin oranye.
- * - Dialog konfirmasi Soft Delete yang memanggil [softDeleteBusinessVenue].
+ * - Dialog konfirmasi Soft Delete yang memanggil [softDeleteAdminVenue] (Admin)
+ *   atau [softDeleteBusinessVenue] (Akun Bisnis).
  */
 @Composable
 fun BusinessManagedVenueDetailScreen(
@@ -286,6 +351,7 @@ fun BusinessManagedVenueDetailScreen(
     onEditVenue: (BusinessVenueItem) -> Unit,
     onVenueDeleted: () -> Unit,
     modifier: Modifier = Modifier,
+    isAdmin: Boolean = false,
 ) {
     val context = LocalContext.current
     val isPreview = LocalInspectionMode.current
@@ -313,23 +379,33 @@ fun BusinessManagedVenueDetailScreen(
                     return@ConfirmSoftDeleteVenueDialog
                 }
                 isDeleting = true
-                softDeleteBusinessVenue(
-                    venue = venue,
-                    onSuccess = {
-                        isDeleting = false
-                        showDeleteDialog = false
-                        Toast.makeText(
-                            context,
-                            "Lokasi \"${venue.name}\" berhasil dinonaktifkan dari peta",
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                        onVenueDeleted()
-                    },
-                    onError = { message ->
-                        isDeleting = false
-                        deleteError = message
-                    },
-                )
+                val onDeleteSuccess = {
+                    isDeleting = false
+                    showDeleteDialog = false
+                    Toast.makeText(
+                        context,
+                        "Lokasi \"${venue.name}\" berhasil dinonaktifkan dari peta",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    onVenueDeleted()
+                }
+                val onDeleteError: (String) -> Unit = { message ->
+                    isDeleting = false
+                    deleteError = message
+                }
+                if (isAdmin) {
+                    softDeleteAdminVenue(
+                        venue = venue,
+                        onSuccess = onDeleteSuccess,
+                        onError = onDeleteError,
+                    )
+                } else {
+                    softDeleteBusinessVenue(
+                        venue = venue,
+                        onSuccess = onDeleteSuccess,
+                        onError = onDeleteError,
+                    )
+                }
             },
         )
     }
@@ -435,6 +511,45 @@ fun BusinessManagedVenueDetailScreen(
             }
         }
 
+        if (venue.hasPendingEdit || venue.isActiveWithRejectedEdit) {
+            Spacer(Modifier.height(14.dp))
+            val accentColor = if (venue.hasPendingEdit) PendingEditBadgeAmber else RejectedEditBadgeRed
+            val bannerTitle = if (venue.hasPendingEdit) "Ada pengajuan edit" else "Edit ditolak"
+            val bannerBody = if (venue.hasPendingEdit) {
+                "Perubahan lokasi sedang menunggu ACC Admin. Lokasi asli tetap aktif di peta."
+            } else {
+                venue.pendingEditRejectionReason.ifBlank {
+                    "Pengajuan edit sebelumnya ditolak Admin. Lokasi asli tetap aktif di peta."
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = accentColor.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.65f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = bannerTitle,
+                        color = accentColor,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp,
+                    )
+                    Text(
+                        text = bannerBody,
+                        color = HomeText,
+                        fontFamily = Poppins,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                    )
+                }
+            }
+        }
+
         Spacer(Modifier.height(20.dp))
 
         // Section Detail Lokasi
@@ -506,8 +621,12 @@ fun BusinessManagedVenueDetailScreen(
                     VenueDetailInfoRow(label = "Nama lokasi", value = venue.name)
                     VenueDetailInfoRow(label = "Kategori", value = venue.sportCategory)
                     VenueDetailInfoRow(
+                        label = "Jam Operasional",
+                        value = venue.operatingHours.ifBlank { "-" },
+                    )
+                    VenueDetailInfoRow(
                         label = "Pemilik",
-                        value = venue.ownerName.ifBlank { "Pemilik Bisnis" },
+                        value = venue.ownerName.ifBlank { "Belum diklaim" },
                     )
                     if (venue.address.isNotBlank()) {
                         VenueDetailInfoRow(label = "Alamat", value = venue.address)
@@ -875,7 +994,7 @@ private fun ManagedVenuesErrorState(
     }
 }
 
-@Preview(name = "Atur Lokasi - List", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Atur Lokasi - Business", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun BusinessManagedVenuesScreenPreview() {
     OlahragaKuyTheme {
@@ -883,6 +1002,20 @@ private fun BusinessManagedVenuesScreenPreview() {
             venues = SampleBusinessVenues,
             onBack = {},
             onSelectVenue = {},
+        )
+    }
+}
+
+@Preview(name = "Atur & Tambah Lokasi - Admin", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun BusinessManagedVenuesAdminScreenPreview() {
+    OlahragaKuyTheme {
+        BusinessManagedVenuesScreen(
+            venues = SampleBusinessVenues,
+            onBack = {},
+            onSelectVenue = {},
+            isAdmin = true,
+            onAddVenueClick = {},
         )
     }
 }

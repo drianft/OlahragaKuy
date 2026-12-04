@@ -636,6 +636,130 @@ class VenueFinderLogicTest {
     }
 
     @Test
+    fun parseVenueFromMap_parsesOperatingHoursAndFallsBackSafelyForLegacyDocs() {
+        val withHours = parseVenueFromMap(
+            id = "v_hours",
+            data = mapOf(
+                "name" to "BolaKuy Arena",
+                "latitude" to 3.5605,
+                "longitude" to 98.6584,
+                "operatingHours" to "  08:00   - \n 23:00  WIB ",
+            ),
+        )
+        assertNotNull(withHours)
+        assertEquals("08:00 - 23:00 WIB", withHours!!.operatingHours)
+
+        val withoutHours = parseVenueFromMap(
+            id = "v_legacy",
+            data = mapOf(
+                "name" to "Lapangan Lama",
+                "latitude" to 3.5646,
+                "longitude" to 98.6562,
+            ),
+        )
+        assertNotNull(withoutHours)
+        assertEquals("", withoutHours!!.operatingHours)
+
+        val nonStringHours = parseVenueFromMap(
+            id = "v_bad_hours",
+            data = mapOf(
+                "name" to "Lapangan Format Lama",
+                "latitude" to 3.5646,
+                "longitude" to 98.6562,
+                "operatingHours" to 24,
+            ),
+        )
+        assertNotNull(nonStringHours)
+        assertEquals("", nonStringHours!!.operatingHours)
+    }
+
+    @Test
+    fun countVenueDescriptionWords_handlesBlankMultipleSpacesAndNewlines() {
+        assertEquals(0, countVenueDescriptionWords(""))
+        assertEquals(0, countVenueDescriptionWords("   \n\t  "))
+        assertEquals(1, countVenueDescriptionWords("  Lapangan  "))
+        assertEquals(6, countVenueDescriptionWords("Lapangan   basket\nramah\tpemula  di  USU"))
+    }
+
+    @Test
+    fun isVenueDescriptionWithinLimit_enforces50WordsAnd300CharsBoundaries() {
+        val exactly50Words = List(VENUE_DESCRIPTION_MAX_WORDS) { "kata" }.joinToString(" ")
+        assertEquals(50, countVenueDescriptionWords(exactly50Words))
+        assertTrue(exactly50Words.length <= VENUE_DESCRIPTION_MAX_CHARS)
+        assertTrue(isVenueDescriptionWithinLimit(exactly50Words))
+
+        val fiftyOneWordsShort = List(VENUE_DESCRIPTION_MAX_WORDS + 1) { "a" }.joinToString(" ")
+        assertEquals(51, countVenueDescriptionWords(fiftyOneWordsShort))
+        assertTrue(fiftyOneWordsShort.length <= VENUE_DESCRIPTION_MAX_CHARS)
+        assertFalse(isVenueDescriptionWithinLimit(fiftyOneWordsShort))
+
+        val exactly300Chars = "a".repeat(VENUE_DESCRIPTION_MAX_CHARS)
+        assertTrue(isVenueDescriptionWithinLimit(exactly300Chars))
+
+        val over300CharsFewWords = List(10) { "a".repeat(30) }.joinToString(" ")
+        assertEquals(10, countVenueDescriptionWords(over300CharsFewWords))
+        assertTrue(over300CharsFewWords.length > VENUE_DESCRIPTION_MAX_CHARS)
+        assertFalse(isVenueDescriptionWithinLimit(over300CharsFewWords))
+    }
+
+    @Test
+    fun normalizeOperatingHours_collapsesWhitespaceAndCapsAt100Chars() {
+        assertEquals("", normalizeOperatingHours("   \n\t  "))
+        assertEquals("06:00 - 22:00 WIB", normalizeOperatingHours("  06:00   - \n 22:00\tWIB  "))
+
+        val overLimit = "08:00 - 22:00 " + "A".repeat(VENUE_OPERATING_HOURS_MAX_LENGTH)
+        val normalized = normalizeOperatingHours(overLimit)
+        assertEquals(VENUE_OPERATING_HOURS_MAX_LENGTH, normalized.length)
+        assertTrue(normalized.startsWith("08:00 - 22:00 A"))
+    }
+
+    @Test
+    fun isValidOperatingHoursRange_validatesNormalOvernightEqualAndOutOfRange() {
+        // Rentang normal di hari yang sama
+        assertTrue(isValidOperatingHoursRange(openHour = 6, openMinute = 0, closeHour = 22, closeMinute = 0))
+        assertTrue(isValidOperatingHoursRange(openHour = 0, openMinute = 0, closeHour = 23, closeMinute = 59))
+
+        // Rentang melewati tengah malam
+        assertTrue(isValidOperatingHoursRange(openHour = 18, openMinute = 0, closeHour = 2, closeMinute = 0))
+        assertTrue(isValidOperatingHoursRange(openHour = 22, openMinute = 30, closeHour = 5, closeMinute = 15))
+
+        // Jam buka sama dengan jam tutup -> tidak valid (arahkan ke preset "24 Jam")
+        assertFalse(isValidOperatingHoursRange(openHour = 8, openMinute = 0, closeHour = 8, closeMinute = 0))
+        assertFalse(isValidOperatingHoursRange(openHour = 0, openMinute = 0, closeHour = 0, closeMinute = 0))
+
+        // Di luar rentang 24-jam
+        assertFalse(isValidOperatingHoursRange(openHour = 24, openMinute = 0, closeHour = 22, closeMinute = 0))
+        assertFalse(isValidOperatingHoursRange(openHour = 8, openMinute = 60, closeHour = 22, closeMinute = 0))
+        assertFalse(isValidOperatingHoursRange(openHour = 12, openMinute = 0, closeHour = 12, closeMinute = 60))
+        assertFalse(isValidOperatingHoursRange(openHour = -1, openMinute = 0, closeHour = 22, closeMinute = 0))
+        assertFalse(isValidOperatingHoursRange(openHour = 8, openMinute = 0, closeHour = -1, closeMinute = 0))
+    }
+
+    @Test
+    fun formatOperatingHoursRange_zeroPadsTwoDigits() {
+        assertEquals("06:05 - 22:00", formatOperatingHoursRange(6, 5, 22, 0))
+        assertEquals("18:00 - 02:09", formatOperatingHoursRange(18, 0, 2, 9))
+        assertEquals("00:00 - 23:59", formatOperatingHoursRange(0, 0, 23, 59))
+    }
+
+    @Test
+    fun parseOperatingHoursRange_parsesValidRangesAndRejectsPresetsOrInvalidInput() {
+        val normal = parseOperatingHoursRange("06:00 - 22:00")
+        assertEquals(OperatingHoursRange(6, 0, 22, 0), normal)
+
+        val overnight = parseOperatingHoursRange("  18:00 - 02:00  ")
+        assertEquals(OperatingHoursRange(18, 0, 2, 0), overnight)
+
+        assertNull(parseOperatingHoursRange("24 Jam"))
+        assertNull(parseOperatingHoursRange("08:00 - 08:00"))
+        assertNull(parseOperatingHoursRange("24:00 - 22:00"))
+        assertNull(parseOperatingHoursRange("08:60 - 22:00"))
+        assertNull(parseOperatingHoursRange("6:00 - 22:00"))
+        assertNull(parseOperatingHoursRange("06:00 - 22:00 WIB"))
+        assertNull(parseOperatingHoursRange(""))
+    }
+
+    @Test
     fun parseVenueInviteMap_parsesValidMapAndSafelyReturnsNullWhenMissingOrMalformed() {
         val parsed = parseVenueInviteMap(
             mapOf(

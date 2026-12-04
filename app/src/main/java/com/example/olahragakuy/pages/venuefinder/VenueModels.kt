@@ -14,6 +14,17 @@ val DefaultUsuCoordinate = GeoCoordinate(
     longitude = 98.6567,
 )
 
+const val VENUE_DESCRIPTION_MAX_WORDS = 50
+const val VENUE_DESCRIPTION_MAX_CHARS = 300
+const val VENUE_OPERATING_HOURS_MAX_LENGTH = 100
+
+/** Preset cepat jam operasional pada form Tambah/Edit Lokasi. */
+val VenueOperatingHoursPresets: List<String> = listOf(
+    "24 Jam",
+    "06:00 - 22:00",
+    "08:00 - 23:00",
+)
+
 /**
  * Model data lokasi olahraga (venue) yang ditampilkan di peta, bottom sheet detail,
  * dan kartu undangan obrolan.
@@ -32,6 +43,7 @@ data class VenueUiModel(
     val address: String = "",
     val isActive: Boolean = true,
     val createdBy: String = "",
+    val operatingHours: String = "",
 ) {
     val coordinate: GeoCoordinate
         get() = GeoCoordinate(latitude = latitude, longitude = longitude)
@@ -189,6 +201,7 @@ val DefaultUsuVenues: List<VenueUiModel> = listOf(
         latitude = 3.5646,
         longitude = 98.6562,
         address = "Jl. Universitas, Padang Bulan, Kec. Medan Baru, Kota Medan",
+        operatingHours = "06:00 - 22:00",
     ),
     VenueUiModel(
         id = "venue_bolakuy_usu",
@@ -201,6 +214,7 @@ val DefaultUsuVenues: List<VenueUiModel> = listOf(
         latitude = 3.5605,
         longitude = 98.6584,
         address = "Jl. Dr. Mansyur, Padang Bulan Selayang I, Kota Medan",
+        operatingHours = "08:00 - 23:00",
     ),
     VenueUiModel(
         id = "venue_stadion_mini_usu",
@@ -213,6 +227,7 @@ val DefaultUsuVenues: List<VenueUiModel> = listOf(
         latitude = 3.5594,
         longitude = 98.6542,
         address = "Jl. Almamater, Kampus USU, Kota Medan",
+        operatingHours = "06:00 - 22:00",
     ),
     VenueUiModel(
         id = "venue_lapangan_merdeka",
@@ -225,5 +240,6 @@ val DefaultUsuVenues: List<VenueUiModel> = listOf(
         latitude = 3.5912,
         longitude = 98.6776,
         address = "Jl. Pulau Pinang, Kesawan, Kec. Medan Barat, Kota Medan",
+        operatingHours = "24 Jam",
     ),
 )

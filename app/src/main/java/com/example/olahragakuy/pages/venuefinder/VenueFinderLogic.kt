@@ -273,6 +273,102 @@ fun buildShortDescription(
 }
 
 /**
+ * Menghitung jumlah kata pada teks deskripsi venue yang dipisahkan spasi atau baris baru.
+ * String kosong atau hanya berisi spasi mengembalikan `0`.
+ */
+fun countVenueDescriptionWords(text: String): Int {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) return 0
+    return trimmed.split(WhitespaceRegex).count { it.isNotEmpty() }
+}
+
+/**
+ * Memastikan teks deskripsi venue tidak melebihi batas [maxWords] kata dan [maxChars] karakter.
+ */
+fun isVenueDescriptionWithinLimit(
+    text: String,
+    maxWords: Int = VENUE_DESCRIPTION_MAX_WORDS,
+    maxChars: Int = VENUE_DESCRIPTION_MAX_CHARS,
+): Boolean {
+    val trimmed = text.trim()
+    return trimmed.length <= maxChars && countVenueDescriptionWords(trimmed) <= maxWords
+}
+
+/**
+ * Merapikan spasi berlebih pada jam operasional dan membatasinya hingga [VENUE_OPERATING_HOURS_MAX_LENGTH]
+ * karakter sesuai aturan keamanan Firestore.
+ */
+fun normalizeOperatingHours(raw: String): String =
+    raw.trim()
+        .replace(WhitespaceRegex, " ")
+        .take(VENUE_OPERATING_HOURS_MAX_LENGTH)
+
+private val OperatingHoursRangeRegex = Regex("^(\\d{2}):(\\d{2})\\s*-\\s*(\\d{2}):(\\d{2})$")
+
+/**
+ * Representasi rentang jam operasional 24-jam (`HH:mm - HH:mm`) untuk pemilih waktu (*Time Picker*).
+ */
+data class OperatingHoursRange(
+    val openHour: Int,
+    val openMinute: Int,
+    val closeHour: Int,
+    val closeMinute: Int,
+)
+
+/**
+ * Memeriksa apakah pasangan jam buka dan jam tutup valid pada format 24-jam (`00:00`..`23:59`).
+ * Rentang melewati tengah malam (misal `18:00 - 02:00`) diizinkan selama jam buka != jam tutup.
+ */
+fun isValidOperatingHoursRange(
+    openHour: Int,
+    openMinute: Int,
+    closeHour: Int,
+    closeMinute: Int,
+): Boolean =
+    openHour in 0..23 &&
+        openMinute in 0..59 &&
+        closeHour in 0..23 &&
+        closeMinute in 0..59 &&
+        (openHour != closeHour || openMinute != closeMinute)
+
+/**
+ * Memformat jam buka dan jam tutup 24-jam menjadi string standar `"HH:mm - HH:mm"` (2 digit zero-padded).
+ */
+fun formatOperatingHoursRange(
+    openHour: Int,
+    openMinute: Int,
+    closeHour: Int,
+    closeMinute: Int,
+): String {
+    val oh = openHour.coerceIn(0, 23).toString().padStart(2, '0')
+    val om = openMinute.coerceIn(0, 59).toString().padStart(2, '0')
+    val ch = closeHour.coerceIn(0, 23).toString().padStart(2, '0')
+    val cm = closeMinute.coerceIn(0, 59).toString().padStart(2, '0')
+    return "$oh:$om - $ch:$cm"
+}
+
+/**
+ * Mem-parsing string format `"HH:mm - HH:mm"` yang valid (24-jam, buka != tutup).
+ * Mengembalikan `null` jika input merupakan `"24 Jam"` atau tidak memenuhi format yang valid.
+ */
+fun parseOperatingHoursRange(raw: String): OperatingHoursRange? {
+    val match = OperatingHoursRangeRegex.matchEntire(raw.trim()) ?: return null
+    val openHour = match.groupValues[1].toIntOrNull() ?: return null
+    val openMinute = match.groupValues[2].toIntOrNull() ?: return null
+    val closeHour = match.groupValues[3].toIntOrNull() ?: return null
+    val closeMinute = match.groupValues[4].toIntOrNull() ?: return null
+    if (!isValidOperatingHoursRange(openHour, openMinute, closeHour, closeMinute)) {
+        return null
+    }
+    return OperatingHoursRange(
+        openHour = openHour,
+        openMinute = openMinute,
+        closeHour = closeHour,
+        closeMinute = closeMinute,
+    )
+}
+
+/**
  * Parser defensif untuk dokumen Firestore pada koleksi `venues`.
  *
  * Aman menghadapi field opsional kosong, otomatis mengisi `shortDescription` dari `description`,
@@ -305,6 +401,9 @@ fun parseVenueFromMap(
         data["image"],
     ).orEmpty()
     val address = firstNonBlankString(data["address"], data["alamat"]).orEmpty()
+    val operatingHours = normalizeOperatingHours(
+        firstNonBlankString(data["operatingHours"]).orEmpty(),
+    )
     val isActive = parseBooleanOrDefault(data["isActive"], defaultValue = true)
     val createdBy = firstNonBlankString(data["createdBy"]).orEmpty()
 
@@ -320,6 +419,7 @@ fun parseVenueFromMap(
         address = address,
         isActive = isActive,
         createdBy = createdBy,
+        operatingHours = operatingHours,
     )
 }
 

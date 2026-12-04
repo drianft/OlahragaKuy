@@ -2,8 +2,14 @@ package com.example.olahragakuy.pages.business
 
 import com.example.olahragakuy.pages.venuefinder.DefaultUsuCoordinate
 import com.example.olahragakuy.pages.venuefinder.GeoCoordinate
+import com.example.olahragakuy.pages.venuefinder.VENUE_DESCRIPTION_MAX_CHARS
+import com.example.olahragakuy.pages.venuefinder.VENUE_DESCRIPTION_MAX_WORDS
+import com.example.olahragakuy.pages.venuefinder.VENUE_OPERATING_HOURS_MAX_LENGTH
 import com.example.olahragakuy.pages.venuefinder.VenueSportFilter
 import com.example.olahragakuy.pages.venuefinder.buildShortDescription
+import com.example.olahragakuy.pages.venuefinder.countVenueDescriptionWords
+import com.example.olahragakuy.pages.venuefinder.isVenueDescriptionWithinLimit
+import com.example.olahragakuy.pages.venuefinder.normalizeOperatingHours
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.GeoPoint
@@ -13,20 +19,35 @@ import java.util.Locale
 
 const val BUSINESS_VENUES_COLLECTION = "venues"
 const val VENUE_HISTORIES_COLLECTION = "venue_histories"
+const val BUSINESS_NAME_REQUESTS_COLLECTION = "business_name_requests"
+const val VENUE_CLAIM_REQUESTS_COLLECTION = "venue_claim_requests"
+
+const val PENDING_EDIT_STATUS_PENDING = "pending"
+const val PENDING_EDIT_STATUS_REJECTED = "rejected"
 
 const val ACCOUNT_ROLE_MEMBER = "member"
 const val ACCOUNT_ROLE_BUSINESS = "business"
 const val ACCOUNT_ROLE_ADMIN = "admin"
 
 const val BUSINESS_NAME_MAX_LENGTH = 100
+const val BUSINESS_NAME_REQUEST_REASON_MAX_LENGTH = 300
+const val BUSINESS_NAME_REJECTION_REASON_MAX_LENGTH = 500
+const val VENUE_CLAIM_PROOF_MIN_LENGTH = 10
+const val VENUE_CLAIM_PROOF_MAX_LENGTH = 500
+const val VENUE_CLAIM_PROOF_IMAGE_URL_MAX_LENGTH = 1000
+const val VENUE_CLAIM_REJECTION_REASON_MAX_LENGTH = 500
 const val BUSINESS_VENUE_NAME_MIN_LENGTH = 3
 const val BUSINESS_VENUE_NAME_MAX_LENGTH = 100
 const val BUSINESS_VENUE_CATEGORY_MAX_LENGTH = 60
 const val BUSINESS_VENUE_DESC_MIN_LENGTH = 10
-const val BUSINESS_VENUE_DESC_MAX_LENGTH = 1000
+const val BUSINESS_VENUE_DESC_MAX_LENGTH = VENUE_DESCRIPTION_MAX_CHARS
+const val BUSINESS_VENUE_DESC_MAX_WORDS = VENUE_DESCRIPTION_MAX_WORDS
 const val BUSINESS_VENUE_ADDRESS_MAX_LENGTH = 200
+const val BUSINESS_VENUE_OPERATING_HOURS_MAX_LENGTH = VENUE_OPERATING_HOURS_MAX_LENGTH
 const val BUSINESS_VENUE_IMAGE_URL_MAX_LENGTH = 1000
 const val BUSINESS_VENUE_HISTORY_NOTE_MAX_LENGTH = 500
+const val ADMIN_DIRECT_EDIT_HISTORY_NOTE =
+    "Data lokasi diperbarui langsung oleh Admin (tetap aktif di peta)."
 
 /**
  * Daftar kategori olahraga untuk form Business Account, sinkron langsung
@@ -81,14 +102,41 @@ enum class BusinessVenueApprovalStatus(val firestoreValue: String) {
     }
 }
 
+/**
+ * Exception khusus yang dilempar di dalam blok `Firestore.runTransaction` saat status dokumen
+ * di server sudah berubah oleh pihak lain (konflik concurrency / anti-race condition).
+ */
+class VenueTransactionConflictException(message: String) : IllegalStateException(message)
+
+/**
+ * Menelusuri rantai `cause` dari [error] untuk mengambil pesan ramah berbahasa Indonesia
+ * dari [VenueTransactionConflictException] jika kegagalan transaksi disebabkan oleh konflik status.
+ */
+fun extractTransactionConflictMessage(error: Throwable?): String? {
+    var current: Throwable? = error
+    var depth = 0
+    while (current != null && depth < 12) {
+        if (current is VenueTransactionConflictException) {
+            return current.message?.trim()?.takeIf { it.isNotEmpty() }
+        }
+        val next = current.cause
+        if (next === current) break
+        current = next
+        depth++
+    }
+    return null
+}
+
 /** Jenis aksi kronologis pada koleksi `venue_histories`. */
 enum class VenueHistoryAction(val firestoreValue: String) {
+    CREATED("CREATED"),
     SUBMITTED("SUBMITTED"),
     EDITED("EDITED"),
     CANCELLED("CANCELLED"),
     DELETED("DELETED"),
     APPROVED("APPROVED"),
     REJECTED("REJECTED"),
+    CLAIMED("CLAIMED"),
     ;
 
     companion object {
@@ -97,6 +145,31 @@ enum class VenueHistoryAction(val firestoreValue: String) {
             return entries.firstOrNull { it.firestoreValue == normalized }
         }
     }
+}
+
+/** Kategori filter status pada layar History Moderasi Admin. */
+enum class VenueHistoryStatusFilter(val label: String) {
+    ALL("Semua"),
+    PENDING_ACC("Menunggu ACC"),
+    APPROVED("Diterima"),
+    REJECTED("Ditolak"),
+}
+
+/** Draft perubahan lokasi aktif milik akun bisnis yang menunggu persetujuan Admin. */
+data class BusinessVenuePendingEdit(
+    val name: String,
+    val sportCategory: String,
+    val shortDescription: String,
+    val description: String,
+    val imageUrl: String,
+    val latitude: Double,
+    val longitude: Double,
+    val address: String = "",
+    val operatingHours: String = "",
+    val submittedAtMillis: Long = 0L,
+) {
+    val coordinate: GeoCoordinate
+        get() = GeoCoordinate(latitude = latitude, longitude = longitude)
 }
 
 /** Model venue milik akun bisnis dari koleksi Firestore `venues`. */
@@ -118,9 +191,23 @@ data class BusinessVenueItem(
     val createdAtMillis: Long = 0L,
     val approvedAtMillis: Long = 0L,
     val updatedAtMillis: Long = 0L,
+    val operatingHours: String = "",
+    val hasPendingEdit: Boolean = false,
+    val pendingEditStatus: String = "",
+    val pendingEditRejectionReason: String = "",
+    val pendingEdit: BusinessVenuePendingEdit? = null,
 ) {
     val coordinate: GeoCoordinate
         get() = GeoCoordinate(latitude = latitude, longitude = longitude)
+
+    val isActiveWithPendingEdit: Boolean
+        get() = approvalStatus == BusinessVenueApprovalStatus.APPROVED && isActive && hasPendingEdit
+
+    val isActiveWithRejectedEdit: Boolean
+        get() = approvalStatus == BusinessVenueApprovalStatus.APPROVED &&
+            isActive &&
+            !hasPendingEdit &&
+            pendingEditStatus.equals(PENDING_EDIT_STATUS_REJECTED, ignoreCase = true)
 }
 
 /** Ringkasan jumlah status venue milik akun bisnis untuk ditampilkan di Profil. */
@@ -133,17 +220,17 @@ data class BusinessVenueSummary(
         get() = activeCount + pendingCount + rejectedCount
 }
 
-/** Menghitung ringkasan jumlah venue aktif, menunggu ACC, dan ditolak secara murni. */
+/** Menghitung ringkasan jumlah venue aktif, menunggu ACC (termasuk draft edit), dan ditolak. */
 fun summarizeBusinessVenues(items: List<BusinessVenueItem>): BusinessVenueSummary =
     BusinessVenueSummary(
         activeCount = items.count {
             it.approvalStatus == BusinessVenueApprovalStatus.APPROVED && it.isActive
         },
         pendingCount = items.count {
-            it.approvalStatus == BusinessVenueApprovalStatus.PENDING
+            it.approvalStatus == BusinessVenueApprovalStatus.PENDING || it.isActiveWithPendingEdit
         },
         rejectedCount = items.count {
-            it.approvalStatus == BusinessVenueApprovalStatus.REJECTED
+            it.approvalStatus == BusinessVenueApprovalStatus.REJECTED || it.isActiveWithRejectedEdit
         },
     )
 
@@ -161,7 +248,7 @@ data class VenueHistoryItem(
     val createdAtMillis: Long = 0L,
 )
 
-/** Input form pengajuan / pengeditan lokasi oleh akun bisnis. */
+/** Input form pengajuan / pengeditan lokasi oleh akun bisnis maupun Admin. */
 data class BusinessVenueFormInput(
     val name: String = "",
     val sportCategory: String = "",
@@ -170,6 +257,7 @@ data class BusinessVenueFormInput(
     val coordinate: GeoCoordinate? = null,
     val imageUrl: String = "",
     val hasPendingLocalPhoto: Boolean = false,
+    val operatingHours: String = "",
 )
 
 /** Hasil validasi input form pengajuan / pengeditan lokasi. */
@@ -180,10 +268,12 @@ data class BusinessVenueFormValidationResult(
     val addressError: String? = null,
     val coordinateError: String? = null,
     val photoError: String? = null,
+    val operatingHoursError: String? = null,
 ) {
     val firstError: String?
         get() = nameError
             ?: categoryError
+            ?: operatingHoursError
             ?: descriptionError
             ?: addressError
             ?: coordinateError
@@ -234,6 +324,8 @@ fun validateBusinessVenueForm(
     val cleanDescription = input.description.trim()
     val cleanAddress = input.address.trim()
     val cleanPhotoUrl = input.imageUrl.trim()
+    val collapsedOperatingHours = input.operatingHours.trim().replace(Regex("\\s+"), " ")
+    val normalizedOperatingHours = normalizeOperatingHours(input.operatingHours)
 
     val nameError = when {
         cleanName.isEmpty() -> "Nama lokasi wajib diisi."
@@ -251,12 +343,27 @@ fun validateBusinessVenueForm(
         else -> null
     }
 
+    val wordCount = countVenueDescriptionWords(cleanDescription)
     val descriptionError = when {
         cleanDescription.isEmpty() -> "Deskripsi lokasi wajib diisi."
         cleanDescription.length < BUSINESS_VENUE_DESC_MIN_LENGTH ->
             "Deskripsi lokasi minimal $BUSINESS_VENUE_DESC_MIN_LENGTH karakter."
-        cleanDescription.length > BUSINESS_VENUE_DESC_MAX_LENGTH ->
-            "Deskripsi lokasi maksimal $BUSINESS_VENUE_DESC_MAX_LENGTH karakter."
+        !isVenueDescriptionWithinLimit(cleanDescription) -> when {
+            wordCount > BUSINESS_VENUE_DESC_MAX_WORDS &&
+                cleanDescription.length > BUSINESS_VENUE_DESC_MAX_LENGTH ->
+                "Deskripsi lokasi maksimal $BUSINESS_VENUE_DESC_MAX_WORDS kata dan $BUSINESS_VENUE_DESC_MAX_LENGTH karakter."
+            wordCount > BUSINESS_VENUE_DESC_MAX_WORDS ->
+                "Deskripsi lokasi maksimal $BUSINESS_VENUE_DESC_MAX_WORDS kata."
+            else ->
+                "Deskripsi lokasi maksimal $BUSINESS_VENUE_DESC_MAX_LENGTH karakter."
+        }
+        else -> null
+    }
+
+    val operatingHoursError = when {
+        normalizedOperatingHours.isEmpty() -> "Jam operasional wajib diisi."
+        collapsedOperatingHours.length > BUSINESS_VENUE_OPERATING_HOURS_MAX_LENGTH ->
+            "Jam operasional maksimal $BUSINESS_VENUE_OPERATING_HOURS_MAX_LENGTH karakter."
         else -> null
     }
 
@@ -286,11 +393,15 @@ fun validateBusinessVenueForm(
         addressError = addressError,
         coordinateError = coordinateError,
         photoError = photoError,
+        operatingHoursError = operatingHoursError,
     )
 }
 
 /**
  * Payload pembaruan `users/{uid}` saat beralih ke Akun Bisnis (`role = "business"`).
+ * Hanya menyertakan key `"businessName"` apabila [businessName] baru diberikan (saat aktivasi
+ * pertama). Jika nama bisnis sudah terkunci sebelumnya, kirim `null`/kosong agar key
+ * `"businessName"` tidak dikirim dan lolos aturan lock di `firestore.rules`.
  */
 fun buildSwitchToBusinessRolePayload(
     businessName: String? = null,
@@ -328,6 +439,7 @@ fun buildCreateBusinessVenuePayload(
     val cleanDescription = input.description.trim().take(BUSINESS_VENUE_DESC_MAX_LENGTH)
     val cleanShort = buildShortDescription(null, cleanDescription).take(300)
     val cleanAddress = input.address.trim().take(BUSINESS_VENUE_ADDRESS_MAX_LENGTH)
+    val cleanOperatingHours = normalizeOperatingHours(input.operatingHours)
     val cleanImageUrl = input.imageUrl.trim().take(BUSINESS_VENUE_IMAGE_URL_MAX_LENGTH)
     val cleanCreator = createdByUid.trim().take(128)
     val cleanOwnerName = ownerName.trim().ifEmpty { "Pemilik Bisnis" }.take(BUSINESS_NAME_MAX_LENGTH)
@@ -341,6 +453,7 @@ fun buildCreateBusinessVenuePayload(
         "latitude" to coord.latitude,
         "longitude" to coord.longitude,
         "address" to cleanAddress,
+        "operatingHours" to cleanOperatingHours,
         "isActive" to false,
         "approvalStatus" to BusinessVenueApprovalStatus.PENDING.firestoreValue,
         "createdBy" to cleanCreator,
@@ -351,8 +464,8 @@ fun buildCreateBusinessVenuePayload(
 }
 
 /**
- * Payload pembaruan dokumen `venues/{venueId}` saat pemilik mengedit lokasi aktif
- * atau mengajukan ulang lokasi yang ditolak.
+ * Payload pembaruan dokumen `venues/{venueId}` saat pemilik mengedit ulang lokasi baru
+ * yang berstatus `pending` atau `rejected` (`isActive = false`).
  *
  * Selalu memindahkan status ke `pending` (`isActive = false`) dan menghapus metadata
  * persetujuan/penolakan sebelumnya melalui [FieldValue.delete].
@@ -367,6 +480,7 @@ fun buildEditAndResubmitBusinessVenuePayload(
     val cleanDescription = input.description.trim().take(BUSINESS_VENUE_DESC_MAX_LENGTH)
     val cleanShort = buildShortDescription(null, cleanDescription).take(300)
     val cleanAddress = input.address.trim().take(BUSINESS_VENUE_ADDRESS_MAX_LENGTH)
+    val cleanOperatingHours = normalizeOperatingHours(input.operatingHours)
     val cleanImageUrl = input.imageUrl.trim().take(BUSINESS_VENUE_IMAGE_URL_MAX_LENGTH)
     val cleanOwnerName = ownerName?.trim()?.take(BUSINESS_NAME_MAX_LENGTH).orEmpty()
 
@@ -379,6 +493,7 @@ fun buildEditAndResubmitBusinessVenuePayload(
         put("latitude", coord.latitude)
         put("longitude", coord.longitude)
         put("address", cleanAddress)
+        put("operatingHours", cleanOperatingHours)
         if (cleanOwnerName.isNotEmpty()) {
             put("ownerName", cleanOwnerName)
         }
@@ -393,11 +508,67 @@ fun buildEditAndResubmitBusinessVenuePayload(
 }
 
 /**
+ * Payload pengajuan edit draft (`pendingEdit`) pada lokasi aktif (`approved`, `isActive == true`).
+ * Field utama venue live tidak disentuh sama sekali agar tetap tampil di peta sambil menunggu ACC Admin.
+ */
+fun buildSubmitPendingEditVenuePayload(
+    input: BusinessVenueFormInput,
+): Map<String, Any> {
+    val coord = requireNotNull(input.coordinate) { "Koordinat lokasi wajib diisi." }
+    val cleanName = input.name.trim().take(BUSINESS_VENUE_NAME_MAX_LENGTH)
+    val cleanCategory = canonicalBusinessCategory(input.sportCategory)
+    val cleanDescription = input.description.trim().take(BUSINESS_VENUE_DESC_MAX_LENGTH)
+    val cleanShort = buildShortDescription(null, cleanDescription).take(300)
+    val cleanAddress = input.address.trim().take(BUSINESS_VENUE_ADDRESS_MAX_LENGTH)
+    val cleanOperatingHours = normalizeOperatingHours(input.operatingHours)
+    val cleanImageUrl = input.imageUrl.trim().take(BUSINESS_VENUE_IMAGE_URL_MAX_LENGTH)
+
+    val pendingEditMap = mapOf<String, Any>(
+        "name" to cleanName,
+        "sportCategory" to cleanCategory,
+        "shortDescription" to cleanShort,
+        "description" to cleanDescription,
+        "imageUrl" to cleanImageUrl,
+        "latitude" to coord.latitude,
+        "longitude" to coord.longitude,
+        "location" to GeoPoint(coord.latitude, coord.longitude),
+        "address" to cleanAddress,
+        "operatingHours" to cleanOperatingHours,
+        "submittedAt" to FieldValue.serverTimestamp(),
+    )
+
+    return mapOf(
+        "pendingEdit" to pendingEditMap,
+        "hasPendingEdit" to true,
+        "pendingEditStatus" to PENDING_EDIT_STATUS_PENDING,
+        "pendingEditRejectionReason" to FieldValue.delete(),
+        "updatedAt" to FieldValue.serverTimestamp(),
+    )
+}
+
+/**
+ * Payload pembatalan draft edit (`Cancel Edit`) pada lokasi aktif oleh akun bisnis.
+ * Menghapus draft `pendingEdit` dan membiarkan data lokasi aktif tetap utuh.
+ */
+fun buildCancelPendingEditVenuePayload(): Map<String, Any> = mapOf(
+    "hasPendingEdit" to false,
+    "pendingEdit" to FieldValue.delete(),
+    "pendingEditStatus" to FieldValue.delete(),
+    "pendingEditRejectionReason" to FieldValue.delete(),
+    "updatedAt" to FieldValue.serverTimestamp(),
+)
+
+/**
  * Payload soft delete dokumen `venues/{venueId}` oleh pemilik bisnis.
+ * Sekaligus membersihkan draft `pendingEdit` (jika ada) agar tidak tersisa di antrean moderasi.
  */
 fun buildSoftDeleteBusinessVenuePayload(): Map<String, Any> = mapOf(
     "isActive" to false,
     "approvalStatus" to BusinessVenueApprovalStatus.DELETED.firestoreValue,
+    "hasPendingEdit" to false,
+    "pendingEdit" to FieldValue.delete(),
+    "pendingEditStatus" to FieldValue.delete(),
+    "pendingEditRejectionReason" to FieldValue.delete(),
     "updatedAt" to FieldValue.serverTimestamp(),
 )
 
@@ -461,6 +632,9 @@ fun parseBusinessVenueFromMap(
         data["image"],
     ).orEmpty()
     val address = firstNonBlank(data["address"], data["alamat"]).orEmpty()
+    val operatingHours = normalizeOperatingHours(
+        firstNonBlank(data["operatingHours"]).orEmpty(),
+    )
     val isActive = parseBoolean(data["isActive"], defaultValue = false)
     val approvalStatus = BusinessVenueApprovalStatus.fromFirestoreValue(
         raw = firstNonBlank(data["approvalStatus"]),
@@ -478,6 +652,12 @@ fun parseBusinessVenueFromMap(
     val updatedAtMillis = parseMillis(data["updatedAt"]).let { updated ->
         if (updated > 0L) updated else createdAtMillis
     }
+    val hasPendingEdit = parseBoolean(data["hasPendingEdit"], defaultValue = false)
+    val pendingEditStatus = firstNonBlank(data["pendingEditStatus"])
+        ?.lowercase(Locale.ROOT)
+        .orEmpty()
+    val pendingEditRejectionReason = firstNonBlank(data["pendingEditRejectionReason"]).orEmpty()
+    val pendingEdit = parseBusinessVenuePendingEditFromMap(data["pendingEdit"])
 
     return BusinessVenueItem(
         id = cleanId,
@@ -497,6 +677,55 @@ fun parseBusinessVenueFromMap(
         createdAtMillis = createdAtMillis,
         approvedAtMillis = approvedAtMillis,
         updatedAtMillis = updatedAtMillis,
+        operatingHours = operatingHours,
+        hasPendingEdit = hasPendingEdit,
+        pendingEditStatus = pendingEditStatus,
+        pendingEditRejectionReason = pendingEditRejectionReason,
+        pendingEdit = pendingEdit,
+    )
+}
+
+/**
+ * Parser defensif untuk sub-map `pendingEdit` pada dokumen `venues/{venueId}`.
+ */
+fun parseBusinessVenuePendingEditFromMap(raw: Any?): BusinessVenuePendingEdit? {
+    val rawMap = raw as? Map<*, *> ?: return null
+    val data = rawMap.entries.associate { (k, v) -> k.toString() to v }
+    val name = firstNonBlank(data["name"], data["title"], data["venueName"]) ?: return null
+    val coordinate = extractBusinessCoordinate(data) ?: return null
+
+    val sportCategory = firstNonBlank(
+        data["sportCategory"],
+        data["category"],
+        data["sport"],
+    ) ?: "Olahraga"
+    val description = firstNonBlank(data["description"], data["desc"]).orEmpty()
+    val shortDescription = buildShortDescription(
+        shortDescription = firstNonBlank(data["shortDescription"], data["summary"]),
+        description = description.ifEmpty { "$name - $sportCategory" },
+    )
+    val imageUrl = firstNonBlank(
+        data["imageUrl"],
+        data["photoUrl"],
+        data["image"],
+    ).orEmpty()
+    val address = firstNonBlank(data["address"], data["alamat"]).orEmpty()
+    val operatingHours = normalizeOperatingHours(
+        firstNonBlank(data["operatingHours"]).orEmpty(),
+    )
+    val submittedAtMillis = parseMillis(data["submittedAt"])
+
+    return BusinessVenuePendingEdit(
+        name = name,
+        sportCategory = sportCategory,
+        shortDescription = shortDescription,
+        description = description.ifEmpty { shortDescription },
+        imageUrl = imageUrl,
+        latitude = coordinate.latitude,
+        longitude = coordinate.longitude,
+        address = address,
+        operatingHours = operatingHours,
+        submittedAtMillis = submittedAtMillis,
     )
 }
 
@@ -545,18 +774,404 @@ fun filterApprovedActiveVenues(
             .thenBy { it.name.lowercase(Locale.ROOT) },
     )
 
-/** Menyaring venue milik sendiri yang berstatus `pending` atau `rejected` (untuk `Pengajuan Lokasi`). */
+/**
+ * Menyaring venue milik sendiri yang masuk tab `Pengajuan Lokasi`:
+ * - Pengajuan venue baru berstatus `pending` atau `rejected`
+ * - Venue aktif (`approved` & `isActive`) yang memiliki draft edit (`hasPendingEdit == true`
+ *   atau `pendingEditStatus == "rejected"`).
+ */
 fun filterPendingOrRejectedVenues(
     items: List<BusinessVenueItem>,
 ): List<BusinessVenueItem> = items
     .filter {
         it.approvalStatus == BusinessVenueApprovalStatus.PENDING ||
-            it.approvalStatus == BusinessVenueApprovalStatus.REJECTED
+            it.approvalStatus == BusinessVenueApprovalStatus.REJECTED ||
+            it.isActiveWithPendingEdit ||
+            it.isActiveWithRejectedEdit
     }
     .sortedWith(
-        compareByDescending<BusinessVenueItem> { maxOf(it.updatedAtMillis, it.createdAtMillis) }
-            .thenBy { it.name.lowercase(Locale.ROOT) },
+        compareByDescending<BusinessVenueItem> {
+            maxOf(it.pendingEdit?.submittedAtMillis ?: 0L, it.updatedAtMillis, it.createdAtMillis)
+        }.thenBy { it.name.lowercase(Locale.ROOT) },
     )
+
+/** Status moderasi pengajuan ubah nama bisnis pada koleksi `business_name_requests`. */
+enum class BusinessNameRequestStatus(val firestoreValue: String) {
+    PENDING("PENDING"),
+    APPROVED("APPROVED"),
+    REJECTED("REJECTED"),
+    ;
+
+    companion object {
+        fun fromFirestoreValue(raw: String?): BusinessNameRequestStatus? {
+            val normalized = raw?.trim()?.uppercase(Locale.ROOT).orEmpty()
+            return entries.firstOrNull { it.firestoreValue == normalized }
+        }
+    }
+}
+
+/** Model satu dokumen pengajuan ubah nama bisnis pada koleksi `business_name_requests`. */
+data class BusinessNameChangeRequest(
+    val id: String,
+    val userId: String,
+    val userDisplayName: String = "",
+    val currentBusinessName: String,
+    val requestedBusinessName: String,
+    val reason: String = "",
+    val status: BusinessNameRequestStatus = BusinessNameRequestStatus.PENDING,
+    val rejectionReason: String = "",
+    val reviewedByUid: String = "",
+    val reviewedByName: String = "",
+    val createdAtMillis: Long = 0L,
+    val updatedAtMillis: Long = 0L,
+)
+
+/** Hasil validasi input form pengajuan ubah nama bisnis. */
+data class BusinessNameChangeValidationResult(
+    val requestedNameError: String? = null,
+    val reasonError: String? = null,
+) {
+    val firstError: String?
+        get() = requestedNameError ?: reasonError
+
+    val isValid: Boolean
+        get() = firstError == null
+}
+
+/**
+ * Memvalidasi input pengajuan ubah nama bisnis secara murni:
+ * wajib diisi, maks 100 karakter, tidak boleh sama (case-insensitive) dengan nama saat ini,
+ * dan alasan opsional maks 300 karakter.
+ */
+fun validateBusinessNameChangeInput(
+    currentName: String,
+    requestedName: String,
+    reason: String = "",
+): BusinessNameChangeValidationResult {
+    val cleanCurrent = currentName.trim()
+    val cleanRequested = requestedName.trim()
+    val cleanReason = reason.trim()
+
+    val requestedNameError = when {
+        cleanRequested.isEmpty() -> "Nama bisnis baru wajib diisi."
+        cleanRequested.length > BUSINESS_NAME_MAX_LENGTH ->
+            "Nama bisnis maksimal $BUSINESS_NAME_MAX_LENGTH karakter."
+        cleanCurrent.isNotEmpty() && cleanRequested.equals(cleanCurrent, ignoreCase = true) ->
+            "Nama bisnis baru harus berbeda dari nama bisnis saat ini."
+        else -> null
+    }
+
+    val reasonError = if (cleanReason.length > BUSINESS_NAME_REQUEST_REASON_MAX_LENGTH) {
+        "Alasan perubahan maksimal $BUSINESS_NAME_REQUEST_REASON_MAX_LENGTH karakter."
+    } else {
+        null
+    }
+
+    return BusinessNameChangeValidationResult(
+        requestedNameError = requestedNameError,
+        reasonError = reasonError,
+    )
+}
+
+/** Parser defensif dokumen Firestore pada koleksi `business_name_requests`. */
+fun parseBusinessNameRequestFromMap(
+    id: String,
+    data: Map<String, Any?>,
+): BusinessNameChangeRequest? {
+    val cleanId = id.trim()
+    if (cleanId.isEmpty()) return null
+
+    val userId = firstNonBlank(data["userId"]).orEmpty()
+    if (userId.isEmpty()) return null
+
+    val currentBusinessName = firstNonBlank(data["currentBusinessName"]) ?: return null
+    val requestedBusinessName = firstNonBlank(data["requestedBusinessName"]) ?: return null
+    val status = BusinessNameRequestStatus.fromFirestoreValue(firstNonBlank(data["status"]))
+        ?: BusinessNameRequestStatus.PENDING
+    val userDisplayName = firstNonBlank(data["userDisplayName"]).orEmpty()
+    val reason = firstNonBlank(data["reason"]).orEmpty()
+    val rejectionReason = firstNonBlank(data["rejectionReason"]).orEmpty()
+    val reviewedByUid = firstNonBlank(data["reviewedByUid"]).orEmpty()
+    val reviewedByName = firstNonBlank(data["reviewedByName"]).orEmpty()
+    val createdAtMillis = parseMillis(data["createdAt"])
+    val updatedAtMillis = parseMillis(data["updatedAt"]).let { updated ->
+        if (updated > 0L) updated else createdAtMillis
+    }
+
+    return BusinessNameChangeRequest(
+        id = cleanId,
+        userId = userId,
+        userDisplayName = userDisplayName,
+        currentBusinessName = currentBusinessName,
+        requestedBusinessName = requestedBusinessName,
+        reason = reason,
+        status = status,
+        rejectionReason = rejectionReason,
+        reviewedByUid = reviewedByUid,
+        reviewedByName = reviewedByName,
+        createdAtMillis = createdAtMillis,
+        updatedAtMillis = updatedAtMillis,
+    )
+}
+
+/** Mengurutkan daftar pengajuan ubah nama bisnis dari terbaru ke terlama di sisi klien. */
+fun sortBusinessNameRequestsNewestFirst(
+    items: List<BusinessNameChangeRequest>,
+): List<BusinessNameChangeRequest> = items.sortedWith(
+    compareByDescending<BusinessNameChangeRequest> { maxOf(it.createdAtMillis, it.updatedAtMillis) }
+        .thenByDescending { it.id },
+)
+
+/** Payload pembuatan pengajuan baru pada `business_name_requests/{requestId}` oleh akun bisnis. */
+fun buildCreateBusinessNameRequestPayload(
+    userId: String,
+    userDisplayName: String,
+    currentBusinessName: String,
+    requestedBusinessName: String,
+    reason: String = "",
+): Map<String, Any> {
+    val cleanDisplayName = userDisplayName.trim().take(BUSINESS_NAME_MAX_LENGTH)
+    val cleanReason = reason.trim().take(BUSINESS_NAME_REQUEST_REASON_MAX_LENGTH)
+    return buildMap {
+        put("userId", userId.trim().take(128))
+        if (cleanDisplayName.isNotEmpty()) {
+            put("userDisplayName", cleanDisplayName)
+        }
+        put("currentBusinessName", currentBusinessName.trim().take(BUSINESS_NAME_MAX_LENGTH))
+        put("requestedBusinessName", requestedBusinessName.trim().take(BUSINESS_NAME_MAX_LENGTH))
+        if (cleanReason.isNotEmpty()) {
+            put("reason", cleanReason)
+        }
+        put("status", BusinessNameRequestStatus.PENDING.firestoreValue)
+        put("createdAt", FieldValue.serverTimestamp())
+        put("updatedAt", FieldValue.serverTimestamp())
+    }
+}
+
+/** Payload persetujuan (ACC) pengajuan ubah nama bisnis oleh Admin. */
+fun buildApproveBusinessNameRequestPayload(
+    adminUid: String,
+    adminName: String,
+): Map<String, Any> = mapOf(
+    "status" to BusinessNameRequestStatus.APPROVED.firestoreValue,
+    "reviewedByUid" to adminUid.trim().take(128),
+    "reviewedByName" to adminName.trim().ifEmpty { "Admin" }.take(BUSINESS_NAME_MAX_LENGTH),
+    "rejectionReason" to FieldValue.delete(),
+    "updatedAt" to FieldValue.serverTimestamp(),
+)
+
+/** Payload penolakan pengajuan ubah nama bisnis oleh Admin dengan alasan wajib. */
+fun buildRejectBusinessNameRequestPayload(
+    adminUid: String,
+    adminName: String,
+    rejectionReason: String,
+): Map<String, Any> = mapOf(
+    "status" to BusinessNameRequestStatus.REJECTED.firestoreValue,
+    "reviewedByUid" to adminUid.trim().take(128),
+    "reviewedByName" to adminName.trim().ifEmpty { "Admin" }.take(BUSINESS_NAME_MAX_LENGTH),
+    "rejectionReason" to rejectionReason.trim().take(BUSINESS_NAME_REJECTION_REASON_MAX_LENGTH),
+    "updatedAt" to FieldValue.serverTimestamp(),
+)
+
+/** Status moderasi klaim kepemilikan venue pada koleksi `venue_claim_requests`. */
+enum class VenueClaimRequestStatus(val firestoreValue: String) {
+    PENDING("PENDING"),
+    APPROVED("APPROVED"),
+    REJECTED("REJECTED"),
+    CANCELLED("CANCELLED"),
+    ;
+
+    companion object {
+        fun fromFirestoreValue(raw: String?): VenueClaimRequestStatus? {
+            val normalized = raw?.trim()?.uppercase(Locale.ROOT).orEmpty()
+            return entries.firstOrNull { it.firestoreValue == normalized }
+        }
+    }
+}
+
+/** Model satu dokumen klaim venue buatan Admin (`Unclaimed` -> `Business`). */
+data class VenueClaimRequestItem(
+    val id: String,
+    val venueId: String,
+    val venueName: String,
+    val sportCategory: String,
+    val claimantUid: String,
+    val claimantName: String,
+    val claimantBusinessName: String,
+    val proofNote: String,
+    val proofImageUrl: String = "",
+    val status: VenueClaimRequestStatus = VenueClaimRequestStatus.PENDING,
+    val rejectionReason: String = "",
+    val reviewedByUid: String = "",
+    val reviewedByName: String = "",
+    val createdAtMillis: Long = 0L,
+    val updatedAtMillis: Long = 0L,
+)
+
+/** Hasil validasi input form klaim lokasi oleh Akun Bisnis. */
+data class VenueClaimValidationResult(
+    val proofNoteError: String? = null,
+    val proofImageUrlError: String? = null,
+) {
+    val firstError: String?
+        get() = proofNoteError ?: proofImageUrlError
+
+    val isValid: Boolean
+        get() = firstError == null
+}
+
+/**
+ * Memvalidasi input klaim lokasi secara murni:
+ * - [proofNote] (catatan verifikasi & kontak WhatsApp) wajib 10..500 karakter.
+ * - [proofImageUrl] opsional; bila diisi harus URL valid maksimal 1000 karakter.
+ */
+fun validateVenueClaimInput(
+    proofNote: String,
+    proofImageUrl: String = "",
+): VenueClaimValidationResult {
+    val cleanNote = proofNote.trim()
+    val cleanImageUrl = proofImageUrl.trim()
+
+    val proofNoteError = when {
+        cleanNote.isEmpty() -> "Catatan verifikasi & kontak WhatsApp wajib diisi."
+        cleanNote.length < VENUE_CLAIM_PROOF_MIN_LENGTH ->
+            "Catatan verifikasi minimal $VENUE_CLAIM_PROOF_MIN_LENGTH karakter."
+        cleanNote.length > VENUE_CLAIM_PROOF_MAX_LENGTH ->
+            "Catatan verifikasi maksimal $VENUE_CLAIM_PROOF_MAX_LENGTH karakter."
+        else -> null
+    }
+
+    val proofImageUrlError = when {
+        cleanImageUrl.isEmpty() -> null
+        cleanImageUrl.length > VENUE_CLAIM_PROOF_IMAGE_URL_MAX_LENGTH ->
+            "URL foto bukti maksimal $VENUE_CLAIM_PROOF_IMAGE_URL_MAX_LENGTH karakter."
+        !isValidPhotoUrl(cleanImageUrl) -> "URL foto bukti tidak valid."
+        else -> null
+    }
+
+    return VenueClaimValidationResult(
+        proofNoteError = proofNoteError,
+        proofImageUrlError = proofImageUrlError,
+    )
+}
+
+/** Parser defensif dokumen Firestore pada koleksi `venue_claim_requests`. */
+fun parseVenueClaimRequestFromMap(
+    id: String,
+    data: Map<String, Any?>,
+): VenueClaimRequestItem? {
+    val cleanId = id.trim()
+    if (cleanId.isEmpty()) return null
+
+    val venueId = firstNonBlank(data["venueId"]) ?: return null
+    val venueName = firstNonBlank(data["venueName"]) ?: return null
+    val claimantUid = firstNonBlank(data["claimantUid"]) ?: return null
+
+    val sportCategory = firstNonBlank(data["sportCategory"]) ?: "Olahraga"
+    val claimantName = firstNonBlank(data["claimantName"]) ?: "Pemilik Bisnis"
+    val claimantBusinessName = firstNonBlank(data["claimantBusinessName"]) ?: claimantName
+    val proofNote = firstNonBlank(data["proofNote"]).orEmpty()
+    val proofImageUrl = firstNonBlank(data["proofImageUrl"]).orEmpty()
+    val status = VenueClaimRequestStatus.fromFirestoreValue(firstNonBlank(data["status"]))
+        ?: VenueClaimRequestStatus.PENDING
+    val rejectionReason = firstNonBlank(data["rejectionReason"]).orEmpty()
+    val reviewedByUid = firstNonBlank(data["reviewedByUid"]).orEmpty()
+    val reviewedByName = firstNonBlank(data["reviewedByName"]).orEmpty()
+    val createdAtMillis = parseMillis(data["createdAt"])
+    val updatedAtMillis = parseMillis(data["updatedAt"]).let { updated ->
+        if (updated > 0L) updated else createdAtMillis
+    }
+
+    return VenueClaimRequestItem(
+        id = cleanId,
+        venueId = venueId,
+        venueName = venueName,
+        sportCategory = sportCategory,
+        claimantUid = claimantUid,
+        claimantName = claimantName,
+        claimantBusinessName = claimantBusinessName,
+        proofNote = proofNote,
+        proofImageUrl = proofImageUrl,
+        status = status,
+        rejectionReason = rejectionReason,
+        reviewedByUid = reviewedByUid,
+        reviewedByName = reviewedByName,
+        createdAtMillis = createdAtMillis,
+        updatedAtMillis = updatedAtMillis,
+    )
+}
+
+/** Mengurutkan daftar klaim venue dari terbaru ke terlama di sisi klien. */
+fun sortVenueClaimRequestsNewestFirst(
+    items: List<VenueClaimRequestItem>,
+): List<VenueClaimRequestItem> = items.sortedWith(
+    compareByDescending<VenueClaimRequestItem> { maxOf(it.updatedAtMillis, it.createdAtMillis) }
+        .thenByDescending { it.id },
+)
+
+/** Menghitung jumlah klaim berstatus `PENDING` untuk badge pengajuan/moderasi. */
+fun countPendingVenueClaims(
+    items: List<VenueClaimRequestItem>,
+): Int = items.count { it.status == VenueClaimRequestStatus.PENDING }
+
+/** Payload pembuatan pengajuan klaim baru pada `venue_claim_requests/{claimId}` oleh Akun Bisnis. */
+fun buildCreateVenueClaimPayload(
+    venueId: String,
+    venueName: String,
+    sportCategory: String,
+    claimantUid: String,
+    claimantName: String,
+    claimantBusinessName: String,
+    proofNote: String,
+    proofImageUrl: String = "",
+): Map<String, Any> {
+    val cleanClaimantName = claimantName.trim().ifEmpty { "Pemilik Bisnis" }.take(BUSINESS_NAME_MAX_LENGTH)
+    val cleanBusinessName = claimantBusinessName.trim().ifEmpty { cleanClaimantName }.take(BUSINESS_NAME_MAX_LENGTH)
+    return mapOf(
+        "venueId" to venueId.trim().take(128),
+        "venueName" to venueName.trim().ifEmpty { "Lokasi" }.take(BUSINESS_VENUE_NAME_MAX_LENGTH),
+        "sportCategory" to sportCategory.trim().ifEmpty { "Olahraga" }.take(BUSINESS_VENUE_CATEGORY_MAX_LENGTH),
+        "claimantUid" to claimantUid.trim().take(128),
+        "claimantName" to cleanClaimantName,
+        "claimantBusinessName" to cleanBusinessName,
+        "proofNote" to proofNote.trim().take(VENUE_CLAIM_PROOF_MAX_LENGTH),
+        "proofImageUrl" to proofImageUrl.trim().take(VENUE_CLAIM_PROOF_IMAGE_URL_MAX_LENGTH),
+        "status" to VenueClaimRequestStatus.PENDING.firestoreValue,
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp(),
+    )
+}
+
+/** Payload pembatalan klaim `PENDING` -> `CANCELLED` oleh Akun Bisnis pengaju. */
+fun buildCancelVenueClaimPayload(): Map<String, Any> = mapOf(
+    "status" to VenueClaimRequestStatus.CANCELLED.firestoreValue,
+    "updatedAt" to FieldValue.serverTimestamp(),
+)
+
+/** Payload persetujuan (ACC) klaim venue oleh Admin. */
+fun buildApproveVenueClaimPayload(
+    adminUid: String,
+    adminName: String,
+): Map<String, Any> = mapOf(
+    "status" to VenueClaimRequestStatus.APPROVED.firestoreValue,
+    "reviewedByUid" to adminUid.trim().take(128),
+    "reviewedByName" to adminName.trim().ifEmpty { "Admin" }.take(BUSINESS_NAME_MAX_LENGTH),
+    "rejectionReason" to FieldValue.delete(),
+    "updatedAt" to FieldValue.serverTimestamp(),
+)
+
+/** Payload penolakan klaim venue oleh Admin dengan alasan wajib. */
+fun buildRejectVenueClaimPayload(
+    adminUid: String,
+    adminName: String,
+    rejectionReason: String,
+): Map<String, Any> = mapOf(
+    "status" to VenueClaimRequestStatus.REJECTED.firestoreValue,
+    "reviewedByUid" to adminUid.trim().take(128),
+    "reviewedByName" to adminName.trim().ifEmpty { "Admin" }.take(BUSINESS_NAME_MAX_LENGTH),
+    "rejectionReason" to rejectionReason.trim().take(VENUE_CLAIM_REJECTION_REASON_MAX_LENGTH),
+    "updatedAt" to FieldValue.serverTimestamp(),
+)
 
 /** Mengurutkan riwayat pengajuan dari yang terbaru ke terlama di sisi klien. */
 fun sortHistoriesNewestFirst(
@@ -565,6 +1180,72 @@ fun sortHistoriesNewestFirst(
     compareByDescending<VenueHistoryItem> { it.createdAtMillis }
         .thenByDescending { it.id },
 )
+
+/**
+ * Menentukan apakah entri riwayat [VenueHistoryAction.EDITED] merupakan edit langsung aktif
+ * oleh Admin (bukan pengajuan ulang akun Business yang menunggu ACC).
+ */
+fun isAdminDirectEditHistory(item: VenueHistoryItem): Boolean {
+    if (item.action != VenueHistoryAction.EDITED) return false
+    val normalizedNote = item.note.trim().lowercase(Locale.ROOT)
+    return normalizedNote.contains("diperbarui langsung oleh admin") ||
+        normalizedNote.contains("diedit langsung oleh admin") ||
+        normalizedNote.contains("tetap aktif")
+}
+
+/**
+ * Memeriksa apakah satu entri [VenueHistoryItem] cocok dengan filter kategori status
+ * pada layar History Moderasi Admin.
+ */
+fun matchesVenueHistoryStatusFilter(
+    item: VenueHistoryItem,
+    filter: VenueHistoryStatusFilter,
+): Boolean = when (filter) {
+    VenueHistoryStatusFilter.ALL -> true
+    VenueHistoryStatusFilter.PENDING_ACC ->
+        item.action == VenueHistoryAction.SUBMITTED ||
+            (item.action == VenueHistoryAction.EDITED && !isAdminDirectEditHistory(item))
+    VenueHistoryStatusFilter.APPROVED ->
+        item.action == VenueHistoryAction.APPROVED ||
+            item.action == VenueHistoryAction.CREATED ||
+            item.action == VenueHistoryAction.CLAIMED ||
+            isAdminDirectEditHistory(item)
+    VenueHistoryStatusFilter.REJECTED ->
+        item.action == VenueHistoryAction.REJECTED
+}
+
+/**
+ * Memfilter daftar riwayat venue berdasarkan pencarian teks (nama lokasi, kategori, aktor,
+ * dan catatan) serta [statusFilter], lalu mengurutkannya dari terbaru di atas di sisi klien.
+ */
+fun filterVenueHistories(
+    items: List<VenueHistoryItem>,
+    query: String = "",
+    statusFilter: VenueHistoryStatusFilter = VenueHistoryStatusFilter.ALL,
+): List<VenueHistoryItem> {
+    val tokens = query.trim()
+        .lowercase(Locale.ROOT)
+        .split(Regex("\\s+"))
+        .filter { it.isNotEmpty() }
+
+    val filtered = items.filter { item ->
+        if (!matchesVenueHistoryStatusFilter(item, statusFilter)) {
+            return@filter false
+        }
+        if (tokens.isEmpty()) {
+            true
+        } else {
+            val searchable = buildString {
+                append(item.venueName).append(' ')
+                append(item.sportCategory).append(' ')
+                append(item.actorName).append(' ')
+                append(item.note)
+            }.lowercase(Locale.ROOT)
+            tokens.all { token -> searchable.contains(token) }
+        }
+    }
+    return sortHistoriesNewestFirst(filtered)
+}
 
 private val IndonesianMonthNames = arrayOf(
     "Januari",
@@ -631,6 +1312,7 @@ val SampleBusinessVenues: List<BusinessVenueItem> = listOf(
         createdAtMillis = 1_794_384_000_000L,
         approvedAtMillis = 1_794_470_400_000L,
         updatedAtMillis = 1_794_556_800_000L,
+        operatingHours = "08:00 - 23:00",
     ),
     BusinessVenueItem(
         id = "biz_venue_shuttle",
@@ -649,6 +1331,7 @@ val SampleBusinessVenues: List<BusinessVenueItem> = listOf(
         approvalStatus = BusinessVenueApprovalStatus.PENDING,
         createdAtMillis = 1_795_000_000_000L,
         updatedAtMillis = 1_795_000_000_000L,
+        operatingHours = "06:00 - 22:00",
     ),
     BusinessVenueItem(
         id = "biz_venue_gym",
@@ -668,6 +1351,7 @@ val SampleBusinessVenues: List<BusinessVenueItem> = listOf(
         rejectionReason = "Foto tampak depan lokasi kurang jelas, mohon unggah foto terbaru.",
         createdAtMillis = 1_794_800_000_000L,
         updatedAtMillis = 1_794_900_000_000L,
+        operatingHours = "07:00 - 21:00",
     ),
 )
 
@@ -720,6 +1404,57 @@ val SampleVenueHistories: List<VenueHistoryItem> = listOf(
         actorName = "BolaKuy Sport Club",
         note = "Lokasi dinonaktifkan oleh pemilik.",
         createdAtMillis = 1_794_200_000_000L,
+    ),
+)
+
+/** Data klaim contoh khusus `@Preview` (tidak pernah ditulis ke Firestore). */
+val SampleVenueClaimRequests: List<VenueClaimRequestItem> = listOf(
+    VenueClaimRequestItem(
+        id = "claim_1",
+        venueId = "venue_gor_cikal_usu",
+        venueName = "GOR Cikal USU",
+        sportCategory = "Basket",
+        claimantUid = "preview_business_uid",
+        claimantName = "Budi Pengelola",
+        claimantBusinessName = "Cikal Sport Management",
+        proofNote = "Saya pengelola resmi GOR Cikal USU. Kontak WA verifikasi: 0812-3456-7890.",
+        proofImageUrl = "https://images.unsplash.com/photo-1546519638-68e109498ffc?auto=format&fit=crop&w=800&q=80",
+        status = VenueClaimRequestStatus.PENDING,
+        createdAtMillis = 1_795_100_000_000L,
+        updatedAtMillis = 1_795_100_000_000L,
+    ),
+    VenueClaimRequestItem(
+        id = "claim_2",
+        venueId = "venue_stadion_mini_usu",
+        venueName = "Stadion Mini USU",
+        sportCategory = "Lari & Atletik",
+        claimantUid = "preview_business_uid",
+        claimantName = "Budi Pengelola",
+        claimantBusinessName = "Cikal Sport Management",
+        proofNote = "Pengajuan klaim pengelola lintasan atletik. WA: 0812-3456-7890.",
+        proofImageUrl = "",
+        status = VenueClaimRequestStatus.REJECTED,
+        rejectionReason = "Mohon sertakan foto plang atau surat tugas pengelola yang jelas.",
+        reviewedByUid = "admin_uid",
+        reviewedByName = "Admin OlahragaKuy",
+        createdAtMillis = 1_794_850_000_000L,
+        updatedAtMillis = 1_794_900_000_000L,
+    ),
+    VenueClaimRequestItem(
+        id = "claim_3",
+        venueId = "venue_bolakuy_usu",
+        venueName = "BolaKuy",
+        sportCategory = "Sepak Bola",
+        claimantUid = "preview_business_uid",
+        claimantName = "Budi Pengelola",
+        claimantBusinessName = "BolaKuy Sport Club",
+        proofNote = "Pemilik resmi BolaKuy Medan Baru, WA verifikasi: 0813-9876-5432.",
+        proofImageUrl = "",
+        status = VenueClaimRequestStatus.APPROVED,
+        reviewedByUid = "admin_uid",
+        reviewedByName = "Admin OlahragaKuy",
+        createdAtMillis = 1_794_300_000_000L,
+        updatedAtMillis = 1_794_400_000_000L,
     ),
 )
 

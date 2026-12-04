@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AddLocationAlt
 import androidx.compose.material.icons.rounded.EditLocationAlt
@@ -53,8 +54,15 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.olahragakuy.pages.posts.currentUserOrNull
+import com.example.olahragakuy.pages.venuefinder.SampleVenueLocationRequests
+import com.example.olahragakuy.pages.venuefinder.VenueLocationRequestUiModel
+import com.example.olahragakuy.pages.venuefinder.observeAllActiveVenuesForAdmin
+import com.example.olahragakuy.pages.venuefinder.observeAllVenueHistoriesForAdmin
+import com.example.olahragakuy.pages.venuefinder.observePendingVenueClaims
+import com.example.olahragakuy.pages.venuefinder.observePendingVenueRequests
 import com.example.olahragakuy.ui.components.KuyBackButton
 import com.example.olahragakuy.ui.components.LocalKuyRefresh
+import com.example.olahragakuy.ui.components.addRefreshableSnapshotListener
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -63,11 +71,13 @@ import com.example.olahragakuy.ui.theme.KuyError
 import com.example.olahragakuy.ui.theme.KuyText
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 import com.example.olahragakuy.ui.theme.Poppins
+import com.google.firebase.firestore.FirebaseFirestore
 
 private val HubCardStart = Color(0xFF244872)
 private val HubCardEnd = Color(0xFF142B45)
+private val AdminPendingBadgeRed = Color(0xFFEF4444)
 
-/** Sub-layar internal di dalam hub `Venue Settings` agar integrasi navigasi cukup 1 route. */
+/** Sub-layar internal di dalam hub `Venue Settings` / `Kelola Venue` agar navigasi cukup 1 route. */
 enum class BusinessSettingsSubScreen {
     HUB,
     MANAGED_LIST,
@@ -75,21 +85,30 @@ enum class BusinessSettingsSubScreen {
     SUBMISSION_LIST,
     SUBMISSION_FORM,
     SUBMISSION_DETAIL,
+    ADMIN_MODERATION_LIST,
+    ADMIN_MODERATION_DETAIL,
+    ADMIN_CLAIM_DETAIL,
     HISTORY,
 }
 
 /**
- * Hub utama **`Venue Settings`** untuk Akun Bisnis.
- * Mengamati data `venues` milik sendiri dan `venue_histories` secara real-time,
- * serta mengelola navigasi internal & [BackHandler] antar sub-layar.
+ * Hub terpadu **`Venue Settings`** (Akun Bisnis) / **`Kelola Venue`** (Admin).
+ * - Mode Bisnis (`isAdmin == false`): mengamati `venues` milik sendiri, `venue_claim_requests`
+ *   milik sendiri, & `venue_histories` milik sendiri.
+ * - Mode Admin (`isAdmin == true`): mengamati seluruh venue aktif, antrean `Permintaan Lokasi`
+ *   (lokasi/edit & klaim lokasi), dan seluruh `venue_histories` moderasi secara real-time,
+ *   serta mengelola navigasi internal & [BackHandler].
  */
 @Composable
 fun BusinessVenueSettingsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    isAdmin: Boolean = false,
     initialSubScreen: BusinessSettingsSubScreen = BusinessSettingsSubScreen.HUB,
     previewVenues: List<BusinessVenueItem>? = null,
     previewHistories: List<VenueHistoryItem>? = null,
+    previewPendingRequests: List<VenueLocationRequestUiModel>? = null,
+    previewPendingClaims: List<VenueClaimRequestItem>? = null,
 ) {
     val isPreview = LocalInspectionMode.current
     val refreshRegistry = LocalKuyRefresh.current
@@ -99,8 +118,13 @@ fun BusinessVenueSettingsScreen(
     var subScreen by rememberSaveable { mutableStateOf(initialSubScreen) }
     var selectedVenueId by rememberSaveable { mutableStateOf<String?>(null) }
     var editingVenueId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedPendingRequestId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedAdminClaimId by rememberSaveable { mutableStateOf<String?>(null) }
+    var adminModerationTab by rememberSaveable { mutableIntStateOf(0) }
     var formReturnSubScreen by rememberSaveable {
-        mutableStateOf(BusinessSettingsSubScreen.SUBMISSION_LIST)
+        mutableStateOf(
+            if (isAdmin) BusinessSettingsSubScreen.MANAGED_LIST else BusinessSettingsSubScreen.SUBMISSION_LIST,
+        )
     }
 
     var ownedVenues by remember {
@@ -110,6 +134,46 @@ fun BusinessVenueSettingsScreen(
     var venuesError by remember { mutableStateOf<String?>(null) }
     var venuesRetryNonce by remember { mutableIntStateOf(0) }
 
+    var pendingRequests by remember {
+        mutableStateOf(
+            if (isPreview && isAdmin) {
+                previewPendingRequests ?: SampleVenueLocationRequests
+            } else {
+                emptyList()
+            },
+        )
+    }
+    var isLoadingPendingRequests by remember { mutableStateOf(!isPreview && isAdmin) }
+    var pendingRequestsError by remember { mutableStateOf<String?>(null) }
+    var pendingRequestsRetryNonce by remember { mutableIntStateOf(0) }
+
+    var pendingAdminClaims by remember {
+        mutableStateOf(
+            if (isPreview && isAdmin) {
+                previewPendingClaims ?: SampleVenueClaimRequests.filter {
+                    it.status == VenueClaimRequestStatus.PENDING
+                }
+            } else {
+                emptyList()
+            },
+        )
+    }
+    var myClaims by remember {
+        mutableStateOf(
+            if (isPreview && !isAdmin) {
+                previewPendingClaims ?: SampleVenueClaimRequests
+            } else {
+                emptyList()
+            },
+        )
+    }
+    var currentBusinessName by remember {
+        mutableStateOf(if (isPreview && !isAdmin) "Cikal Sport Management" else "")
+    }
+    var isLoadingClaims by remember { mutableStateOf(!isPreview) }
+    var claimsError by remember { mutableStateOf<String?>(null) }
+    var claimsRetryNonce by remember { mutableIntStateOf(0) }
+
     var histories by remember {
         mutableStateOf(if (isPreview) previewHistories ?: SampleVenueHistories else emptyList())
     }
@@ -117,18 +181,112 @@ fun BusinessVenueSettingsScreen(
     var historiesError by remember { mutableStateOf<String?>(null) }
     var historiesRetryNonce by remember { mutableIntStateOf(0) }
 
-    DisposableEffect(currentUid, venuesRetryNonce, isPreview) {
+    DisposableEffect(
+        currentUid,
+        isAdmin,
+        venuesRetryNonce,
+        pendingRequestsRetryNonce,
+        claimsRetryNonce,
+        historiesRetryNonce,
+        isPreview,
+    ) {
         if (isPreview) {
             onDispose { }
         } else if (currentUid.isBlank()) {
             ownedVenues = emptyList()
+            pendingRequests = emptyList()
+            pendingAdminClaims = emptyList()
+            myClaims = emptyList()
+            currentBusinessName = ""
+            histories = emptyList()
             isLoadingVenues = false
+            isLoadingPendingRequests = false
+            isLoadingClaims = false
+            isLoadingHistories = false
             venuesError = "Sesi pengguna tidak ditemukan."
+            pendingRequestsError = if (isAdmin) "Sesi pengguna tidak ditemukan." else null
+            claimsError = "Sesi pengguna tidak ditemukan."
+            historiesError = "Sesi pengguna tidak ditemukan."
             onDispose { }
-        } else {
+        } else if (isAdmin) {
+            myClaims = emptyList()
+            currentBusinessName = ""
+
             isLoadingVenues = true
             venuesError = null
-            val registration = observeOwnedBusinessVenues(
+            val activeVenuesReg = observeAllActiveVenuesForAdmin(
+                refreshRegistry = refreshRegistry,
+                onUpdate = { items ->
+                    ownedVenues = items
+                    isLoadingVenues = false
+                    venuesError = null
+                },
+                onError = { message ->
+                    isLoadingVenues = false
+                    venuesError = message
+                },
+            )
+
+            isLoadingPendingRequests = true
+            pendingRequestsError = null
+            val pendingRequestsReg = observePendingVenueRequests(
+                refreshRegistry = refreshRegistry,
+                onResult = { items ->
+                    pendingRequests = items
+                    isLoadingPendingRequests = false
+                    pendingRequestsError = null
+                },
+                onError = { message ->
+                    isLoadingPendingRequests = false
+                    pendingRequestsError = message
+                },
+            )
+
+            isLoadingClaims = true
+            claimsError = null
+            val pendingClaimsReg = observePendingVenueClaims(
+                refreshRegistry = refreshRegistry,
+                onUpdate = { items ->
+                    pendingAdminClaims = items
+                    isLoadingClaims = false
+                    claimsError = null
+                },
+                onError = { message ->
+                    isLoadingClaims = false
+                    claimsError = message
+                },
+            )
+
+            isLoadingHistories = true
+            historiesError = null
+            val historiesReg = observeAllVenueHistoriesForAdmin(
+                refreshRegistry = refreshRegistry,
+                onUpdate = { items ->
+                    histories = items
+                    isLoadingHistories = false
+                    historiesError = null
+                },
+                onError = { message ->
+                    isLoadingHistories = false
+                    historiesError = message
+                },
+            )
+
+            onDispose {
+                activeVenuesReg?.remove()
+                pendingRequestsReg?.remove()
+                pendingClaimsReg?.remove()
+                historiesReg?.remove()
+            }
+        } else {
+            pendingRequests = emptyList()
+            pendingAdminClaims = emptyList()
+            isLoadingPendingRequests = false
+            pendingRequestsError = null
+
+            isLoadingVenues = true
+            venuesError = null
+            val ownedVenuesReg = observeOwnedBusinessVenues(
                 ownerUid = currentUid,
                 refreshRegistry = refreshRegistry,
                 onUpdate = { items ->
@@ -141,22 +299,35 @@ fun BusinessVenueSettingsScreen(
                     venuesError = message
                 },
             )
-            onDispose { registration?.remove() }
-        }
-    }
 
-    DisposableEffect(currentUid, historiesRetryNonce, isPreview) {
-        if (isPreview) {
-            onDispose { }
-        } else if (currentUid.isBlank()) {
-            histories = emptyList()
-            isLoadingHistories = false
-            historiesError = "Sesi pengguna tidak ditemukan."
-            onDispose { }
-        } else {
+            isLoadingClaims = true
+            claimsError = null
+            val myClaimsReg = observeMyVenueClaims(
+                claimantUid = currentUid,
+                refreshRegistry = refreshRegistry,
+                onUpdate = { items ->
+                    myClaims = items
+                    isLoadingClaims = false
+                    claimsError = null
+                },
+                onError = { message ->
+                    isLoadingClaims = false
+                    claimsError = message
+                },
+            )
+
+            val userProfileReg = FirebaseFirestore.getInstance()
+                .collection("users")
+                .document(currentUid)
+                .addRefreshableSnapshotListener(refreshRegistry) { doc, error ->
+                    if (error == null && doc != null && doc.exists()) {
+                        currentBusinessName = doc.getString("businessName").orEmpty().trim()
+                    }
+                }
+
             isLoadingHistories = true
             historiesError = null
-            val registration = observeVenueHistories(
+            val historiesReg = observeVenueHistories(
                 ownerUid = currentUid,
                 refreshRegistry = refreshRegistry,
                 onUpdate = { items ->
@@ -169,23 +340,36 @@ fun BusinessVenueSettingsScreen(
                     historiesError = message
                 },
             )
-            onDispose { registration?.remove() }
+
+            onDispose {
+                ownedVenuesReg?.remove()
+                myClaimsReg?.remove()
+                userProfileReg.remove()
+                historiesReg?.remove()
+            }
         }
     }
 
     val activeVenues = remember(ownedVenues) { filterApprovedActiveVenues(ownedVenues) }
     val pendingOrRejectedVenues = remember(ownedVenues) { filterPendingOrRejectedVenues(ownedVenues) }
+    val pendingMyClaimsCount = remember(myClaims) { countPendingVenueClaims(myClaims) }
     val selectedManagedVenue = remember(activeVenues, selectedVenueId) {
         activeVenues.firstOrNull { it.id == selectedVenueId }
     }
     val selectedSubmissionVenue = remember(pendingOrRejectedVenues, selectedVenueId) {
         pendingOrRejectedVenues.firstOrNull { it.id == selectedVenueId }
     }
+    val selectedPendingRequest = remember(pendingRequests, selectedPendingRequestId) {
+        pendingRequests.firstOrNull { it.id == selectedPendingRequestId }
+    }
+    val selectedAdminClaim = remember(pendingAdminClaims, selectedAdminClaimId) {
+        pendingAdminClaims.firstOrNull { it.id == selectedAdminClaimId }
+    }
     val editingVenue = remember(ownedVenues, editingVenueId) {
         ownedVenues.firstOrNull { it.id == editingVenueId }
     }
 
-    // Jika venue yang sedang dilihat di detail sudah tidak ada (misal dihapus/dipindah status),
+    // Jika item yang sedang dilihat di detail sudah tidak ada (misal dihapus/dipindah status),
     // kembalikan ke daftar terkait agar layar tidak kosong.
     LaunchedEffect(subScreen, selectedManagedVenue, isLoadingVenues) {
         if (!isLoadingVenues &&
@@ -202,6 +386,25 @@ fun BusinessVenueSettingsScreen(
             selectedSubmissionVenue == null
         ) {
             subScreen = BusinessSettingsSubScreen.SUBMISSION_LIST
+        }
+    }
+
+    LaunchedEffect(subScreen, selectedPendingRequest, isLoadingPendingRequests) {
+        if (!isLoadingPendingRequests &&
+            subScreen == BusinessSettingsSubScreen.ADMIN_MODERATION_DETAIL &&
+            selectedPendingRequest == null
+        ) {
+            subScreen = BusinessSettingsSubScreen.ADMIN_MODERATION_LIST
+        }
+    }
+
+    LaunchedEffect(subScreen, selectedAdminClaim, isLoadingClaims) {
+        if (!isLoadingClaims &&
+            subScreen == BusinessSettingsSubScreen.ADMIN_CLAIM_DETAIL &&
+            selectedAdminClaim == null
+        ) {
+            adminModerationTab = 1
+            subScreen = BusinessSettingsSubScreen.ADMIN_MODERATION_LIST
         }
     }
 
@@ -222,6 +425,20 @@ fun BusinessVenueSettingsScreen(
                 editingVenueId = null
                 subScreen = formReturnSubScreen
             }
+            BusinessSettingsSubScreen.ADMIN_MODERATION_LIST -> {
+                adminModerationTab = 0
+                subScreen = BusinessSettingsSubScreen.HUB
+            }
+            BusinessSettingsSubScreen.ADMIN_MODERATION_DETAIL -> {
+                selectedPendingRequestId = null
+                adminModerationTab = 0
+                subScreen = BusinessSettingsSubScreen.ADMIN_MODERATION_LIST
+            }
+            BusinessSettingsSubScreen.ADMIN_CLAIM_DETAIL -> {
+                selectedAdminClaimId = null
+                adminModerationTab = 1
+                subScreen = BusinessSettingsSubScreen.ADMIN_MODERATION_LIST
+            }
             BusinessSettingsSubScreen.HISTORY -> subScreen = BusinessSettingsSubScreen.HUB
         }
     }
@@ -233,18 +450,29 @@ fun BusinessVenueSettingsScreen(
     when (subScreen) {
         BusinessSettingsSubScreen.HUB -> {
             BusinessVenueSettingsHubContent(
-                activeCount = activeVenues.size,
-                submissionCount = pendingOrRejectedVenues.size,
-                historyCount = histories.size,
-                isLoading = isLoadingVenues || isLoadingHistories,
-                errorMessage = venuesError ?: historiesError,
+                isAdmin = isAdmin,
+                submissionCount = pendingOrRejectedVenues.size + pendingMyClaimsCount,
+                pendingModerationCount = pendingRequests.size + pendingAdminClaims.size,
+                isLoading = isLoadingVenues ||
+                    isLoadingHistories ||
+                    isLoadingClaims ||
+                    (isAdmin && isLoadingPendingRequests),
+                errorMessage = venuesError ?: pendingRequestsError ?: claimsError ?: historiesError,
                 onRetry = {
                     venuesRetryNonce++
+                    pendingRequestsRetryNonce++
+                    claimsRetryNonce++
                     historiesRetryNonce++
                 },
                 onBack = onBack,
                 onOpenManagedLocations = { subScreen = BusinessSettingsSubScreen.MANAGED_LIST },
-                onOpenSubmissions = { subScreen = BusinessSettingsSubScreen.SUBMISSION_LIST },
+                onOpenSubmissions = {
+                    subScreen = if (isAdmin) {
+                        BusinessSettingsSubScreen.ADMIN_MODERATION_LIST
+                    } else {
+                        BusinessSettingsSubScreen.SUBMISSION_LIST
+                    }
+                },
                 onOpenHistory = { subScreen = BusinessSettingsSubScreen.HISTORY },
                 modifier = modifier,
             )
@@ -261,6 +489,16 @@ fun BusinessVenueSettingsScreen(
                     selectedVenueId = venue.id
                     subScreen = BusinessSettingsSubScreen.MANAGED_DETAIL
                 },
+                isAdmin = isAdmin,
+                onAddVenueClick = if (isAdmin) {
+                    {
+                        editingVenueId = null
+                        formReturnSubScreen = BusinessSettingsSubScreen.MANAGED_LIST
+                        subScreen = BusinessSettingsSubScreen.SUBMISSION_FORM
+                    }
+                } else {
+                    null
+                },
                 modifier = modifier,
             )
         }
@@ -270,6 +508,7 @@ fun BusinessVenueSettingsScreen(
             if (venue != null) {
                 BusinessManagedVenueDetailScreen(
                     venue = venue,
+                    isAdmin = isAdmin,
                     onBack = handleInternalBack,
                     onEditVenue = { target ->
                         editingVenueId = target.id
@@ -301,6 +540,11 @@ fun BusinessVenueSettingsScreen(
                     selectedVenueId = submission.id
                     subScreen = BusinessSettingsSubScreen.SUBMISSION_DETAIL
                 },
+                claims = myClaims,
+                isClaimsLoading = isLoadingClaims,
+                claimsErrorMessage = claimsError,
+                onRetryClaims = { claimsRetryNonce++ },
+                currentBusinessName = currentBusinessName,
                 modifier = modifier,
             )
         }
@@ -308,11 +552,16 @@ fun BusinessVenueSettingsScreen(
         BusinessSettingsSubScreen.SUBMISSION_FORM -> {
             BusinessVenueFormScreen(
                 editingVenue = editingVenue,
+                isAdmin = isAdmin,
                 onBack = handleInternalBack,
                 onSubmitted = {
                     editingVenueId = null
                     selectedVenueId = null
-                    subScreen = BusinessSettingsSubScreen.SUBMISSION_LIST
+                    subScreen = if (isAdmin) {
+                        BusinessSettingsSubScreen.MANAGED_LIST
+                    } else {
+                        BusinessSettingsSubScreen.SUBMISSION_LIST
+                    }
                 },
                 modifier = modifier,
             )
@@ -338,6 +587,64 @@ fun BusinessVenueSettingsScreen(
             }
         }
 
+        BusinessSettingsSubScreen.ADMIN_MODERATION_LIST -> {
+            AdminVenueModerationListScreen(
+                pendingRequests = pendingRequests,
+                isLoading = isLoadingPendingRequests,
+                errorMessage = pendingRequestsError,
+                onRetry = { pendingRequestsRetryNonce++ },
+                onBack = handleInternalBack,
+                onSelectRequest = { request ->
+                    adminModerationTab = 0
+                    selectedPendingRequestId = request.id
+                    subScreen = BusinessSettingsSubScreen.ADMIN_MODERATION_DETAIL
+                },
+                pendingClaims = pendingAdminClaims,
+                isClaimsLoading = isLoadingClaims,
+                claimsErrorMessage = claimsError,
+                onRetryClaims = { claimsRetryNonce++ },
+                onSelectClaim = { claim ->
+                    adminModerationTab = 1
+                    selectedAdminClaimId = claim.id
+                    subScreen = BusinessSettingsSubScreen.ADMIN_CLAIM_DETAIL
+                },
+                initialSelectedTab = adminModerationTab,
+                modifier = modifier,
+            )
+        }
+
+        BusinessSettingsSubScreen.ADMIN_MODERATION_DETAIL -> {
+            val request = selectedPendingRequest
+            if (request != null) {
+                AdminVenueModerationDetailScreen(
+                    request = request,
+                    onBack = handleInternalBack,
+                    onModerationCompleted = {
+                        selectedPendingRequestId = null
+                        adminModerationTab = 0
+                        subScreen = BusinessSettingsSubScreen.ADMIN_MODERATION_LIST
+                    },
+                    modifier = modifier,
+                )
+            }
+        }
+
+        BusinessSettingsSubScreen.ADMIN_CLAIM_DETAIL -> {
+            val claim = selectedAdminClaim
+            if (claim != null) {
+                AdminVenueClaimDetailScreen(
+                    claim = claim,
+                    onBack = handleInternalBack,
+                    onModerationCompleted = {
+                        selectedAdminClaimId = null
+                        adminModerationTab = 1
+                        subScreen = BusinessSettingsSubScreen.ADMIN_MODERATION_LIST
+                    },
+                    modifier = modifier,
+                )
+            }
+        }
+
         BusinessSettingsSubScreen.HISTORY -> {
             BusinessHistoryScreen(
                 histories = histories,
@@ -345,6 +652,7 @@ fun BusinessVenueSettingsScreen(
                 errorMessage = historiesError,
                 onRetry = { historiesRetryNonce++ },
                 onBack = handleInternalBack,
+                isAdmin = isAdmin,
                 modifier = modifier,
             )
         }
@@ -353,9 +661,9 @@ fun BusinessVenueSettingsScreen(
 
 @Composable
 private fun BusinessVenueSettingsHubContent(
-    activeCount: Int,
+    isAdmin: Boolean,
     submissionCount: Int,
-    historyCount: Int,
+    pendingModerationCount: Int,
     isLoading: Boolean,
     errorMessage: String?,
     onRetry: () -> Unit,
@@ -395,7 +703,7 @@ private fun BusinessVenueSettingsHubContent(
         Spacer(Modifier.height(22.dp))
 
         Text(
-            text = "Venue Settings",
+            text = if (isAdmin) "Kelola Venue" else "Venue Settings",
             color = Color.White,
             fontFamily = Poppins,
             fontWeight = FontWeight.Bold,
@@ -403,7 +711,11 @@ private fun BusinessVenueSettingsHubContent(
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "Kelola lokasi olahraga bisnis Anda di peta OlahragaKuy",
+            text = if (isAdmin) {
+                "Kelola seluruh lokasi olahraga aktif, tinjau pengajuan, dan pantau riwayat moderasi"
+            } else {
+                "Kelola lokasi olahraga bisnis Anda di peta OlahragaKuy"
+            },
             color = HomeText.copy(alpha = 0.78f),
             fontFamily = Poppins,
             fontSize = 13.5.sp,
@@ -447,32 +759,62 @@ private fun BusinessVenueSettingsHubContent(
         Spacer(Modifier.height(24.dp))
 
         Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            VenueSettingsMenuCard(
-                icon = Icons.Rounded.EditLocationAlt,
-                title = "Atur Lokasi",
-                subtitle = "Lihat, ubah, atau nonaktifkan lokasi yang sudah aktif di peta.",
-                badgeCount = activeCount,
-                accentColor = HomeOrange,
-                onClick = onOpenManagedLocations,
-            )
+            if (isAdmin) {
+                VenueSettingsMenuCard(
+                    icon = Icons.Rounded.EditLocationAlt,
+                    title = "Atur & Tambah Lokasi",
+                    subtitle = "Kelola seluruh lokasi aktif di peta & tambah lokasi baru langsung aktif.",
+                    badgeCount = null,
+                    accentColor = HomeOrange,
+                    onClick = onOpenManagedLocations,
+                )
 
-            VenueSettingsMenuCard(
-                icon = Icons.Rounded.AddLocationAlt,
-                title = "Pengajuan Lokasi",
-                subtitle = "Ajukan lokasi olahraga baru atau pantau status persetujuan Admin.",
-                badgeCount = submissionCount,
-                accentColor = HomeOrange,
-                onClick = onOpenSubmissions,
-            )
+                VenueSettingsMenuCard(
+                    icon = Icons.AutoMirrored.Rounded.FactCheck,
+                    title = "Permintaan Lokasi",
+                    subtitle = "Tinjau, setujui (ACC), atau tolak pengajuan lokasi dari akun bisnis.",
+                    badgeCount = pendingModerationCount.takeIf { it > 0 },
+                    accentColor = HomeOrange,
+                    activeBadgeColor = AdminPendingBadgeRed,
+                    onClick = onOpenSubmissions,
+                )
 
-            VenueSettingsMenuCard(
-                icon = Icons.Rounded.History,
-                title = "History Pengajuan",
-                subtitle = "Catatan kronologis seluruh pengajuan, persetujuan, dan perubahan.",
-                badgeCount = historyCount,
-                accentColor = Color.White,
-                onClick = onOpenHistory,
-            )
+                VenueSettingsMenuCard(
+                    icon = Icons.Rounded.History,
+                    title = "History Moderasi",
+                    subtitle = "Riwayat seluruh aktivitas moderasi, persetujuan, dan CRUD lokasi.",
+                    badgeCount = null,
+                    accentColor = Color.White,
+                    onClick = onOpenHistory,
+                )
+            } else {
+                VenueSettingsMenuCard(
+                    icon = Icons.Rounded.EditLocationAlt,
+                    title = "Atur Lokasi",
+                    subtitle = "Lihat, ubah, atau nonaktifkan lokasi yang sudah aktif di peta.",
+                    badgeCount = null,
+                    accentColor = HomeOrange,
+                    onClick = onOpenManagedLocations,
+                )
+
+                VenueSettingsMenuCard(
+                    icon = Icons.Rounded.AddLocationAlt,
+                    title = "Pengajuan Lokasi",
+                    subtitle = "Ajukan lokasi olahraga baru atau pantau status persetujuan Admin.",
+                    badgeCount = submissionCount.takeIf { it > 0 },
+                    accentColor = HomeOrange,
+                    onClick = onOpenSubmissions,
+                )
+
+                VenueSettingsMenuCard(
+                    icon = Icons.Rounded.History,
+                    title = "History Pengajuan",
+                    subtitle = "Catatan kronologis seluruh pengajuan, persetujuan, dan perubahan.",
+                    badgeCount = null,
+                    accentColor = Color.White,
+                    onClick = onOpenHistory,
+                )
+            }
         }
 
         Spacer(Modifier.height(28.dp))
@@ -484,10 +826,11 @@ private fun VenueSettingsMenuCard(
     icon: ImageVector,
     title: String,
     subtitle: String,
-    badgeCount: Int,
+    badgeCount: Int? = null,
     accentColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    activeBadgeColor: Color = HomeOrange,
 ) {
     Box(
         modifier = modifier
@@ -538,19 +881,20 @@ private fun VenueSettingsMenuCard(
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp,
                     )
-                    Surface(
-                        shape = CircleShape,
-                        color = if (badgeCount > 0) HomeOrange else HomeNavy.copy(alpha = 0.7f),
-                        border = if (badgeCount > 0) null else BorderStroke(1.dp, HomeBlue),
-                    ) {
-                        Text(
-                            text = badgeCount.toString(),
-                            color = Color.White,
-                            fontFamily = Poppins,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.5.sp,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                        )
+                    if (badgeCount != null && badgeCount > 0) {
+                        Surface(
+                            shape = CircleShape,
+                            color = activeBadgeColor,
+                        ) {
+                            Text(
+                                text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                                color = Color.White,
+                                fontFamily = Poppins,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.5.sp,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
                     }
                 }
 
@@ -575,7 +919,7 @@ private fun VenueSettingsMenuCard(
     }
 }
 
-@Preview(name = "Venue Settings Hub", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Venue Settings Hub - Business", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun BusinessVenueSettingsScreenPreview() {
     OlahragaKuyTheme {
@@ -583,6 +927,24 @@ private fun BusinessVenueSettingsScreenPreview() {
             onBack = {},
             previewVenues = SampleBusinessVenues,
             previewHistories = SampleVenueHistories,
+            previewPendingClaims = SampleVenueClaimRequests,
+        )
+    }
+}
+
+@Preview(name = "Kelola Venue Hub - Admin", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun BusinessVenueSettingsAdminPreview() {
+    OlahragaKuyTheme {
+        BusinessVenueSettingsScreen(
+            onBack = {},
+            isAdmin = true,
+            previewVenues = SampleBusinessVenues,
+            previewHistories = SampleVenueHistories,
+            previewPendingRequests = SampleVenueLocationRequests,
+            previewPendingClaims = SampleVenueClaimRequests.filter {
+                it.status == VenueClaimRequestStatus.PENDING
+            },
         )
     }
 }
