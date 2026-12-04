@@ -19,12 +19,18 @@ import java.util.Locale
 
 const val BUSINESS_VENUES_COLLECTION = "venues"
 const val VENUE_HISTORIES_COLLECTION = "venue_histories"
+const val BUSINESS_NAME_REQUESTS_COLLECTION = "business_name_requests"
+
+const val PENDING_EDIT_STATUS_PENDING = "pending"
+const val PENDING_EDIT_STATUS_REJECTED = "rejected"
 
 const val ACCOUNT_ROLE_MEMBER = "member"
 const val ACCOUNT_ROLE_BUSINESS = "business"
 const val ACCOUNT_ROLE_ADMIN = "admin"
 
 const val BUSINESS_NAME_MAX_LENGTH = 100
+const val BUSINESS_NAME_REQUEST_REASON_MAX_LENGTH = 300
+const val BUSINESS_NAME_REJECTION_REASON_MAX_LENGTH = 500
 const val BUSINESS_VENUE_NAME_MIN_LENGTH = 3
 const val BUSINESS_VENUE_NAME_MAX_LENGTH = 100
 const val BUSINESS_VENUE_CATEGORY_MAX_LENGTH = 60
@@ -118,6 +124,23 @@ enum class VenueHistoryStatusFilter(val label: String) {
     REJECTED("Ditolak"),
 }
 
+/** Draft perubahan lokasi aktif milik akun bisnis yang menunggu persetujuan Admin. */
+data class BusinessVenuePendingEdit(
+    val name: String,
+    val sportCategory: String,
+    val shortDescription: String,
+    val description: String,
+    val imageUrl: String,
+    val latitude: Double,
+    val longitude: Double,
+    val address: String = "",
+    val operatingHours: String = "",
+    val submittedAtMillis: Long = 0L,
+) {
+    val coordinate: GeoCoordinate
+        get() = GeoCoordinate(latitude = latitude, longitude = longitude)
+}
+
 /** Model venue milik akun bisnis dari koleksi Firestore `venues`. */
 data class BusinessVenueItem(
     val id: String,
@@ -138,9 +161,22 @@ data class BusinessVenueItem(
     val approvedAtMillis: Long = 0L,
     val updatedAtMillis: Long = 0L,
     val operatingHours: String = "",
+    val hasPendingEdit: Boolean = false,
+    val pendingEditStatus: String = "",
+    val pendingEditRejectionReason: String = "",
+    val pendingEdit: BusinessVenuePendingEdit? = null,
 ) {
     val coordinate: GeoCoordinate
         get() = GeoCoordinate(latitude = latitude, longitude = longitude)
+
+    val isActiveWithPendingEdit: Boolean
+        get() = approvalStatus == BusinessVenueApprovalStatus.APPROVED && isActive && hasPendingEdit
+
+    val isActiveWithRejectedEdit: Boolean
+        get() = approvalStatus == BusinessVenueApprovalStatus.APPROVED &&
+            isActive &&
+            !hasPendingEdit &&
+            pendingEditStatus.equals(PENDING_EDIT_STATUS_REJECTED, ignoreCase = true)
 }
 
 /** Ringkasan jumlah status venue milik akun bisnis untuk ditampilkan di Profil. */
@@ -153,17 +189,17 @@ data class BusinessVenueSummary(
         get() = activeCount + pendingCount + rejectedCount
 }
 
-/** Menghitung ringkasan jumlah venue aktif, menunggu ACC, dan ditolak secara murni. */
+/** Menghitung ringkasan jumlah venue aktif, menunggu ACC (termasuk draft edit), dan ditolak. */
 fun summarizeBusinessVenues(items: List<BusinessVenueItem>): BusinessVenueSummary =
     BusinessVenueSummary(
         activeCount = items.count {
             it.approvalStatus == BusinessVenueApprovalStatus.APPROVED && it.isActive
         },
         pendingCount = items.count {
-            it.approvalStatus == BusinessVenueApprovalStatus.PENDING
+            it.approvalStatus == BusinessVenueApprovalStatus.PENDING || it.isActiveWithPendingEdit
         },
         rejectedCount = items.count {
-            it.approvalStatus == BusinessVenueApprovalStatus.REJECTED
+            it.approvalStatus == BusinessVenueApprovalStatus.REJECTED || it.isActiveWithRejectedEdit
         },
     )
 
@@ -332,6 +368,9 @@ fun validateBusinessVenueForm(
 
 /**
  * Payload pembaruan `users/{uid}` saat beralih ke Akun Bisnis (`role = "business"`).
+ * Hanya menyertakan key `"businessName"` apabila [businessName] baru diberikan (saat aktivasi
+ * pertama). Jika nama bisnis sudah terkunci sebelumnya, kirim `null`/kosong agar key
+ * `"businessName"` tidak dikirim dan lolos aturan lock di `firestore.rules`.
  */
 fun buildSwitchToBusinessRolePayload(
     businessName: String? = null,
@@ -394,8 +433,8 @@ fun buildCreateBusinessVenuePayload(
 }
 
 /**
- * Payload pembaruan dokumen `venues/{venueId}` saat pemilik mengedit lokasi aktif
- * atau mengajukan ulang lokasi yang ditolak.
+ * Payload pembaruan dokumen `venues/{venueId}` saat pemilik mengedit ulang lokasi baru
+ * yang berstatus `pending` atau `rejected` (`isActive = false`).
  *
  * Selalu memindahkan status ke `pending` (`isActive = false`) dan menghapus metadata
  * persetujuan/penolakan sebelumnya melalui [FieldValue.delete].
@@ -438,11 +477,67 @@ fun buildEditAndResubmitBusinessVenuePayload(
 }
 
 /**
+ * Payload pengajuan edit draft (`pendingEdit`) pada lokasi aktif (`approved`, `isActive == true`).
+ * Field utama venue live tidak disentuh sama sekali agar tetap tampil di peta sambil menunggu ACC Admin.
+ */
+fun buildSubmitPendingEditVenuePayload(
+    input: BusinessVenueFormInput,
+): Map<String, Any> {
+    val coord = requireNotNull(input.coordinate) { "Koordinat lokasi wajib diisi." }
+    val cleanName = input.name.trim().take(BUSINESS_VENUE_NAME_MAX_LENGTH)
+    val cleanCategory = canonicalBusinessCategory(input.sportCategory)
+    val cleanDescription = input.description.trim().take(BUSINESS_VENUE_DESC_MAX_LENGTH)
+    val cleanShort = buildShortDescription(null, cleanDescription).take(300)
+    val cleanAddress = input.address.trim().take(BUSINESS_VENUE_ADDRESS_MAX_LENGTH)
+    val cleanOperatingHours = normalizeOperatingHours(input.operatingHours)
+    val cleanImageUrl = input.imageUrl.trim().take(BUSINESS_VENUE_IMAGE_URL_MAX_LENGTH)
+
+    val pendingEditMap = mapOf<String, Any>(
+        "name" to cleanName,
+        "sportCategory" to cleanCategory,
+        "shortDescription" to cleanShort,
+        "description" to cleanDescription,
+        "imageUrl" to cleanImageUrl,
+        "latitude" to coord.latitude,
+        "longitude" to coord.longitude,
+        "location" to GeoPoint(coord.latitude, coord.longitude),
+        "address" to cleanAddress,
+        "operatingHours" to cleanOperatingHours,
+        "submittedAt" to FieldValue.serverTimestamp(),
+    )
+
+    return mapOf(
+        "pendingEdit" to pendingEditMap,
+        "hasPendingEdit" to true,
+        "pendingEditStatus" to PENDING_EDIT_STATUS_PENDING,
+        "pendingEditRejectionReason" to FieldValue.delete(),
+        "updatedAt" to FieldValue.serverTimestamp(),
+    )
+}
+
+/**
+ * Payload pembatalan draft edit (`Cancel Edit`) pada lokasi aktif oleh akun bisnis.
+ * Menghapus draft `pendingEdit` dan membiarkan data lokasi aktif tetap utuh.
+ */
+fun buildCancelPendingEditVenuePayload(): Map<String, Any> = mapOf(
+    "hasPendingEdit" to false,
+    "pendingEdit" to FieldValue.delete(),
+    "pendingEditStatus" to FieldValue.delete(),
+    "pendingEditRejectionReason" to FieldValue.delete(),
+    "updatedAt" to FieldValue.serverTimestamp(),
+)
+
+/**
  * Payload soft delete dokumen `venues/{venueId}` oleh pemilik bisnis.
+ * Sekaligus membersihkan draft `pendingEdit` (jika ada) agar tidak tersisa di antrean moderasi.
  */
 fun buildSoftDeleteBusinessVenuePayload(): Map<String, Any> = mapOf(
     "isActive" to false,
     "approvalStatus" to BusinessVenueApprovalStatus.DELETED.firestoreValue,
+    "hasPendingEdit" to false,
+    "pendingEdit" to FieldValue.delete(),
+    "pendingEditStatus" to FieldValue.delete(),
+    "pendingEditRejectionReason" to FieldValue.delete(),
     "updatedAt" to FieldValue.serverTimestamp(),
 )
 
@@ -526,6 +621,12 @@ fun parseBusinessVenueFromMap(
     val updatedAtMillis = parseMillis(data["updatedAt"]).let { updated ->
         if (updated > 0L) updated else createdAtMillis
     }
+    val hasPendingEdit = parseBoolean(data["hasPendingEdit"], defaultValue = false)
+    val pendingEditStatus = firstNonBlank(data["pendingEditStatus"])
+        ?.lowercase(Locale.ROOT)
+        .orEmpty()
+    val pendingEditRejectionReason = firstNonBlank(data["pendingEditRejectionReason"]).orEmpty()
+    val pendingEdit = parseBusinessVenuePendingEditFromMap(data["pendingEdit"])
 
     return BusinessVenueItem(
         id = cleanId,
@@ -546,6 +647,54 @@ fun parseBusinessVenueFromMap(
         approvedAtMillis = approvedAtMillis,
         updatedAtMillis = updatedAtMillis,
         operatingHours = operatingHours,
+        hasPendingEdit = hasPendingEdit,
+        pendingEditStatus = pendingEditStatus,
+        pendingEditRejectionReason = pendingEditRejectionReason,
+        pendingEdit = pendingEdit,
+    )
+}
+
+/**
+ * Parser defensif untuk sub-map `pendingEdit` pada dokumen `venues/{venueId}`.
+ */
+fun parseBusinessVenuePendingEditFromMap(raw: Any?): BusinessVenuePendingEdit? {
+    val rawMap = raw as? Map<*, *> ?: return null
+    val data = rawMap.entries.associate { (k, v) -> k.toString() to v }
+    val name = firstNonBlank(data["name"], data["title"], data["venueName"]) ?: return null
+    val coordinate = extractBusinessCoordinate(data) ?: return null
+
+    val sportCategory = firstNonBlank(
+        data["sportCategory"],
+        data["category"],
+        data["sport"],
+    ) ?: "Olahraga"
+    val description = firstNonBlank(data["description"], data["desc"]).orEmpty()
+    val shortDescription = buildShortDescription(
+        shortDescription = firstNonBlank(data["shortDescription"], data["summary"]),
+        description = description.ifEmpty { "$name - $sportCategory" },
+    )
+    val imageUrl = firstNonBlank(
+        data["imageUrl"],
+        data["photoUrl"],
+        data["image"],
+    ).orEmpty()
+    val address = firstNonBlank(data["address"], data["alamat"]).orEmpty()
+    val operatingHours = normalizeOperatingHours(
+        firstNonBlank(data["operatingHours"]).orEmpty(),
+    )
+    val submittedAtMillis = parseMillis(data["submittedAt"])
+
+    return BusinessVenuePendingEdit(
+        name = name,
+        sportCategory = sportCategory,
+        shortDescription = shortDescription,
+        description = description.ifEmpty { shortDescription },
+        imageUrl = imageUrl,
+        latitude = coordinate.latitude,
+        longitude = coordinate.longitude,
+        address = address,
+        operatingHours = operatingHours,
+        submittedAtMillis = submittedAtMillis,
     )
 }
 
@@ -594,18 +743,204 @@ fun filterApprovedActiveVenues(
             .thenBy { it.name.lowercase(Locale.ROOT) },
     )
 
-/** Menyaring venue milik sendiri yang berstatus `pending` atau `rejected` (untuk `Pengajuan Lokasi`). */
+/**
+ * Menyaring venue milik sendiri yang masuk tab `Pengajuan Lokasi`:
+ * - Pengajuan venue baru berstatus `pending` atau `rejected`
+ * - Venue aktif (`approved` & `isActive`) yang memiliki draft edit (`hasPendingEdit == true`
+ *   atau `pendingEditStatus == "rejected"`).
+ */
 fun filterPendingOrRejectedVenues(
     items: List<BusinessVenueItem>,
 ): List<BusinessVenueItem> = items
     .filter {
         it.approvalStatus == BusinessVenueApprovalStatus.PENDING ||
-            it.approvalStatus == BusinessVenueApprovalStatus.REJECTED
+            it.approvalStatus == BusinessVenueApprovalStatus.REJECTED ||
+            it.isActiveWithPendingEdit ||
+            it.isActiveWithRejectedEdit
     }
     .sortedWith(
-        compareByDescending<BusinessVenueItem> { maxOf(it.updatedAtMillis, it.createdAtMillis) }
-            .thenBy { it.name.lowercase(Locale.ROOT) },
+        compareByDescending<BusinessVenueItem> {
+            maxOf(it.pendingEdit?.submittedAtMillis ?: 0L, it.updatedAtMillis, it.createdAtMillis)
+        }.thenBy { it.name.lowercase(Locale.ROOT) },
     )
+
+/** Status moderasi pengajuan ubah nama bisnis pada koleksi `business_name_requests`. */
+enum class BusinessNameRequestStatus(val firestoreValue: String) {
+    PENDING("PENDING"),
+    APPROVED("APPROVED"),
+    REJECTED("REJECTED"),
+    ;
+
+    companion object {
+        fun fromFirestoreValue(raw: String?): BusinessNameRequestStatus? {
+            val normalized = raw?.trim()?.uppercase(Locale.ROOT).orEmpty()
+            return entries.firstOrNull { it.firestoreValue == normalized }
+        }
+    }
+}
+
+/** Model satu dokumen pengajuan ubah nama bisnis pada koleksi `business_name_requests`. */
+data class BusinessNameChangeRequest(
+    val id: String,
+    val userId: String,
+    val userDisplayName: String = "",
+    val currentBusinessName: String,
+    val requestedBusinessName: String,
+    val reason: String = "",
+    val status: BusinessNameRequestStatus = BusinessNameRequestStatus.PENDING,
+    val rejectionReason: String = "",
+    val reviewedByUid: String = "",
+    val reviewedByName: String = "",
+    val createdAtMillis: Long = 0L,
+    val updatedAtMillis: Long = 0L,
+)
+
+/** Hasil validasi input form pengajuan ubah nama bisnis. */
+data class BusinessNameChangeValidationResult(
+    val requestedNameError: String? = null,
+    val reasonError: String? = null,
+) {
+    val firstError: String?
+        get() = requestedNameError ?: reasonError
+
+    val isValid: Boolean
+        get() = firstError == null
+}
+
+/**
+ * Memvalidasi input pengajuan ubah nama bisnis secara murni:
+ * wajib diisi, maks 100 karakter, tidak boleh sama (case-insensitive) dengan nama saat ini,
+ * dan alasan opsional maks 300 karakter.
+ */
+fun validateBusinessNameChangeInput(
+    currentName: String,
+    requestedName: String,
+    reason: String = "",
+): BusinessNameChangeValidationResult {
+    val cleanCurrent = currentName.trim()
+    val cleanRequested = requestedName.trim()
+    val cleanReason = reason.trim()
+
+    val requestedNameError = when {
+        cleanRequested.isEmpty() -> "Nama bisnis baru wajib diisi."
+        cleanRequested.length > BUSINESS_NAME_MAX_LENGTH ->
+            "Nama bisnis maksimal $BUSINESS_NAME_MAX_LENGTH karakter."
+        cleanCurrent.isNotEmpty() && cleanRequested.equals(cleanCurrent, ignoreCase = true) ->
+            "Nama bisnis baru harus berbeda dari nama bisnis saat ini."
+        else -> null
+    }
+
+    val reasonError = if (cleanReason.length > BUSINESS_NAME_REQUEST_REASON_MAX_LENGTH) {
+        "Alasan perubahan maksimal $BUSINESS_NAME_REQUEST_REASON_MAX_LENGTH karakter."
+    } else {
+        null
+    }
+
+    return BusinessNameChangeValidationResult(
+        requestedNameError = requestedNameError,
+        reasonError = reasonError,
+    )
+}
+
+/** Parser defensif dokumen Firestore pada koleksi `business_name_requests`. */
+fun parseBusinessNameRequestFromMap(
+    id: String,
+    data: Map<String, Any?>,
+): BusinessNameChangeRequest? {
+    val cleanId = id.trim()
+    if (cleanId.isEmpty()) return null
+
+    val userId = firstNonBlank(data["userId"]).orEmpty()
+    if (userId.isEmpty()) return null
+
+    val currentBusinessName = firstNonBlank(data["currentBusinessName"]) ?: return null
+    val requestedBusinessName = firstNonBlank(data["requestedBusinessName"]) ?: return null
+    val status = BusinessNameRequestStatus.fromFirestoreValue(firstNonBlank(data["status"]))
+        ?: BusinessNameRequestStatus.PENDING
+    val userDisplayName = firstNonBlank(data["userDisplayName"]).orEmpty()
+    val reason = firstNonBlank(data["reason"]).orEmpty()
+    val rejectionReason = firstNonBlank(data["rejectionReason"]).orEmpty()
+    val reviewedByUid = firstNonBlank(data["reviewedByUid"]).orEmpty()
+    val reviewedByName = firstNonBlank(data["reviewedByName"]).orEmpty()
+    val createdAtMillis = parseMillis(data["createdAt"])
+    val updatedAtMillis = parseMillis(data["updatedAt"]).let { updated ->
+        if (updated > 0L) updated else createdAtMillis
+    }
+
+    return BusinessNameChangeRequest(
+        id = cleanId,
+        userId = userId,
+        userDisplayName = userDisplayName,
+        currentBusinessName = currentBusinessName,
+        requestedBusinessName = requestedBusinessName,
+        reason = reason,
+        status = status,
+        rejectionReason = rejectionReason,
+        reviewedByUid = reviewedByUid,
+        reviewedByName = reviewedByName,
+        createdAtMillis = createdAtMillis,
+        updatedAtMillis = updatedAtMillis,
+    )
+}
+
+/** Mengurutkan daftar pengajuan ubah nama bisnis dari terbaru ke terlama di sisi klien. */
+fun sortBusinessNameRequestsNewestFirst(
+    items: List<BusinessNameChangeRequest>,
+): List<BusinessNameChangeRequest> = items.sortedWith(
+    compareByDescending<BusinessNameChangeRequest> { maxOf(it.createdAtMillis, it.updatedAtMillis) }
+        .thenByDescending { it.id },
+)
+
+/** Payload pembuatan pengajuan baru pada `business_name_requests/{requestId}` oleh akun bisnis. */
+fun buildCreateBusinessNameRequestPayload(
+    userId: String,
+    userDisplayName: String,
+    currentBusinessName: String,
+    requestedBusinessName: String,
+    reason: String = "",
+): Map<String, Any> {
+    val cleanDisplayName = userDisplayName.trim().take(BUSINESS_NAME_MAX_LENGTH)
+    val cleanReason = reason.trim().take(BUSINESS_NAME_REQUEST_REASON_MAX_LENGTH)
+    return buildMap {
+        put("userId", userId.trim().take(128))
+        if (cleanDisplayName.isNotEmpty()) {
+            put("userDisplayName", cleanDisplayName)
+        }
+        put("currentBusinessName", currentBusinessName.trim().take(BUSINESS_NAME_MAX_LENGTH))
+        put("requestedBusinessName", requestedBusinessName.trim().take(BUSINESS_NAME_MAX_LENGTH))
+        if (cleanReason.isNotEmpty()) {
+            put("reason", cleanReason)
+        }
+        put("status", BusinessNameRequestStatus.PENDING.firestoreValue)
+        put("createdAt", FieldValue.serverTimestamp())
+        put("updatedAt", FieldValue.serverTimestamp())
+    }
+}
+
+/** Payload persetujuan (ACC) pengajuan ubah nama bisnis oleh Admin. */
+fun buildApproveBusinessNameRequestPayload(
+    adminUid: String,
+    adminName: String,
+): Map<String, Any> = mapOf(
+    "status" to BusinessNameRequestStatus.APPROVED.firestoreValue,
+    "reviewedByUid" to adminUid.trim().take(128),
+    "reviewedByName" to adminName.trim().ifEmpty { "Admin" }.take(BUSINESS_NAME_MAX_LENGTH),
+    "rejectionReason" to FieldValue.delete(),
+    "updatedAt" to FieldValue.serverTimestamp(),
+)
+
+/** Payload penolakan pengajuan ubah nama bisnis oleh Admin dengan alasan wajib. */
+fun buildRejectBusinessNameRequestPayload(
+    adminUid: String,
+    adminName: String,
+    rejectionReason: String,
+): Map<String, Any> = mapOf(
+    "status" to BusinessNameRequestStatus.REJECTED.firestoreValue,
+    "reviewedByUid" to adminUid.trim().take(128),
+    "reviewedByName" to adminName.trim().ifEmpty { "Admin" }.take(BUSINESS_NAME_MAX_LENGTH),
+    "rejectionReason" to rejectionReason.trim().take(BUSINESS_NAME_REJECTION_REASON_MAX_LENGTH),
+    "updatedAt" to FieldValue.serverTimestamp(),
+)
 
 /** Mengurutkan riwayat pengajuan dari yang terbaru ke terlama di sisi klien. */
 fun sortHistoriesNewestFirst(

@@ -38,6 +38,7 @@ import com.example.olahragakuy.pages.LoginScreen
 import com.example.olahragakuy.pages.OpeningScreen
 import com.example.olahragakuy.pages.RegisterScreen
 import com.example.olahragakuy.pages.business.ACCOUNT_ROLE_MEMBER
+import com.example.olahragakuy.pages.business.AdminBusinessNameModerationScreen
 import com.example.olahragakuy.pages.business.BusinessVenueSettingsScreen
 import com.example.olahragakuy.pages.business.isAdminRole
 import com.example.olahragakuy.pages.business.isBusinessRole
@@ -848,6 +849,11 @@ fun AuthNavigation(
                         launchSingleTop = true
                     }
                 },
+                onOpenAdminBusinessNameRequests = {
+                    navController.navigate("admin_business_name_requests") {
+                        launchSingleTop = true
+                    }
+                },
                 onOpenVenueSettings = navigateToBusinessVenueSettings,
                 onRoleChanged = { newRole ->
                     currentUserRole = normalizeAccountRole(newRole)
@@ -869,6 +875,11 @@ fun AuthNavigation(
         }
         composable("admin_dashboard_report") {
             AdminDashboardReportScreen(
+                onBack = { navController.popBackStack() },
+            )
+        }
+        composable("admin_business_name_requests") {
+            AdminBusinessNameModerationScreen(
                 onBack = { navController.popBackStack() },
             )
         }

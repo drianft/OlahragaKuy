@@ -403,14 +403,32 @@ service cloud.firestore {
       function validSelfBusinessRoleSwitch() {
         let next = request.resource.data;
         let changed = next.diff(resource.data).affectedKeys();
+        let prevBusinessName = resource.data.get('businessName', '');
         return isOwner(userId)
           && resource.data.get('role', 'member') != 'admin'
           && changed.hasOnly(['role', 'businessName', 'businessActivatedAt', 'updatedAt'])
           && 'role' in next
           && next.role in ['member', 'business']
-          && (!('businessName' in next) || (next.businessName is string && next.businessName.size() <= 100))
+          && (!changed.hasAny(['businessName'])
+            || (prevBusinessName == ''
+              && next.businessName is string
+              && next.businessName.size() >= 1
+              && next.businessName.size() <= 100))
           && (!('businessActivatedAt' in next) || next.businessActivatedAt is timestamp)
           && (!changed.hasAny(['businessActivatedAt']) || next.businessActivatedAt == request.time)
+          && 'updatedAt' in next
+          && next.updatedAt is timestamp
+          && next.updatedAt == request.time;
+      }
+
+      function validAdminBusinessNameUpdate() {
+        let next = request.resource.data;
+        return isAdmin()
+          && next.diff(resource.data).affectedKeys().hasOnly(['businessName', 'updatedAt'])
+          && 'businessName' in next
+          && next.businessName is string
+          && next.businessName.size() >= 1
+          && next.businessName.size() <= 100
           && 'updatedAt' in next
           && next.updatedAt is timestamp
           && next.updatedAt == request.time;
@@ -430,6 +448,7 @@ service cloud.firestore {
             'guidedHighestUnlockedDay', 'guidedCompletedDays', 'updatedAt'
           ]))
         || validSelfBusinessRoleSwitch()
+        || validAdminBusinessNameUpdate()
         || validFollowerCountUpdate();
       allow delete: if false;
 
@@ -782,6 +801,40 @@ service cloud.firestore {
       allow delete: if isAdmin() && isNotSelfReportedReport();
     }
 
+    function isValidPendingEditMapShape(edit) {
+      return edit is map
+        && edit.keys().hasAll([
+          'name', 'sportCategory', 'description',
+          'latitude', 'longitude', 'submittedAt'
+        ])
+        && edit.keys().hasOnly([
+          'name', 'sportCategory', 'shortDescription', 'description',
+          'imageUrl', 'latitude', 'longitude', 'location',
+          'address', 'operatingHours', 'submittedAt'
+        ])
+        && edit.name is string
+        && edit.name.size() >= 3
+        && edit.name.size() <= 100
+        && edit.sportCategory is string
+        && edit.sportCategory.size() > 0
+        && edit.sportCategory.size() <= 60
+        && (!('shortDescription' in edit) || (edit.shortDescription is string && edit.shortDescription.size() <= 300))
+        && edit.description is string
+        && edit.description.size() >= 10
+        && edit.description.size() <= 1000
+        && (!('imageUrl' in edit) || (edit.imageUrl is string && edit.imageUrl.size() <= 1000))
+        && edit.latitude is number
+        && edit.latitude >= -90
+        && edit.latitude <= 90
+        && edit.longitude is number
+        && edit.longitude >= -180
+        && edit.longitude <= 180
+        && (!('location' in edit) || edit.location is latlng)
+        && (!('address' in edit) || (edit.address is string && edit.address.size() <= 200))
+        && (!('operatingHours' in edit) || (edit.operatingHours is string && edit.operatingHours.size() <= 100))
+        && edit.submittedAt is timestamp;
+    }
+
     function isValidVenueWrite(data) {
       return hasRequiredFields([
           'name', 'sportCategory', 'description',
@@ -789,11 +842,12 @@ service cloud.firestore {
         ])
         && hasOnlyAllowedFields([
           'name', 'sportCategory', 'shortDescription', 'description',
-          'imageUrl', 'latitude', 'longitude', 'address', 'operatingHours',
+          'imageUrl', 'latitude', 'longitude', 'location', 'address', 'operatingHours',
           'isActive', 'createdBy', 'ownerName', 'approvalStatus',
           'createdAt', 'approvedAt', 'updatedAt',
           'reviewedByUid', 'reviewedByName', 'rejectionReason',
-          'sourceRequestId', 'requestedByUid', 'requestedByName'
+          'sourceRequestId', 'requestedByUid', 'requestedByName',
+          'pendingEdit', 'hasPendingEdit', 'pendingEditStatus', 'pendingEditRejectionReason'
         ])
         && data.name is string
         && data.name.size() > 0
@@ -812,11 +866,11 @@ service cloud.firestore {
         && data.longitude is number
         && data.longitude >= -180
         && data.longitude <= 180
+        && (!('location' in data) || data.location is latlng)
         && (!('address' in data) || (data.address is string && data.address.size() <= 300))
         && (!('operatingHours' in data) || (data.operatingHours is string && data.operatingHours.size() <= 100))
         && data.isActive is bool
         && data.createdBy is string
-        && data.createdBy.size() > 0
         && data.createdBy.size() <= 128
         && (!('ownerName' in data) || (data.ownerName is string && data.ownerName.size() <= 100))
         && (!('approvalStatus' in data) || data.approvalStatus in ['pending', 'approved', 'rejected', 'deleted'])
@@ -828,7 +882,11 @@ service cloud.firestore {
         && (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 500))
         && (!('sourceRequestId' in data) || (data.sourceRequestId is string && data.sourceRequestId.size() <= 128))
         && (!('requestedByUid' in data) || (data.requestedByUid is string && data.requestedByUid.size() <= 128))
-        && (!('requestedByName' in data) || (data.requestedByName is string && data.requestedByName.size() <= 100));
+        && (!('requestedByName' in data) || (data.requestedByName is string && data.requestedByName.size() <= 100))
+        && (!('hasPendingEdit' in data) || data.hasPendingEdit is bool)
+        && (!('pendingEditStatus' in data) || data.pendingEditStatus in ['pending', 'rejected'])
+        && (!('pendingEditRejectionReason' in data) || (data.pendingEditRejectionReason is string && data.pendingEditRejectionReason.size() <= 500))
+        && (!('pendingEdit' in data) || isValidPendingEditMapShape(data.pendingEdit));
     }
 
     function isValidBusinessVenueCreate(data) {
@@ -876,11 +934,56 @@ service cloud.firestore {
     function isValidBusinessVenueSoftDelete() {
       let next = request.resource.data;
       let changed = next.diff(resource.data).affectedKeys();
-      return changed.hasOnly(['isActive', 'approvalStatus', 'updatedAt'])
+      return changed.hasOnly([
+          'isActive', 'approvalStatus', 'hasPendingEdit',
+          'pendingEdit', 'pendingEditStatus', 'pendingEditRejectionReason', 'updatedAt'
+        ])
         && next.createdBy == resource.data.createdBy
         && (!('createdAt' in resource.data) || next.createdAt == resource.data.createdAt)
         && next.isActive == false
         && next.approvalStatus == 'deleted'
+        && (!('hasPendingEdit' in next) || next.hasPendingEdit == false)
+        && !('pendingEdit' in next)
+        && !('pendingEditStatus' in next)
+        && !('pendingEditRejectionReason' in next)
+        && next.updatedAt is timestamp
+        && next.updatedAt == request.time;
+    }
+
+    function isValidBusinessVenuePendingEditSubmit() {
+      let next = request.resource.data;
+      let changed = next.diff(resource.data).affectedKeys();
+      return resource.data.isActive == true
+        && resource.data.approvalStatus == 'approved'
+        && changed.hasOnly([
+          'pendingEdit', 'hasPendingEdit', 'pendingEditStatus',
+          'pendingEditRejectionReason', 'updatedAt'
+        ])
+        && next.hasPendingEdit == true
+        && next.pendingEditStatus == 'pending'
+        && !('pendingEditRejectionReason' in next)
+        && 'pendingEdit' in next
+        && isValidPendingEditMapShape(next.pendingEdit)
+        && next.pendingEdit.submittedAt == request.time
+        && next.updatedAt is timestamp
+        && next.updatedAt == request.time;
+    }
+
+    function isValidBusinessVenueCancelPendingEdit() {
+      let next = request.resource.data;
+      let changed = next.diff(resource.data).affectedKeys();
+      return resource.data.isActive == true
+        && resource.data.approvalStatus == 'approved'
+        && (resource.data.get('hasPendingEdit', false) == true
+          || resource.data.get('pendingEditStatus', '') in ['pending', 'rejected'])
+        && changed.hasOnly([
+          'pendingEdit', 'hasPendingEdit', 'pendingEditStatus',
+          'pendingEditRejectionReason', 'updatedAt'
+        ])
+        && next.hasPendingEdit == false
+        && !('pendingEdit' in next)
+        && !('pendingEditStatus' in next)
+        && !('pendingEditRejectionReason' in next)
         && next.updatedAt is timestamp
         && next.updatedAt == request.time;
     }
@@ -888,7 +991,9 @@ service cloud.firestore {
     function isValidBusinessVenueEditResubmit() {
       let next = request.resource.data;
       let changed = next.diff(resource.data).affectedKeys();
-      return changed.hasOnly([
+      return resource.data.isActive == false
+        && resource.data.approvalStatus in ['pending', 'rejected']
+        && changed.hasOnly([
           'name', 'sportCategory', 'shortDescription', 'description',
           'imageUrl', 'latitude', 'longitude', 'address', 'operatingHours', 'ownerName',
           'isActive', 'approvalStatus', 'updatedAt',
@@ -945,7 +1050,6 @@ service cloud.firestore {
         && data.sportCategory.size() > 0
         && data.sportCategory.size() <= 60
         && data.ownerUid is string
-        && data.ownerUid.size() > 0
         && data.ownerUid.size() <= 128
         && data.actorUid is string
         && data.actorUid == request.auth.uid
@@ -1024,6 +1128,60 @@ service cloud.firestore {
         && (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 500));
     }
 
+    function isValidBusinessNameRequestCreate(data) {
+      return hasRequiredFields([
+          'userId', 'currentBusinessName', 'requestedBusinessName',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && hasOnlyAllowedFields([
+          'userId', 'userDisplayName', 'currentBusinessName',
+          'requestedBusinessName', 'reason', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.userId is string
+        && data.userId == request.auth.uid
+        && (!('userDisplayName' in data) || (data.userDisplayName is string && data.userDisplayName.size() <= 100))
+        && data.currentBusinessName is string
+        && data.currentBusinessName.size() >= 1
+        && data.currentBusinessName.size() <= 100
+        && data.requestedBusinessName is string
+        && data.requestedBusinessName.size() >= 1
+        && data.requestedBusinessName.size() <= 100
+        && data.requestedBusinessName != data.currentBusinessName
+        && (!('reason' in data) || (data.reason is string && data.reason.size() <= 300))
+        && data.status == 'PENDING'
+        && !('reviewedByUid' in data)
+        && !('reviewedByName' in data)
+        && !('rejectionReason' in data)
+        && data.createdAt is timestamp
+        && data.createdAt == request.time
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidBusinessNameRequestReviewUpdate() {
+      let next = request.resource.data;
+      let changed = next.diff(resource.data).affectedKeys();
+      return resource.data.status == 'PENDING'
+        && changed.hasOnly([
+          'status', 'reviewedByUid', 'reviewedByName', 'rejectionReason', 'updatedAt'
+        ])
+        && next.userId == resource.data.userId
+        && next.currentBusinessName == resource.data.currentBusinessName
+        && next.requestedBusinessName == resource.data.requestedBusinessName
+        && (!('reason' in resource.data) || next.reason == resource.data.reason)
+        && next.createdAt == resource.data.createdAt
+        && next.status in ['APPROVED', 'REJECTED']
+        && next.reviewedByUid is string
+        && next.reviewedByUid == request.auth.uid
+        && next.reviewedByName is string
+        && next.reviewedByName.size() >= 1
+        && next.reviewedByName.size() <= 100
+        && (!('rejectionReason' in next) || (next.rejectionReason is string && next.rejectionReason.size() <= 500))
+        && next.updatedAt is timestamp
+        && next.updatedAt == request.time;
+    }
+
     match /venues/{venueId} {
       allow read: if isAuthenticated()
         && (resource.data.isActive == true
@@ -1035,7 +1193,10 @@ service cloud.firestore {
       allow update: if (isAdmin() && isValidVenueWrite(request.resource.data))
         || (isBusinessUser()
           && resource.data.createdBy == request.auth.uid
-          && (isValidBusinessVenueSoftDelete() || isValidBusinessVenueEditResubmit()));
+          && (isValidBusinessVenueSoftDelete()
+            || isValidBusinessVenuePendingEditSubmit()
+            || isValidBusinessVenueCancelPendingEdit()
+            || isValidBusinessVenueEditResubmit()));
       allow delete: if isAdmin()
         || (isBusinessUser()
           && resource.data.createdBy == request.auth.uid
@@ -1055,6 +1216,15 @@ service cloud.firestore {
         || (isAuthenticated() && resource.data.requestedByUid == request.auth.uid);
       allow create: if isAuthenticated() && isValidVenueRequestCreate(request.resource.data);
       allow update: if isAdmin() && isValidVenueRequestReviewUpdate();
+      allow delete: if isAdmin();
+    }
+
+    match /business_name_requests/{requestId} {
+      allow read: if isAdmin()
+        || (isAuthenticated() && resource.data.userId == request.auth.uid);
+      allow create: if isBusinessUser()
+        && isValidBusinessNameRequestCreate(request.resource.data);
+      allow update: if isAdmin() && isValidBusinessNameRequestReviewUpdate();
       allow delete: if isAdmin();
     }
   }

@@ -79,6 +79,8 @@ import com.example.olahragakuy.ui.theme.Poppins
 private val ManagedCardStart = Color(0xFF1E3B5C)
 private val ManagedCardEnd = Color(0xFF122740)
 private val ActiveBadgeGreen = Color(0xFF4ADE80)
+private val PendingEditBadgeAmber = Color(0xFFFBBF24)
+private val RejectedEditBadgeRed = Color(0xFFF87171)
 private val DeleteActionRed = Color(0xFFE53935)
 private val DeleteDialogBg = Color(0xFF162D48)
 
@@ -274,9 +276,28 @@ private fun ManagedVenueListCard(
                 overflow = TextOverflow.Ellipsis,
             )
 
+            if (venue.hasPendingEdit || venue.isActiveWithRejectedEdit) {
+                val badgeText = if (venue.hasPendingEdit) "Ada pengajuan edit" else "Edit ditolak"
+                val badgeColor = if (venue.hasPendingEdit) PendingEditBadgeAmber else RejectedEditBadgeRed
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = badgeColor.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.7f)),
+                ) {
+                    Text(
+                        text = badgeText,
+                        color = badgeColor,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 10.sp,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
+
             val metaParts = buildList {
                 if (venue.operatingHours.isNotBlank()) add(venue.operatingHours)
-                if (showOwnerInfo && venue.ownerName.isNotBlank()) add(venue.ownerName)
+                if (showOwnerInfo) add(venue.ownerName.ifBlank { "Belum diklaim" })
             }
             if (metaParts.isNotEmpty()) {
                 Row(
@@ -490,6 +511,45 @@ fun BusinessManagedVenueDetailScreen(
             }
         }
 
+        if (venue.hasPendingEdit || venue.isActiveWithRejectedEdit) {
+            Spacer(Modifier.height(14.dp))
+            val accentColor = if (venue.hasPendingEdit) PendingEditBadgeAmber else RejectedEditBadgeRed
+            val bannerTitle = if (venue.hasPendingEdit) "Ada pengajuan edit" else "Edit ditolak"
+            val bannerBody = if (venue.hasPendingEdit) {
+                "Perubahan lokasi sedang menunggu ACC Admin. Lokasi asli tetap aktif di peta."
+            } else {
+                venue.pendingEditRejectionReason.ifBlank {
+                    "Pengajuan edit sebelumnya ditolak Admin. Lokasi asli tetap aktif di peta."
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = accentColor.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.65f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = bannerTitle,
+                        color = accentColor,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp,
+                    )
+                    Text(
+                        text = bannerBody,
+                        color = HomeText,
+                        fontFamily = Poppins,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                    )
+                }
+            }
+        }
+
         Spacer(Modifier.height(20.dp))
 
         // Section Detail Lokasi
@@ -566,7 +626,7 @@ fun BusinessManagedVenueDetailScreen(
                     )
                     VenueDetailInfoRow(
                         label = "Pemilik",
-                        value = venue.ownerName.ifBlank { "Pemilik Bisnis" },
+                        value = venue.ownerName.ifBlank { "Belum diklaim" },
                     )
                     if (venue.address.isNotBlank()) {
                         VenueDetailInfoRow(label = "Alamat", value = venue.address)

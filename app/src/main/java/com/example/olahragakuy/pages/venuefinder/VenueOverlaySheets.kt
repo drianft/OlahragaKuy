@@ -2,6 +2,7 @@ package com.example.olahragakuy.pages.venuefinder
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
@@ -12,9 +13,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,18 +68,27 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -92,6 +100,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
@@ -107,6 +116,7 @@ import com.example.olahragakuy.ui.theme.KuyOrange
 import com.example.olahragakuy.ui.theme.KuyText
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 import com.example.olahragakuy.ui.theme.Poppins
+import kotlinx.coroutines.launch
 
 private val SheetTopShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
@@ -980,8 +990,12 @@ fun VenueDefaultBottomPanel(
 /**
  * Bottom Sheet State 2 (Detail Venue) bertipe persistent non-modal (tanpa scrim sehingga peta
  * di belakang tetap bisa di-pan/zoom) dengan mode **Expanded** dan **Collapsed / Peek** ala
- * Google Maps. Pengguna dapat menarik area *drag handle* (atau mengetuk handle) untuk
- * memperluas/meringkas sheet, dan keluar hanya melalui tombol tutup (`×`) atau Back gesture HP.
+ * Google Maps.
+ *
+ * Mendukung *live drag* mengikuti jari secara real-time (`Animatable<Float>` + `graphicsLayer`),
+ * area tarik luas (seluruh kartu pada mode Peek, handle/foto pada mode Expanded), serta
+ * [NestedScrollConnection] agar tarikan ke bawah dari posisi puncak scroll langsung menarik
+ * sheet menuju mode Peek. Keluar hanya melalui tombol tutup (`×`) atau tombol Back.
  */
 @Composable
 fun VenueDetailBottomSheet(
@@ -996,28 +1010,157 @@ fun VenueDetailBottomSheet(
     bottomContentPadding: Dp = 0.dp,
 ) {
     val density = LocalDensity.current
-    val dragThresholdPx = remember(density) { with(density) { 32.dp.toPx() } }
-    var dragDeltaAccumulator by remember { mutableFloatStateOf(0f) }
-    val sheetDragState = rememberDraggableState { delta ->
-        dragDeltaAccumulator += delta
+    val coroutineScope = rememberCoroutineScope()
+    val dragOffsetPx = remember { Animatable(0f) }
+    val snapThresholdPx = remember(density) { with(density) { 64.dp.toPx() } }
+    val maxExpandDownPx = remember(density) { with(density) { 220.dp.toPx() } }
+    val maxCollapseUpPx = remember(density) { with(density) { 140.dp.toPx() } }
+    val flingVelocityThresholdPx = remember(density) { with(density) { 550.dp.toPx() } }
+
+    val currentIsExpanded by rememberUpdatedState(isExpanded)
+    val currentOnExpandedChange by rememberUpdatedState(onExpandedChange)
+    val detailScrollState = rememberScrollState()
+
+    LaunchedEffect(venue.id, isExpanded) {
+        dragOffsetPx.snapTo(0f)
     }
 
-    val verticalDragModifier = Modifier.draggable(
-        orientation = Orientation.Vertical,
-        state = sheetDragState,
-        onDragStarted = { dragDeltaAccumulator = 0f },
-        onDragStopped = { velocity ->
-            if (isExpanded && (dragDeltaAccumulator > dragThresholdPx || velocity > 450f)) {
-                onExpandedChange(false)
-            } else if (!isExpanded && (dragDeltaAccumulator < -dragThresholdPx || velocity < -450f)) {
-                onExpandedChange(true)
+    LaunchedEffect(venue.id) {
+        detailScrollState.scrollTo(0)
+    }
+
+    fun clampDragOffset(candidate: Float, expanded: Boolean): Float =
+        if (expanded) {
+            candidate.coerceIn(0f, maxExpandDownPx)
+        } else {
+            candidate.coerceIn(-maxCollapseUpPx, 0f)
+        }
+
+    suspend fun settleDragSuspend(velocityY: Float) {
+        val offset = dragOffsetPx.value
+        val expanded = currentIsExpanded
+        val shouldCollapse = expanded &&
+            (offset > snapThresholdPx || (offset > 8f && velocityY > flingVelocityThresholdPx))
+        val shouldExpand = !expanded &&
+            (offset < -snapThresholdPx || (offset < -8f && velocityY < -flingVelocityThresholdPx))
+
+        when {
+            shouldCollapse -> {
+                dragOffsetPx.snapTo(0f)
+                currentOnExpandedChange(false)
             }
-            dragDeltaAccumulator = 0f
-        },
-    )
+            shouldExpand -> {
+                dragOffsetPx.snapTo(0f)
+                currentOnExpandedChange(true)
+            }
+            else -> {
+                dragOffsetPx.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+                )
+            }
+        }
+    }
+
+    val verticalSheetDragModifier = Modifier.pointerInput(venue.id, isExpanded) {
+        val velocityTracker = VelocityTracker()
+        var cumulativeDragY = 0f
+        detectVerticalDragGestures(
+            onDragStart = {
+                velocityTracker.resetTracking()
+                cumulativeDragY = 0f
+            },
+            onVerticalDrag = { change, dragAmount ->
+                val expanded = currentIsExpanded
+                val next = clampDragOffset(dragOffsetPx.value + dragAmount, expanded)
+                if (next != dragOffsetPx.value) {
+                    change.consume()
+                    cumulativeDragY += dragAmount
+                    velocityTracker.addPosition(change.uptimeMillis, Offset(0f, cumulativeDragY))
+                    coroutineScope.launch {
+                        dragOffsetPx.snapTo(next)
+                    }
+                }
+            },
+            onDragEnd = {
+                val velocityY = velocityTracker.calculateVelocity().y
+                coroutineScope.launch {
+                    settleDragSuspend(velocityY)
+                }
+            },
+            onDragCancel = {
+                coroutineScope.launch {
+                    settleDragSuspend(0f)
+                }
+            },
+        )
+    }
+
+    val expandedNestedScrollConnection = remember(venue.id, detailScrollState, maxExpandDownPx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (!currentIsExpanded || source != NestedScrollSource.UserInput) {
+                    return Offset.Zero
+                }
+                if (dragOffsetPx.value > 0f && available.y < 0f) {
+                    val current = dragOffsetPx.value
+                    val next = (current + available.y).coerceIn(0f, maxExpandDownPx)
+                    val consumedY = next - current
+                    coroutineScope.launch {
+                        dragOffsetPx.snapTo(next)
+                    }
+                    return Offset(0f, consumedY)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (!currentIsExpanded || source != NestedScrollSource.UserInput) {
+                    return Offset.Zero
+                }
+                if (detailScrollState.value == 0 && available.y > 0f) {
+                    val current = dragOffsetPx.value
+                    val next = (current + available.y).coerceIn(0f, maxExpandDownPx)
+                    val consumedY = next - current
+                    coroutineScope.launch {
+                        dragOffsetPx.snapTo(next)
+                    }
+                    return Offset(0f, consumedY)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (currentIsExpanded && dragOffsetPx.value > 0f) {
+                    settleDragSuspend(available.y)
+                    return available
+                }
+                return Velocity.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (currentIsExpanded && dragOffsetPx.value > 0f) {
+                    settleDragSuspend(available.y)
+                    return available
+                }
+                return Velocity.Zero
+            }
+        }
+    }
 
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                translationY = dragOffsetPx.value
+            },
         shape = SheetTopShape,
         color = KuyNavy,
         border = BorderStroke(1.dp, HomeBlue.copy(alpha = 0.65f)),
@@ -1026,6 +1169,7 @@ fun VenueDetailBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (!isExpanded) verticalSheetDragModifier else Modifier)
                 .animateContentSize(
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioNoBouncy,
@@ -1045,7 +1189,7 @@ fun VenueDetailBottomSheet(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(verticalDragModifier),
+                    .then(if (isExpanded) verticalSheetDragModifier else Modifier),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
@@ -1098,89 +1242,96 @@ fun VenueDetailBottomSheet(
                         sportCategory = venue.sportCategory,
                         modifier = Modifier
                             .width(120.dp)
-                            .height(156.dp),
+                            .height(156.dp)
+                            .then(verticalSheetDragModifier),
                     )
 
-                    Column(
+                    Box(
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(max = 205.dp)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                            .nestedScroll(expandedNestedScrollConnection),
                     ) {
-                        Text(
-                            text = venue.name,
-                            color = Color.White,
-                            fontFamily = Poppins,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 17.sp,
-                            lineHeight = 22.sp,
-                        )
-                        Text(
-                            text = venue.sportCategory,
-                            color = KuyOrange,
-                            fontFamily = Poppins,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 205.dp)
+                                .verticalScroll(detailScrollState),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = venue.name,
+                                color = Color.White,
+                                fontFamily = Poppins,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 17.sp,
+                                lineHeight = 22.sp,
+                            )
+                            Text(
+                                text = venue.sportCategory,
+                                color = KuyOrange,
+                                fontFamily = Poppins,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                            )
 
-                        if (venue.operatingHours.isNotBlank()) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Schedule,
-                                    contentDescription = "Jam operasional",
-                                    tint = HomeOrange,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Text(
-                                    text = venue.operatingHours,
-                                    color = HomeText,
-                                    fontFamily = Poppins,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 16.sp,
-                                )
+                            if (venue.operatingHours.isNotBlank()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Schedule,
+                                        contentDescription = "Jam operasional",
+                                        tint = HomeOrange,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = venue.operatingHours,
+                                        color = HomeText,
+                                        fontFamily = Poppins,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 16.sp,
+                                    )
+                                }
                             }
-                        }
 
-                        if (venue.address.isNotBlank()) {
-                            Row(
-                                verticalAlignment = Alignment.Top,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.LocationOn,
-                                    contentDescription = "Alamat lokasi",
-                                    tint = HomeOrange,
-                                    modifier = Modifier
-                                        .padding(top = 2.dp)
-                                        .size(14.dp),
-                                )
-                                Text(
-                                    text = venue.address,
-                                    color = HomeText.copy(alpha = 0.86f),
-                                    fontFamily = Poppins,
-                                    fontWeight = FontWeight.Normal,
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 16.sp,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                            if (venue.address.isNotBlank()) {
+                                Row(
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LocationOn,
+                                        contentDescription = "Alamat lokasi",
+                                        tint = HomeOrange,
+                                        modifier = Modifier
+                                            .padding(top = 2.dp)
+                                            .size(14.dp),
+                                    )
+                                    Text(
+                                        text = venue.address,
+                                        color = HomeText.copy(alpha = 0.86f),
+                                        fontFamily = Poppins,
+                                        fontWeight = FontWeight.Normal,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 16.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
-                        }
 
-                        Text(
-                            text = venue.description.ifBlank { venue.shortDescription },
-                            color = HomeText.copy(alpha = 0.9f),
-                            fontFamily = Poppins,
-                            fontWeight = FontWeight.Normal,
-                            fontSize = 12.sp,
-                            lineHeight = 18.sp,
-                        )
+                            Text(
+                                text = venue.description.ifBlank { venue.shortDescription },
+                                color = HomeText.copy(alpha = 0.9f),
+                                fontFamily = Poppins,
+                                fontWeight = FontWeight.Normal,
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
+                            )
+                        }
                     }
                 }
 
@@ -1196,7 +1347,6 @@ fun VenueDetailBottomSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .then(verticalDragModifier)
                         .clickable(
                             role = Role.Button,
                             onClickLabel = "Perluas detail lokasi",

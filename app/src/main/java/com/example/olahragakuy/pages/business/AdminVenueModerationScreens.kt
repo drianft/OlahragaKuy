@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.Schedule
@@ -84,6 +85,7 @@ import com.example.olahragakuy.ui.theme.Poppins
 private val ModerationCardStart = Color(0xFF1E3B5C)
 private val ModerationCardEnd = Color(0xFF122740)
 private val ModerationPendingAmber = Color(0xFFFBBF24)
+private val ModerationEditBlue = Color(0xFF38BDF8)
 private val ModerationBadgeRed = Color(0xFFEF4444)
 private val ModerationRejectRed = Color(0xFFE53935)
 private val ModerationDialogNavy = Color(0xFF162D48)
@@ -269,20 +271,36 @@ private fun AdminVenueModerationCard(
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(8.dp))
+                    val badgeLabel = if (request.isEditRequest) "Pengajuan Edit" else "Menunggu ACC"
+                    val badgeColor = if (request.isEditRequest) ModerationEditBlue else ModerationPendingAmber
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = ModerationPendingAmber.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, ModerationPendingAmber.copy(alpha = 0.7f)),
+                        color = badgeColor.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.72f)),
                     ) {
                         Text(
-                            text = "Menunggu ACC",
-                            color = ModerationPendingAmber,
+                            text = badgeLabel,
+                            color = badgeColor,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 10.sp,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                         )
                     }
+                }
+
+                if (request.isEditRequest &&
+                    request.originalVenueName.isNotBlank() &&
+                    !request.originalVenueName.equals(request.name, ignoreCase = true)
+                ) {
+                    Text(
+                        text = "Sebelumnya: ${request.originalVenueName}",
+                        color = ModerationEditBlue.copy(alpha = 0.9f),
+                        fontFamily = Poppins,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
 
                 Text(
@@ -383,6 +401,7 @@ fun AdminVenueModerationDetailScreen(
     if (showRejectDialog) {
         AdminRejectVenueDialog(
             venueName = request.name,
+            isEditRequest = request.isEditRequest,
             isSubmitting = isDeclining,
             serverError = rejectDialogError,
             onDismiss = {
@@ -408,7 +427,11 @@ fun AdminVenueModerationDetailScreen(
                         showRejectDialog = false
                         Toast.makeText(
                             context,
-                            "Pengajuan \"${request.name}\" telah ditolak",
+                            if (request.isEditRequest) {
+                                "Pengajuan edit \"${request.name}\" telah ditolak"
+                            } else {
+                                "Pengajuan \"${request.name}\" telah ditolak"
+                            },
                             Toast.LENGTH_SHORT,
                         ).show()
                         onModerationCompleted()
@@ -438,18 +461,70 @@ fun AdminVenueModerationDetailScreen(
         Spacer(Modifier.height(16.dp))
 
         Text(
-            text = "Tinjau Permintaan",
+            text = if (request.isEditRequest) "Tinjau Pengajuan Edit" else "Tinjau Permintaan",
             color = Color.White,
             fontFamily = Poppins,
             fontWeight = FontWeight.Bold,
             fontSize = 24.sp,
         )
         Text(
-            text = "Periksa kelengkapan informasi lokasi sebelum menayangkan di peta umum.",
+            text = if (request.isEditRequest) {
+                "Periksa usulan perubahan data sebelum memperbarui lokasi aktif di peta umum."
+            } else {
+                "Periksa kelengkapan informasi lokasi sebelum menayangkan di peta umum."
+            },
             color = HomeText.copy(alpha = 0.78f),
             fontFamily = Poppins,
             fontSize = 13.sp,
         )
+
+        if (request.isEditRequest) {
+            Spacer(Modifier.height(14.dp))
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = ModerationEditBlue.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, ModerationEditBlue.copy(alpha = 0.65f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = null,
+                        tint = ModerationEditBlue,
+                        modifier = Modifier
+                            .padding(top = 1.dp)
+                            .size(18.dp),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Usulan Perubahan Venue Aktif",
+                            color = ModerationEditBlue,
+                            fontFamily = Poppins,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp,
+                        )
+                        val renameInfo = if (request.originalVenueName.isNotBlank() &&
+                            !request.originalVenueName.equals(request.name, ignoreCase = true)
+                        ) {
+                            "Nama lokasi sebelumnya: \"${request.originalVenueName}\". "
+                        } else {
+                            ""
+                        }
+                        Text(
+                            text = "${renameInfo}Menyetujui akan langsung memperbarui data lokasi aktif. Menolak hanya membatalkan usulan edit ini dan lokasi asli tetap aktif di peta.",
+                            color = HomeText,
+                            fontFamily = Poppins,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                        )
+                    }
+                }
+            }
+        }
 
         Spacer(Modifier.height(16.dp))
 
@@ -481,17 +556,19 @@ fun AdminVenueModerationDetailScreen(
                     ),
             )
 
+            val heroBadgeColor = if (request.isEditRequest) ModerationEditBlue else ModerationPendingAmber
+            val heroBadgeText = if (request.isEditRequest) "Pengajuan Edit" else "Menunggu ACC"
             Surface(
                 shape = RoundedCornerShape(50),
                 color = HomeNavy.copy(alpha = 0.88f),
-                border = BorderStroke(1.dp, ModerationPendingAmber.copy(alpha = 0.85f)),
+                border = BorderStroke(1.dp, heroBadgeColor.copy(alpha = 0.85f)),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(12.dp),
             ) {
                 Text(
-                    text = "Menunggu ACC",
-                    color = ModerationPendingAmber,
+                    text = heroBadgeText,
+                    color = heroBadgeColor,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 11.sp,
@@ -547,7 +624,7 @@ fun AdminVenueModerationDetailScreen(
                     .padding(horizontal = 16.dp, vertical = 14.dp),
             ) {
                 Text(
-                    text = "Detail Pengajuan",
+                    text = if (request.isEditRequest) "Detail Usulan Perubahan" else "Detail Pengajuan",
                     color = Color.White,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
@@ -561,6 +638,12 @@ fun AdminVenueModerationDetailScreen(
                 )
 
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (request.isEditRequest &&
+                        request.originalVenueName.isNotBlank() &&
+                        !request.originalVenueName.equals(request.name, ignoreCase = true)
+                    ) {
+                        ModerationDetailInfoRow(label = "Nama sebelumnya", value = request.originalVenueName)
+                    }
                     ModerationDetailInfoRow(label = "Nama lokasi", value = request.name)
                     ModerationDetailInfoRow(label = "Kategori", value = request.sportCategory)
                     ModerationDetailInfoRow(
@@ -665,7 +748,11 @@ fun AdminVenueModerationDetailScreen(
                         isApproving = false
                         Toast.makeText(
                             context,
-                            "Lokasi \"${request.name}\" disetujui dan tampil aktif di peta",
+                            if (request.isEditRequest) {
+                                "Perubahan lokasi \"${request.name}\" disetujui dan diperbarui di peta"
+                            } else {
+                                "Lokasi \"${request.name}\" disetujui dan tampil aktif di peta"
+                            },
                             Toast.LENGTH_SHORT,
                         ).show()
                         onModerationCompleted()
@@ -761,6 +848,7 @@ fun AdminVenueModerationDetailScreen(
 @Composable
 private fun AdminRejectVenueDialog(
     venueName: String,
+    isEditRequest: Boolean,
     isSubmitting: Boolean,
     serverError: String?,
     onDismiss: () -> Unit,
@@ -792,7 +880,7 @@ private fun AdminRejectVenueDialog(
                         .padding(horizontal = 20.dp, vertical = 22.dp),
                 ) {
                     Text(
-                        text = "Tolak Permintaan Lokasi",
+                        text = if (isEditRequest) "Tolak Pengajuan Edit" else "Tolak Permintaan Lokasi",
                         color = Color.White,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Bold,
@@ -802,7 +890,11 @@ private fun AdminRejectVenueDialog(
                     Spacer(Modifier.height(6.dp))
 
                     Text(
-                        text = "Berikan alasan penolakan untuk \"$venueName\" agar pemilik bisnis dapat memperbaikinya.",
+                        text = if (isEditRequest) {
+                            "Menolak hanya membatalkan usulan edit ini sementara lokasi asli tetap aktif di peta. Berikan alasan penolakan untuk \"$venueName\"."
+                        } else {
+                            "Berikan alasan penolakan untuk \"$venueName\" agar pemilik bisnis dapat memperbaikinya."
+                        },
                         color = HomeText.copy(alpha = 0.84f),
                         fontFamily = Poppins,
                         fontSize = 12.5.sp,
@@ -1061,9 +1153,16 @@ private fun ModerationErrorState(
 @Preview(name = "Permintaan Lokasi - List", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun AdminVenueModerationListScreenPreview() {
+    val sampleWithEdit = listOf(
+        SampleVenueLocationRequests.first().copy(
+            name = "BolaKuy Arena Premium",
+            isEditRequest = true,
+            originalVenueName = "BolaKuy",
+        ),
+    ) + SampleVenueLocationRequests.drop(1)
     OlahragaKuyTheme {
         AdminVenueModerationListScreen(
-            pendingRequests = SampleVenueLocationRequests,
+            pendingRequests = sampleWithEdit,
             onBack = {},
             onSelectRequest = {},
         )
@@ -1088,6 +1187,22 @@ private fun AdminVenueModerationDetailScreenPreview() {
     OlahragaKuyTheme {
         AdminVenueModerationDetailScreen(
             request = SampleVenueLocationRequests.first(),
+            onBack = {},
+            onModerationCompleted = {},
+        )
+    }
+}
+
+@Preview(name = "Tinjau Pengajuan Edit - Detail", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun AdminVenueModerationEditDetailPreview() {
+    OlahragaKuyTheme {
+        AdminVenueModerationDetailScreen(
+            request = SampleVenueLocationRequests.first().copy(
+                name = "BolaKuy Arena Premium",
+                isEditRequest = true,
+                originalVenueName = "BolaKuy",
+            ),
             onBack = {},
             onModerationCompleted = {},
         )

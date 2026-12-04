@@ -1,6 +1,7 @@
 package com.example.olahragakuy.pages.venuefinder
 
 import com.example.olahragakuy.pages.business.BusinessVenueApprovalStatus
+import com.example.olahragakuy.pages.business.PENDING_EDIT_STATUS_REJECTED
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.GeoPoint
@@ -65,6 +66,8 @@ data class VenueLocationRequestUiModel(
     val reviewedByName: String = "",
     val approvedVenueId: String = "",
     val operatingHours: String = "",
+    val isEditRequest: Boolean = false,
+    val originalVenueName: String = "",
 ) {
     val coordinate: GeoCoordinate
         get() = GeoCoordinate(latitude = latitude, longitude = longitude)
@@ -292,8 +295,8 @@ fun buildNewVenuePayload(
         put("createdAt", FieldValue.serverTimestamp())
         put("approvedAt", FieldValue.serverTimestamp())
         put("updatedAt", FieldValue.serverTimestamp())
-        ownerName?.trim()?.takeIf { it.isNotEmpty() }?.let {
-            put("ownerName", it.take(100))
+        if (ownerName != null) {
+            put("ownerName", ownerName.trim().take(100))
         }
         reviewedByUid?.trim()?.takeIf { it.isNotEmpty() }?.let {
             put("reviewedByUid", it.take(128))
@@ -315,7 +318,8 @@ fun buildNewVenuePayload(
 
 /**
  * Payload pembuatan lokasi olahraga baru secara langsung oleh Admin (langsung `approved` & aktif)
- * yang memenuhi validasi `isValidVenueWrite` pada `firestore.rules`.
+ * tanpa pemilik (`createdBy = ""`, `ownerName = ""` / *unclaimed*) sambil tetap mencatat
+ * jejak moderasi Admin (`reviewedByUid`, `reviewedByName`) sesuai `isValidVenueWrite`.
  */
 fun buildAdminDirectCreateVenuePayload(
     name: String,
@@ -336,10 +340,10 @@ fun buildAdminDirectCreateVenuePayload(
         description = description,
         imageUrl = imageUrl,
         coordinate = coordinate,
-        createdByUid = cleanAdminUid,
+        createdByUid = "",
         address = address,
         operatingHours = operatingHours,
-        ownerName = cleanAdminName,
+        ownerName = "",
         reviewedByUid = cleanAdminUid,
         reviewedByName = cleanAdminName,
     )
@@ -390,8 +394,75 @@ fun buildAdminDirectEditVenuePayload(
 }
 
 /**
+ * Payload persetujuan (ACC) draft `pendingEdit` oleh Admin pada dokumen `venues/{venueId}`.
+ * Menyalin seluruh field usulan ke field utama venue aktif, menghapus draft `pendingEdit`,
+ * dan mematuhi validasi `isValidVenueWrite` pada `firestore.rules`.
+ */
+fun buildAdminApprovePendingEditVenuePayload(
+    name: String,
+    sportCategory: String,
+    description: String,
+    operatingHours: String,
+    imageUrl: String,
+    coordinate: GeoCoordinate,
+    adminUid: String,
+    adminName: String,
+    address: String = "",
+): Map<String, Any> {
+    val cleanName = name.trim().take(ADMIN_VENUE_NAME_MAX_LENGTH)
+    val cleanCategory = sportCategory.trim().take(ADMIN_VENUE_CATEGORY_MAX_LENGTH)
+    val cleanDescription = description.trim().take(ADMIN_VENUE_DESCRIPTION_MAX_LENGTH)
+    val cleanShort = buildShortDescription(null, cleanDescription).take(300)
+    val cleanImageUrl = imageUrl.trim().take(ADMIN_VENUE_IMAGE_URL_MAX_LENGTH)
+    val cleanAddress = address.trim().take(ADMIN_VENUE_ADDRESS_MAX_LENGTH)
+    val cleanOperatingHours = normalizeOperatingHours(operatingHours)
+    val cleanAdminUid = adminUid.trim().take(128)
+    val cleanAdminName = adminName.trim().ifEmpty { "Admin" }.take(100)
+
+    return mapOf(
+        "name" to cleanName,
+        "sportCategory" to cleanCategory,
+        "shortDescription" to cleanShort,
+        "description" to cleanDescription,
+        "operatingHours" to cleanOperatingHours,
+        "imageUrl" to cleanImageUrl,
+        "latitude" to coordinate.latitude,
+        "longitude" to coordinate.longitude,
+        "location" to GeoPoint(coordinate.latitude, coordinate.longitude),
+        "address" to cleanAddress,
+        "isActive" to true,
+        "approvalStatus" to BusinessVenueApprovalStatus.APPROVED.firestoreValue,
+        "hasPendingEdit" to false,
+        "pendingEdit" to FieldValue.delete(),
+        "pendingEditStatus" to FieldValue.delete(),
+        "pendingEditRejectionReason" to FieldValue.delete(),
+        "reviewedByUid" to cleanAdminUid,
+        "reviewedByName" to cleanAdminName,
+        "updatedAt" to FieldValue.serverTimestamp(),
+    )
+}
+
+/**
+ * Payload penolakan draft `pendingEdit` oleh Admin pada dokumen `venues/{venueId}`.
+ * Menandai `hasPendingEdit = false` dan `pendingEditStatus = "rejected"` beserta alasan
+ * tanpa menyentuh field utama venue yang tetap aktif di peta.
+ */
+fun buildAdminRejectPendingEditVenuePayload(
+    adminUid: String,
+    adminName: String,
+    reason: String,
+): Map<String, Any> = mapOf(
+    "hasPendingEdit" to false,
+    "pendingEditStatus" to PENDING_EDIT_STATUS_REJECTED,
+    "pendingEditRejectionReason" to reason.trim().take(ADMIN_VENUE_REJECTION_REASON_MAX_LENGTH),
+    "reviewedByUid" to adminUid.trim().take(128),
+    "reviewedByName" to adminName.trim().ifEmpty { "Admin" }.take(100),
+    "updatedAt" to FieldValue.serverTimestamp(),
+)
+
+/**
  * Payload soft delete dokumen `venues/{venueId}` oleh Admin (`isActive = false`,
- * `approvalStatus = "deleted"`) yang memenuhi validasi `isValidVenueWrite`.
+ * `approvalStatus = "deleted"`) sekaligus membersihkan draft `pendingEdit` bila ada.
  */
 fun buildAdminSoftDeleteVenuePayload(
     adminUid: String,
@@ -399,6 +470,10 @@ fun buildAdminSoftDeleteVenuePayload(
 ): Map<String, Any> = mapOf(
     "isActive" to false,
     "approvalStatus" to BusinessVenueApprovalStatus.DELETED.firestoreValue,
+    "hasPendingEdit" to false,
+    "pendingEdit" to FieldValue.delete(),
+    "pendingEditStatus" to FieldValue.delete(),
+    "pendingEditRejectionReason" to FieldValue.delete(),
     "reviewedByUid" to adminUid.trim().take(128),
     "reviewedByName" to adminName.trim().ifEmpty { "Admin" }.take(100),
     "updatedAt" to FieldValue.serverTimestamp(),

@@ -4,10 +4,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -18,12 +20,15 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.olahragakuy.R
 import com.example.olahragakuy.pages.business.BusinessAccountBadge
 import com.example.olahragakuy.pages.business.BusinessVenueSummary
 import com.example.olahragakuy.pages.business.BusinessVenueSummaryCard
+
+private val AdminBadgeRed = Color(0xFFEF4444)
 
 @Composable
 internal fun ProfileHeaderSection(
@@ -43,6 +48,9 @@ internal fun ProfileHeaderSection(
     showMenu: Boolean = true,
     showAdminDashboard: Boolean = false,
     onAdminDashboardClick: () -> Unit = {},
+    showAdminBusinessNameButton: Boolean = false,
+    pendingBusinessNameRequestCount: Int = 0,
+    onOpenAdminBusinessNameRequests: (() -> Unit)? = null,
     primaryActionLabel: String = "Edit Profil",
     secondaryActionLabel: String = "Bagikan Profil",
     primaryActionSelected: Boolean = false,
@@ -67,6 +75,9 @@ internal fun ProfileHeaderSection(
             showMenu = showMenu,
             showAdminDashboard = showAdminDashboard,
             onAdminDashboardClick = onAdminDashboardClick,
+            showAdminBusinessNameButton = showAdminBusinessNameButton,
+            pendingBusinessNameRequestCount = pendingBusinessNameRequestCount,
+            onOpenAdminBusinessNameRequests = onOpenAdminBusinessNameRequests,
         )
         Spacer(Modifier.height(16.dp))
 
@@ -206,6 +217,9 @@ private fun TopBar(
     showMenu: Boolean = true,
     showAdminDashboard: Boolean = false,
     onAdminDashboardClick: () -> Unit = {},
+    showAdminBusinessNameButton: Boolean = false,
+    pendingBusinessNameRequestCount: Int = 0,
+    onOpenAdminBusinessNameRequests: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
@@ -230,6 +244,50 @@ private fun TopBar(
             fontSize = 20.sp,
             modifier = Modifier.weight(1f),
         )
+        if (showAdminBusinessNameButton && onOpenAdminBusinessNameRequests != null) {
+            Box(
+                modifier = Modifier
+                    .clickable(onClick = onOpenAdminBusinessNameRequests)
+                    .padding(2.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Storefront,
+                    contentDescription = "Permintaan Ubah Nama Bisnis",
+                    tint = TextWhite,
+                    modifier = Modifier.size(28.dp),
+                )
+                if (pendingBusinessNameRequestCount > 0) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = 6.dp, y = (-5).dp)
+                            .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
+                            .clip(CircleShape)
+                            .background(AdminBadgeRed)
+                            .padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (pendingBusinessNameRequestCount > 99) {
+                                "99+"
+                            } else {
+                                pendingBusinessNameRequestCount.toString()
+                            },
+                            color = Color.White,
+                            fontFamily = Poppins,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.5.sp,
+                            lineHeight = 11.sp,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+            if (showAdminDashboard || showMenu) {
+                Spacer(Modifier.width(12.dp))
+            }
+        }
         if (showAdminDashboard) {
             Icon(
                 painter = painterResource(id = R.drawable.ic_admin_dashboard_report),
@@ -299,4 +357,28 @@ private fun ProfileTab(
             modifier = Modifier.size(26.dp),
         )
     }
+}
+
+@Preview(name = "Header Admin TopBar + Badge", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun ProfileHeaderAdminTopBarPreview() {
+    ProfileHeaderSection(
+        username = "AdminOlahraga",
+        displayName = "Admin OlahragaKuy",
+        postsCount = 12,
+        followers = 250,
+        following = 14,
+        bio = "Pengelola komunitas OlahragaKuy",
+        selectedTab = ProfileContentTab.FEED,
+        onTabSelected = {},
+        onBack = {},
+        onMenu = {},
+        onEditProfile = {},
+        onShareProfile = {},
+        showAdminDashboard = true,
+        onAdminDashboardClick = {},
+        showAdminBusinessNameButton = true,
+        pendingBusinessNameRequestCount = 3,
+        onOpenAdminBusinessNameRequests = {},
+    )
 }

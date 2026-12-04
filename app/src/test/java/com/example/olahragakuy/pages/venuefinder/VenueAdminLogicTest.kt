@@ -306,7 +306,7 @@ class VenueAdminLogicTest {
     }
 
     @Test
-    fun buildAdminDirectCreateVenuePayload_setsApprovedActiveAndNormalizedHours() {
+    fun buildAdminDirectCreateVenuePayload_setsUnclaimedApprovedActiveAndNormalizedHours() {
         val payload = buildAdminDirectCreateVenuePayload(
             name = "  Stadion Mini USU  ",
             sportCategory = "Jogging",
@@ -322,8 +322,8 @@ class VenueAdminLogicTest {
         assertEquals("approved", payload["approvalStatus"])
         assertEquals(true, payload["isActive"])
         assertEquals("05:30 - 21:00 WIB", payload["operatingHours"])
-        assertEquals("admin_uid_1", payload["createdBy"])
-        assertEquals("Admin OlahragaKuy", payload["ownerName"])
+        assertEquals("", payload["createdBy"])
+        assertEquals("", payload["ownerName"])
         assertEquals("admin_uid_1", payload["reviewedByUid"])
         assertEquals("Admin OlahragaKuy", payload["reviewedByName"])
         assertEquals(FieldValue.serverTimestamp(), payload["createdAt"])
@@ -334,6 +334,7 @@ class VenueAdminLogicTest {
         assertNotNull(parsed)
         assertEquals("Stadion Mini USU", parsed!!.name)
         assertEquals("05:30 - 21:00 WIB", parsed.operatingHours)
+        assertEquals("", parsed.createdBy)
         assertTrue(parsed.isActive)
     }
 
@@ -362,7 +363,70 @@ class VenueAdminLogicTest {
     }
 
     @Test
-    fun buildAdminSoftDeleteVenuePayload_setsInactiveDeletedAndReviewerMetadata() {
+    fun buildAdminApprovePendingEditVenuePayload_appliesProposedFieldsAndClearsDraft() {
+        val payload = buildAdminApprovePendingEditVenuePayload(
+            name = "  BolaKuy Arena Renovasi  ",
+            sportCategory = "Futsal",
+            description = "Lapangan futsal indoor baru dengan fasilitas kamar ganti bersih.",
+            operatingHours = "  18:00   -  02:00 ",
+            imageUrl = "https://example.com/bolakuy_v2.jpg",
+            coordinate = GeoCoordinate(3.5612, 98.6591),
+            adminUid = "admin_uid_4",
+            adminName = "Admin Moderasi",
+            address = "Jl. Dr. Mansyur No. 25, Medan",
+        )
+
+        assertEquals("BolaKuy Arena Renovasi", payload["name"])
+        assertEquals("Futsal", payload["sportCategory"])
+        assertEquals("18:00 - 02:00", payload["operatingHours"])
+        assertEquals("https://example.com/bolakuy_v2.jpg", payload["imageUrl"])
+        assertEquals(3.5612, payload["latitude"])
+        assertEquals(98.6591, payload["longitude"])
+        assertEquals(GeoPoint(3.5612, 98.6591), payload["location"])
+        assertEquals("Jl. Dr. Mansyur No. 25, Medan", payload["address"])
+        assertEquals(true, payload["isActive"])
+        assertEquals("approved", payload["approvalStatus"])
+        assertEquals(false, payload["hasPendingEdit"])
+        assertEquals(FieldValue.delete(), payload["pendingEdit"])
+        assertEquals(FieldValue.delete(), payload["pendingEditStatus"])
+        assertEquals(FieldValue.delete(), payload["pendingEditRejectionReason"])
+        assertEquals("admin_uid_4", payload["reviewedByUid"])
+        assertEquals("Admin Moderasi", payload["reviewedByName"])
+        assertEquals(FieldValue.serverTimestamp(), payload["updatedAt"])
+    }
+
+    @Test
+    fun buildAdminRejectPendingEditVenuePayload_marksRejectedWithoutTouchingLiveFields() {
+        val payload = buildAdminRejectPendingEditVenuePayload(
+            adminUid = "admin_uid_5",
+            adminName = "   ",
+            reason = "  Titik koordinat usulan tidak sesuai alamat.  ",
+        )
+
+        assertEquals(
+            setOf(
+                "hasPendingEdit",
+                "pendingEditStatus",
+                "pendingEditRejectionReason",
+                "reviewedByUid",
+                "reviewedByName",
+                "updatedAt",
+            ),
+            payload.keys,
+        )
+        assertEquals(false, payload["hasPendingEdit"])
+        assertEquals("rejected", payload["pendingEditStatus"])
+        assertEquals("Titik koordinat usulan tidak sesuai alamat.", payload["pendingEditRejectionReason"])
+        assertEquals("admin_uid_5", payload["reviewedByUid"])
+        assertEquals("Admin", payload["reviewedByName"])
+        assertEquals(FieldValue.serverTimestamp(), payload["updatedAt"])
+        assertFalse(payload.containsKey("isActive"))
+        assertFalse(payload.containsKey("name"))
+        assertFalse(payload.containsKey("approvalStatus"))
+    }
+
+    @Test
+    fun buildAdminSoftDeleteVenuePayload_setsInactiveDeletedClearsDraftAndReviewerMetadata() {
         val payload = buildAdminSoftDeleteVenuePayload(
             adminUid = "admin_uid_3",
             adminName = "   ",
@@ -370,6 +434,10 @@ class VenueAdminLogicTest {
 
         assertEquals(false, payload["isActive"])
         assertEquals("deleted", payload["approvalStatus"])
+        assertEquals(false, payload["hasPendingEdit"])
+        assertEquals(FieldValue.delete(), payload["pendingEdit"])
+        assertEquals(FieldValue.delete(), payload["pendingEditStatus"])
+        assertEquals(FieldValue.delete(), payload["pendingEditRejectionReason"])
         assertEquals("admin_uid_3", payload["reviewedByUid"])
         assertEquals("Admin", payload["reviewedByName"])
         assertEquals(FieldValue.serverTimestamp(), payload["updatedAt"])

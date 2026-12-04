@@ -303,6 +303,71 @@ fun normalizeOperatingHours(raw: String): String =
         .replace(WhitespaceRegex, " ")
         .take(VENUE_OPERATING_HOURS_MAX_LENGTH)
 
+private val OperatingHoursRangeRegex = Regex("^(\\d{2}):(\\d{2})\\s*-\\s*(\\d{2}):(\\d{2})$")
+
+/**
+ * Representasi rentang jam operasional 24-jam (`HH:mm - HH:mm`) untuk pemilih waktu (*Time Picker*).
+ */
+data class OperatingHoursRange(
+    val openHour: Int,
+    val openMinute: Int,
+    val closeHour: Int,
+    val closeMinute: Int,
+)
+
+/**
+ * Memeriksa apakah pasangan jam buka dan jam tutup valid pada format 24-jam (`00:00`..`23:59`).
+ * Rentang melewati tengah malam (misal `18:00 - 02:00`) diizinkan selama jam buka != jam tutup.
+ */
+fun isValidOperatingHoursRange(
+    openHour: Int,
+    openMinute: Int,
+    closeHour: Int,
+    closeMinute: Int,
+): Boolean =
+    openHour in 0..23 &&
+        openMinute in 0..59 &&
+        closeHour in 0..23 &&
+        closeMinute in 0..59 &&
+        (openHour != closeHour || openMinute != closeMinute)
+
+/**
+ * Memformat jam buka dan jam tutup 24-jam menjadi string standar `"HH:mm - HH:mm"` (2 digit zero-padded).
+ */
+fun formatOperatingHoursRange(
+    openHour: Int,
+    openMinute: Int,
+    closeHour: Int,
+    closeMinute: Int,
+): String {
+    val oh = openHour.coerceIn(0, 23).toString().padStart(2, '0')
+    val om = openMinute.coerceIn(0, 59).toString().padStart(2, '0')
+    val ch = closeHour.coerceIn(0, 23).toString().padStart(2, '0')
+    val cm = closeMinute.coerceIn(0, 59).toString().padStart(2, '0')
+    return "$oh:$om - $ch:$cm"
+}
+
+/**
+ * Mem-parsing string format `"HH:mm - HH:mm"` yang valid (24-jam, buka != tutup).
+ * Mengembalikan `null` jika input merupakan `"24 Jam"` atau tidak memenuhi format yang valid.
+ */
+fun parseOperatingHoursRange(raw: String): OperatingHoursRange? {
+    val match = OperatingHoursRangeRegex.matchEntire(raw.trim()) ?: return null
+    val openHour = match.groupValues[1].toIntOrNull() ?: return null
+    val openMinute = match.groupValues[2].toIntOrNull() ?: return null
+    val closeHour = match.groupValues[3].toIntOrNull() ?: return null
+    val closeMinute = match.groupValues[4].toIntOrNull() ?: return null
+    if (!isValidOperatingHoursRange(openHour, openMinute, closeHour, closeMinute)) {
+        return null
+    }
+    return OperatingHoursRange(
+        openHour = openHour,
+        openMinute = openMinute,
+        closeHour = closeHour,
+        closeMinute = closeMinute,
+    )
+}
+
 /**
  * Parser defensif untuk dokumen Firestore pada koleksi `venues`.
  *

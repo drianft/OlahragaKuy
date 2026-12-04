@@ -714,6 +714,52 @@ class VenueFinderLogicTest {
     }
 
     @Test
+    fun isValidOperatingHoursRange_validatesNormalOvernightEqualAndOutOfRange() {
+        // Rentang normal di hari yang sama
+        assertTrue(isValidOperatingHoursRange(openHour = 6, openMinute = 0, closeHour = 22, closeMinute = 0))
+        assertTrue(isValidOperatingHoursRange(openHour = 0, openMinute = 0, closeHour = 23, closeMinute = 59))
+
+        // Rentang melewati tengah malam
+        assertTrue(isValidOperatingHoursRange(openHour = 18, openMinute = 0, closeHour = 2, closeMinute = 0))
+        assertTrue(isValidOperatingHoursRange(openHour = 22, openMinute = 30, closeHour = 5, closeMinute = 15))
+
+        // Jam buka sama dengan jam tutup -> tidak valid (arahkan ke preset "24 Jam")
+        assertFalse(isValidOperatingHoursRange(openHour = 8, openMinute = 0, closeHour = 8, closeMinute = 0))
+        assertFalse(isValidOperatingHoursRange(openHour = 0, openMinute = 0, closeHour = 0, closeMinute = 0))
+
+        // Di luar rentang 24-jam
+        assertFalse(isValidOperatingHoursRange(openHour = 24, openMinute = 0, closeHour = 22, closeMinute = 0))
+        assertFalse(isValidOperatingHoursRange(openHour = 8, openMinute = 60, closeHour = 22, closeMinute = 0))
+        assertFalse(isValidOperatingHoursRange(openHour = 12, openMinute = 0, closeHour = 12, closeMinute = 60))
+        assertFalse(isValidOperatingHoursRange(openHour = -1, openMinute = 0, closeHour = 22, closeMinute = 0))
+        assertFalse(isValidOperatingHoursRange(openHour = 8, openMinute = 0, closeHour = -1, closeMinute = 0))
+    }
+
+    @Test
+    fun formatOperatingHoursRange_zeroPadsTwoDigits() {
+        assertEquals("06:05 - 22:00", formatOperatingHoursRange(6, 5, 22, 0))
+        assertEquals("18:00 - 02:09", formatOperatingHoursRange(18, 0, 2, 9))
+        assertEquals("00:00 - 23:59", formatOperatingHoursRange(0, 0, 23, 59))
+    }
+
+    @Test
+    fun parseOperatingHoursRange_parsesValidRangesAndRejectsPresetsOrInvalidInput() {
+        val normal = parseOperatingHoursRange("06:00 - 22:00")
+        assertEquals(OperatingHoursRange(6, 0, 22, 0), normal)
+
+        val overnight = parseOperatingHoursRange("  18:00 - 02:00  ")
+        assertEquals(OperatingHoursRange(18, 0, 2, 0), overnight)
+
+        assertNull(parseOperatingHoursRange("24 Jam"))
+        assertNull(parseOperatingHoursRange("08:00 - 08:00"))
+        assertNull(parseOperatingHoursRange("24:00 - 22:00"))
+        assertNull(parseOperatingHoursRange("08:60 - 22:00"))
+        assertNull(parseOperatingHoursRange("6:00 - 22:00"))
+        assertNull(parseOperatingHoursRange("06:00 - 22:00 WIB"))
+        assertNull(parseOperatingHoursRange(""))
+    }
+
+    @Test
     fun parseVenueInviteMap_parsesValidMapAndSafelyReturnsNullWhenMissingOrMalformed() {
         val parsed = parseVenueInviteMap(
             mapOf(

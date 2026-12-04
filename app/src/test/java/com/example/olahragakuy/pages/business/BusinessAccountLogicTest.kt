@@ -258,6 +258,12 @@ class BusinessAccountLogicTest {
         assertEquals(ACCOUNT_ROLE_BUSINESS, toBusinessNoName["role"])
         assertFalse(toBusinessNoName.containsKey("businessName"))
 
+        val toBusinessNullLocked = buildSwitchToBusinessRolePayload(businessName = null)
+        assertEquals(ACCOUNT_ROLE_BUSINESS, toBusinessNullLocked["role"])
+        assertFalse(toBusinessNullLocked.containsKey("businessName"))
+        assertEquals(FieldValue.serverTimestamp(), toBusinessNullLocked["businessActivatedAt"])
+        assertEquals(FieldValue.serverTimestamp(), toBusinessNullLocked["updatedAt"])
+
         val toRegular = buildSwitchToRegularRolePayload()
         assertEquals(ACCOUNT_ROLE_MEMBER, toRegular["role"])
         assertNotEquals(ACCOUNT_ROLE_ADMIN, toRegular["role"])
@@ -329,10 +335,14 @@ class BusinessAccountLogicTest {
     }
 
     @Test
-    fun buildSoftDeleteBusinessVenuePayload_setsDeletedAndInactive() {
+    fun buildSoftDeleteBusinessVenuePayload_setsDeletedInactiveAndClearsPendingEdit() {
         val payload = buildSoftDeleteBusinessVenuePayload()
         assertEquals(false, payload["isActive"])
         assertEquals(BusinessVenueApprovalStatus.DELETED.firestoreValue, payload["approvalStatus"])
+        assertEquals(false, payload["hasPendingEdit"])
+        assertEquals(FieldValue.delete(), payload["pendingEdit"])
+        assertEquals(FieldValue.delete(), payload["pendingEditStatus"])
+        assertEquals(FieldValue.delete(), payload["pendingEditRejectionReason"])
         assertEquals(FieldValue.serverTimestamp(), payload["updatedAt"])
     }
 
@@ -792,5 +802,330 @@ class BusinessAccountLogicTest {
                 statusFilter = VenueHistoryStatusFilter.REJECTED,
             ).isEmpty(),
         )
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. Draft pendingEdit pada Venue Aktif
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun parseBusinessVenueFromMap_parsesPendingEditAndSafelyHandlesLegacyDocs() {
+        val withPendingEdit = parseBusinessVenueFromMap(
+            id = "biz_active_edit",
+            data = mapOf(
+                "name" to "BolaKuy Arena",
+                "sportCategory" to "Sepak Bola",
+                "description" to "Lapangan sepak bola lama.",
+                "latitude" to 3.5605,
+                "longitude" to 98.6584,
+                "isActive" to true,
+                "approvalStatus" to "approved",
+                "hasPendingEdit" to true,
+                "pendingEditStatus" to "pending",
+                "pendingEditRejectionReason" to "",
+                "pendingEdit" to mapOf(
+                    "name" to "  BolaKuy Arena Baru  ",
+                    "sportCategory" to "Futsal",
+                    "description" to "Lapangan rumput sintetis baru dengan lampu LED.",
+                    "imageUrl" to "https://res.cloudinary.com/demo/image/upload/v2/new.jpg",
+                    "latitude" to 3.5610,
+                    "longitude" to 98.6590,
+                    "address" to "Jl. Dr. Mansyur No. 22",
+                    "operatingHours" to "18:00 - 02:00",
+                    "submittedAt" to 1_796_000_000_000L,
+                ),
+            ),
+        )
+        assertNotNull(withPendingEdit)
+        requireNotNull(withPendingEdit)
+        assertTrue(withPendingEdit.hasPendingEdit)
+        assertEquals(PENDING_EDIT_STATUS_PENDING, withPendingEdit.pendingEditStatus)
+        assertTrue(withPendingEdit.isActiveWithPendingEdit)
+        assertFalse(withPendingEdit.isActiveWithRejectedEdit)
+        assertNotNull(withPendingEdit.pendingEdit)
+        assertEquals("BolaKuy Arena Baru", withPendingEdit.pendingEdit?.name)
+        assertEquals("Futsal", withPendingEdit.pendingEdit?.sportCategory)
+        assertEquals("18:00 - 02:00", withPendingEdit.pendingEdit?.operatingHours)
+        assertEquals(1_796_000_000_000L, withPendingEdit.pendingEdit?.submittedAtMillis)
+
+        // Parsing langsung map pendingEdit yang tidak valid -> null
+        assertNull(parseBusinessVenuePendingEditFromMap(null))
+        assertNull(parseBusinessVenuePendingEditFromMap("invalid"))
+        assertNull(parseBusinessVenuePendingEditFromMap(mapOf("name" to "Tanpa Koordinat")))
+
+        // Dokumen lama tanpa field pendingEdit -> aman dengan default false/empty/null
+        val legacyDoc = parseBusinessVenueFromMap(
+            id = "biz_legacy_no_draft",
+            data = mapOf(
+                "name" to "GOR Lama",
+                "sportCategory" to "Basket",
+                "description" to "Lapangan basket tanpa pendingEdit.",
+                "latitude" to 3.5646,
+                "longitude" to 98.6562,
+                "isActive" to true,
+                "approvalStatus" to "approved",
+            ),
+        )
+        assertNotNull(legacyDoc)
+        requireNotNull(legacyDoc)
+        assertFalse(legacyDoc.hasPendingEdit)
+        assertEquals("", legacyDoc.pendingEditStatus)
+        assertEquals("", legacyDoc.pendingEditRejectionReason)
+        assertNull(legacyDoc.pendingEdit)
+        assertFalse(legacyDoc.isActiveWithPendingEdit)
+        assertFalse(legacyDoc.isActiveWithRejectedEdit)
+    }
+
+    @Test
+    fun summarizeAndFilterBusinessVenues_includesActiveVenuesWithPendingOrRejectedEdit() {
+        val activeClean = SampleBusinessVenues[0].copy(
+            id = "active_clean",
+            isActive = true,
+            approvalStatus = BusinessVenueApprovalStatus.APPROVED,
+            hasPendingEdit = false,
+            pendingEditStatus = "",
+            createdAtMillis = 1_000L,
+            updatedAtMillis = 1_000L,
+        )
+        val activePendingEdit = SampleBusinessVenues[0].copy(
+            id = "active_pending_edit",
+            isActive = true,
+            approvalStatus = BusinessVenueApprovalStatus.APPROVED,
+            hasPendingEdit = true,
+            pendingEditStatus = PENDING_EDIT_STATUS_PENDING,
+            createdAtMillis = 2_000L,
+            updatedAtMillis = 2_000L,
+            pendingEdit = BusinessVenuePendingEdit(
+                name = "BolaKuy Arena V2",
+                sportCategory = "Sepak Bola",
+                shortDescription = "Deskripsi singkat baru.",
+                description = "Deskripsi lengkap baru untuk venue aktif.",
+                imageUrl = "https://example.com/v2.jpg",
+                latitude = 3.5605,
+                longitude = 98.6584,
+                operatingHours = "08:00 - 23:00",
+                submittedAtMillis = 9_000L,
+            ),
+        )
+        val activeRejectedEdit = SampleBusinessVenues[0].copy(
+            id = "active_rejected_edit",
+            isActive = true,
+            approvalStatus = BusinessVenueApprovalStatus.APPROVED,
+            hasPendingEdit = false,
+            pendingEditStatus = PENDING_EDIT_STATUS_REJECTED,
+            pendingEditRejectionReason = "Foto baru terlalu gelap.",
+            createdAtMillis = 3_000L,
+            updatedAtMillis = 8_000L,
+        )
+        val newPending = SampleBusinessVenues[1].copy(
+            id = "new_pending",
+            isActive = false,
+            approvalStatus = BusinessVenueApprovalStatus.PENDING,
+            createdAtMillis = 4_000L,
+            updatedAtMillis = 7_000L,
+        )
+
+        val all = listOf(activeClean, activePendingEdit, activeRejectedEdit, newPending)
+
+        val summary = summarizeBusinessVenues(all)
+        assertEquals(3, summary.activeCount)
+        assertEquals(2, summary.pendingCount)
+        assertEquals(1, summary.rejectedCount)
+
+        val submissions = filterPendingOrRejectedVenues(all)
+        assertEquals(
+            listOf("active_pending_edit", "active_rejected_edit", "new_pending"),
+            submissions.map { it.id },
+        )
+    }
+
+    @Test
+    fun buildSubmitAndCancelPendingEditVenuePayloads_preserveLiveVenueFields() {
+        val input = BusinessVenueFormInput(
+            name = "  BolaKuy Arena V2  ",
+            sportCategory = "sepak bola",
+            description = "Lapangan sepak bola rumput baru dan pencahayaan malam lebih terang.",
+            address = "Jl. Dr. Mansyur No. 25",
+            coordinate = GeoCoordinate(3.5615, 98.6592),
+            imageUrl = "https://res.cloudinary.com/demo/image/upload/v2/arena.jpg",
+            operatingHours = "18:00 - 02:00",
+        )
+
+        val submitPayload = buildSubmitPendingEditVenuePayload(input)
+        assertEquals(
+            setOf("pendingEdit", "hasPendingEdit", "pendingEditStatus", "pendingEditRejectionReason", "updatedAt"),
+            submitPayload.keys,
+        )
+        assertEquals(true, submitPayload["hasPendingEdit"])
+        assertEquals(PENDING_EDIT_STATUS_PENDING, submitPayload["pendingEditStatus"])
+        assertEquals(FieldValue.delete(), submitPayload["pendingEditRejectionReason"])
+        assertEquals(FieldValue.serverTimestamp(), submitPayload["updatedAt"])
+        assertFalse(submitPayload.containsKey("isActive"))
+        assertFalse(submitPayload.containsKey("approvalStatus"))
+        assertFalse(submitPayload.containsKey("name"))
+
+        @Suppress("UNCHECKED_CAST")
+        val draftMap = submitPayload["pendingEdit"] as Map<String, Any>
+        assertEquals("BolaKuy Arena V2", draftMap["name"])
+        assertEquals("Sepak Bola", draftMap["sportCategory"])
+        assertEquals("18:00 - 02:00", draftMap["operatingHours"])
+        assertEquals(GeoPoint(3.5615, 98.6592), draftMap["location"])
+        assertEquals(FieldValue.serverTimestamp(), draftMap["submittedAt"])
+
+        val cancelPayload = buildCancelPendingEditVenuePayload()
+        assertEquals(
+            setOf("hasPendingEdit", "pendingEdit", "pendingEditStatus", "pendingEditRejectionReason", "updatedAt"),
+            cancelPayload.keys,
+        )
+        assertEquals(false, cancelPayload["hasPendingEdit"])
+        assertEquals(FieldValue.delete(), cancelPayload["pendingEdit"])
+        assertEquals(FieldValue.delete(), cancelPayload["pendingEditStatus"])
+        assertEquals(FieldValue.delete(), cancelPayload["pendingEditRejectionReason"])
+        assertEquals(FieldValue.serverTimestamp(), cancelPayload["updatedAt"])
+        assertFalse(cancelPayload.containsKey("isActive"))
+        assertFalse(cancelPayload.containsKey("approvalStatus"))
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. Pengajuan Ubah Nama Bisnis (business_name_requests)
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun validateBusinessNameChangeInput_validatesRequiredLengthDistinctAndReason() {
+        val valid = validateBusinessNameChangeInput(
+            currentName = "BolaKuy Sport Club",
+            requestedName = "BolaKuy Arena Medan",
+            reason = "Rebranding resmi arena.",
+        )
+        assertTrue(valid.isValid)
+        assertNull(valid.firstError)
+
+        val emptyRequested = validateBusinessNameChangeInput(
+            currentName = "BolaKuy Sport Club",
+            requestedName = "   ",
+        )
+        assertFalse(emptyRequested.isValid)
+        assertNotNull(emptyRequested.requestedNameError)
+
+        val tooLongRequested = validateBusinessNameChangeInput(
+            currentName = "BolaKuy Sport Club",
+            requestedName = "N".repeat(BUSINESS_NAME_MAX_LENGTH + 1),
+        )
+        assertFalse(tooLongRequested.isValid)
+        assertNotNull(tooLongRequested.requestedNameError)
+
+        val sameCaseInsensitive = validateBusinessNameChangeInput(
+            currentName = "BolaKuy Sport Club",
+            requestedName = "  bolakuy sport club  ",
+        )
+        assertFalse(sameCaseInsensitive.isValid)
+        assertNotNull(sameCaseInsensitive.requestedNameError)
+
+        val tooLongReason = validateBusinessNameChangeInput(
+            currentName = "BolaKuy Sport Club",
+            requestedName = "Arena Baru",
+            reason = "R".repeat(BUSINESS_NAME_REQUEST_REASON_MAX_LENGTH + 1),
+        )
+        assertFalse(tooLongReason.isValid)
+        assertNull(tooLongReason.requestedNameError)
+        assertNotNull(tooLongReason.reasonError)
+    }
+
+    @Test
+    fun parseAndSortBusinessNameRequests_parsesValidDocsSkipsMalformedAndSortsNewestFirst() {
+        val reqOlder = parseBusinessNameRequestFromMap(
+            id = "bnr_old",
+            data = mapOf(
+                "userId" to "uid_1",
+                "userDisplayName" to "Budi",
+                "currentBusinessName" to "Klub Lama",
+                "requestedBusinessName" to "Klub Baru",
+                "reason" to "Ganti nama usaha",
+                "status" to "pending",
+                "createdAt" to 1_000L,
+                "updatedAt" to 1_000L,
+            ),
+        )
+        val reqNewer = parseBusinessNameRequestFromMap(
+            id = "bnr_new",
+            data = mapOf(
+                "userId" to "uid_2",
+                "userDisplayName" to "Siti",
+                "currentBusinessName" to "Shuttle A",
+                "requestedBusinessName" to "Shuttle B",
+                "status" to "REJECTED",
+                "rejectionReason" to "Nama kurang spesifik",
+                "reviewedByUid" to "admin_1",
+                "reviewedByName" to "Admin Utama",
+                "createdAt" to 2_000L,
+                "updatedAt" to 5_000L,
+            ),
+        )
+
+        assertNotNull(reqOlder)
+        assertNotNull(reqNewer)
+        assertEquals(BusinessNameRequestStatus.PENDING, reqOlder!!.status)
+        assertEquals("Ganti nama usaha", reqOlder.reason)
+        assertEquals(BusinessNameRequestStatus.REJECTED, reqNewer!!.status)
+        assertEquals("Nama kurang spesifik", reqNewer.rejectionReason)
+        assertEquals("admin_1", reqNewer.reviewedByUid)
+
+        assertNull(parseBusinessNameRequestFromMap("", mapOf("userId" to "u", "currentBusinessName" to "A", "requestedBusinessName" to "B")))
+        assertNull(parseBusinessNameRequestFromMap("id1", mapOf("currentBusinessName" to "A", "requestedBusinessName" to "B")))
+        assertNull(parseBusinessNameRequestFromMap("id2", mapOf("userId" to "u", "requestedBusinessName" to "B")))
+        assertNull(parseBusinessNameRequestFromMap("id3", mapOf("userId" to "u", "currentBusinessName" to "A")))
+
+        val sorted = sortBusinessNameRequestsNewestFirst(listOf(reqOlder, reqNewer))
+        assertEquals(listOf("bnr_new", "bnr_old"), sorted.map { it.id })
+    }
+
+    @Test
+    fun buildBusinessNameRequestPayloads_createApproveAndRejectMatchFirestoreSchema() {
+        val createWithReason = buildCreateBusinessNameRequestPayload(
+            userId = "uid_biz_1",
+            userDisplayName = "Budi Santoso",
+            currentBusinessName = "  BolaKuy Sport Club  ",
+            requestedBusinessName = "  BolaKuy Arena Medan  ",
+            reason = "  Rebranding arena resmi  ",
+        )
+        assertEquals("uid_biz_1", createWithReason["userId"])
+        assertEquals("Budi Santoso", createWithReason["userDisplayName"])
+        assertEquals("BolaKuy Sport Club", createWithReason["currentBusinessName"])
+        assertEquals("BolaKuy Arena Medan", createWithReason["requestedBusinessName"])
+        assertEquals("Rebranding arena resmi", createWithReason["reason"])
+        assertEquals(BusinessNameRequestStatus.PENDING.firestoreValue, createWithReason["status"])
+        assertEquals(FieldValue.serverTimestamp(), createWithReason["createdAt"])
+        assertEquals(FieldValue.serverTimestamp(), createWithReason["updatedAt"])
+
+        val createNoReason = buildCreateBusinessNameRequestPayload(
+            userId = "uid_biz_1",
+            userDisplayName = "   ",
+            currentBusinessName = "Klub A",
+            requestedBusinessName = "Klub B",
+            reason = "   ",
+        )
+        assertFalse(createNoReason.containsKey("reason"))
+        assertFalse(createNoReason.containsKey("userDisplayName"))
+
+        val approve = buildApproveBusinessNameRequestPayload(
+            adminUid = "admin_1",
+            adminName = "   ",
+        )
+        assertEquals(BusinessNameRequestStatus.APPROVED.firestoreValue, approve["status"])
+        assertEquals("admin_1", approve["reviewedByUid"])
+        assertEquals("Admin", approve["reviewedByName"])
+        assertEquals(FieldValue.delete(), approve["rejectionReason"])
+        assertEquals(FieldValue.serverTimestamp(), approve["updatedAt"])
+
+        val reject = buildRejectBusinessNameRequestPayload(
+            adminUid = "admin_1",
+            adminName = "Moderator",
+            rejectionReason = "  Nama tidak sesuai kebijakan  ",
+        )
+        assertEquals(BusinessNameRequestStatus.REJECTED.firestoreValue, reject["status"])
+        assertEquals("admin_1", reject["reviewedByUid"])
+        assertEquals("Moderator", reject["reviewedByName"])
+        assertEquals("Nama tidak sesuai kebijakan", reject["rejectionReason"])
+        assertEquals(FieldValue.serverTimestamp(), reject["updatedAt"])
     }
 }

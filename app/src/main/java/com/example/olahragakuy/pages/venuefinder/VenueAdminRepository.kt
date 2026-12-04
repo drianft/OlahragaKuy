@@ -6,17 +6,26 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.example.olahragakuy.pages.business.ADMIN_DIRECT_EDIT_HISTORY_NOTE
+import com.example.olahragakuy.pages.business.BUSINESS_NAME_MAX_LENGTH
+import com.example.olahragakuy.pages.business.BUSINESS_NAME_REJECTION_REASON_MAX_LENGTH
+import com.example.olahragakuy.pages.business.BUSINESS_NAME_REQUESTS_COLLECTION
+import com.example.olahragakuy.pages.business.BusinessNameChangeRequest
+import com.example.olahragakuy.pages.business.BusinessNameRequestStatus
 import com.example.olahragakuy.pages.business.BusinessVenueApprovalStatus
 import com.example.olahragakuy.pages.business.BusinessVenueFormInput
 import com.example.olahragakuy.pages.business.BusinessVenueItem
 import com.example.olahragakuy.pages.business.VENUE_HISTORIES_COLLECTION
 import com.example.olahragakuy.pages.business.VenueHistoryAction
 import com.example.olahragakuy.pages.business.VenueHistoryItem
+import com.example.olahragakuy.pages.business.buildApproveBusinessNameRequestPayload
+import com.example.olahragakuy.pages.business.buildRejectBusinessNameRequestPayload
 import com.example.olahragakuy.pages.business.buildVenueHistoryPayload
 import com.example.olahragakuy.pages.business.canonicalBusinessCategory
 import com.example.olahragakuy.pages.business.filterApprovedActiveVenues
+import com.example.olahragakuy.pages.business.parseBusinessNameRequestFromMap
 import com.example.olahragakuy.pages.business.parseBusinessVenueFromMap
 import com.example.olahragakuy.pages.business.parseVenueHistoryFromMap
+import com.example.olahragakuy.pages.business.sortBusinessNameRequestsNewestFirst
 import com.example.olahragakuy.pages.business.sortHistoriesNewestFirst
 import com.example.olahragakuy.pages.business.validateBusinessVenueForm
 import com.example.olahragakuy.pages.posts.PostPhotoUploader
@@ -31,6 +40,7 @@ import com.google.firebase.firestore.ListenerRegistration
 import java.util.concurrent.ConcurrentHashMap
 
 private const val TAG_VENUE_ADMIN_REPO = "VenueAdminRepository"
+private const val ADMIN_USERS_COLLECTION = "users"
 private val MainThreadHandler = Handler(Looper.getMainLooper())
 private val PendingBusinessVenueIds = ConcurrentHashMap.newKeySet<String>()
 
@@ -59,17 +69,43 @@ private fun BusinessVenueItem.toAdminVenueRequest(): VenueLocationRequestUiModel
         createdAtMillis = maxOf(updatedAtMillis, createdAtMillis),
         approvedVenueId = id,
         operatingHours = operatingHours,
+        isEditRequest = false,
+        originalVenueName = "",
     )
+
+private fun BusinessVenueItem.toAdminPendingEditRequest(): VenueLocationRequestUiModel? {
+    val draft = pendingEdit ?: return null
+    return VenueLocationRequestUiModel(
+        id = id,
+        name = draft.name,
+        sportCategory = draft.sportCategory,
+        shortDescription = draft.shortDescription,
+        description = draft.description,
+        imageUrl = draft.imageUrl,
+        latitude = draft.latitude,
+        longitude = draft.longitude,
+        address = draft.address,
+        requestedByUid = createdBy,
+        requestedByName = ownerName.ifBlank { "Akun Bisnis" },
+        status = VENUE_REQUEST_STATUS_PENDING,
+        createdAtMillis = maxOf(draft.submittedAtMillis, updatedAtMillis, createdAtMillis),
+        approvedVenueId = id,
+        operatingHours = draft.operatingHours,
+        isEditRequest = true,
+        originalVenueName = name,
+    )
+}
 
 private fun isBusinessVenueSubmission(request: VenueLocationRequestUiModel): Boolean =
     (request.approvedVenueId.isNotEmpty() && request.approvedVenueId == request.id) ||
         PendingBusinessVenueIds.contains(request.id)
 
 /**
- * Mengamati pengajuan lokasi bisnis berstatus pending secara real-time dari dua sumber:
- * 1. Koleksi utama `venues` dengan `approvalStatus == "pending"` (alur Business Account).
- * 2. Koleksi lama `venue_requests` dengan `status == "PENDING"` (*backward-compatible*).
- * Penggabungan dan pengurutan dilakukan di sisi klien agar tidak membutuhkan composite index.
+ * Mengamati pengajuan lokasi bisnis berstatus pending secara real-time dari tiga sumber single-field:
+ * 1. Koleksi utama `venues` dengan `approvalStatus == "pending"` (pengajuan lokasi baru bisnis).
+ * 2. Koleksi utama `venues` dengan `hasPendingEdit == true` (pengajuan edit draft lokasi aktif).
+ * 3. Koleksi lama `venue_requests` dengan `status == "PENDING"` (*backward-compatible*).
+ * Penggabungan tanpa duplikat dan pengurutan dilakukan di sisi klien agar bebas composite index.
  */
 fun observePendingVenueRequests(
     refreshRegistry: RefreshRegistry? = null,
@@ -81,17 +117,23 @@ fun observePendingVenueRequests(
         val stateLock = Any()
         var legacyRequests: List<VenueLocationRequestUiModel> = emptyList()
         var businessRequests: List<VenueLocationRequestUiModel> = emptyList()
+        var pendingEditRequests: List<VenueLocationRequestUiModel> = emptyList()
         var legacyError: String? = null
         var businessError: String? = null
+        var pendingEditError: String? = null
 
         fun emitMergedLocked() {
-            if (legacyError != null && businessError != null) {
-                val errorMessage = businessError ?: legacyError ?: "Gagal memuat daftar pengajuan lokasi."
+            if (legacyError != null && businessError != null && pendingEditError != null) {
+                val errorMessage = businessError
+                    ?: pendingEditError
+                    ?: legacyError
+                    ?: "Gagal memuat daftar pengajuan lokasi."
                 runOnMainThread { onError(errorMessage) }
                 return
             }
             val combinedById = LinkedHashMap<String, VenueLocationRequestUiModel>()
             businessRequests.forEach { combinedById[it.id] = it }
+            pendingEditRequests.forEach { combinedById.putIfAbsent(it.id, it) }
             legacyRequests.forEach { combinedById.putIfAbsent(it.id, it) }
             val merged = filterPendingVenueRequests(combinedById.values.toList())
             runOnMainThread { onResult(merged) }
@@ -112,7 +154,7 @@ fun observePendingVenueRequests(
                             error = error,
                             fallbackMessage = "Gagal memuat daftar pengajuan lokasi.",
                         )
-                        if (legacyRequests.isEmpty()) {
+                        if (legacyRequests.isEmpty() && pendingEditRequests.isEmpty()) {
                             val msg = businessError!!
                             runOnMainThread { onError(msg) }
                         } else {
@@ -127,6 +169,33 @@ fun observePendingVenueRequests(
                     PendingBusinessVenueIds.clear()
                     PendingBusinessVenueIds.addAll(parsedVenues.map { it.id })
                     businessRequests = parsedVenues.map { it.toAdminVenueRequest() }
+                    emitMergedLocked()
+                }
+            }
+
+        val pendingEditRegistration = db
+            .collection(VENUES_COLLECTION)
+            .whereEqualTo("hasPendingEdit", true)
+            .addRefreshableSnapshotListener(refreshRegistry) { snapshot, error ->
+                synchronized(stateLock) {
+                    if (error != null) {
+                        Log.e(
+                            TAG_VENUE_ADMIN_REPO,
+                            "Gagal mengamati pengajuan edit pending pada koleksi $VENUES_COLLECTION: ${error.message}",
+                            error,
+                        )
+                        pendingEditError = mapAdminVenueFirestoreError(
+                            error = error,
+                            fallbackMessage = "Gagal memuat daftar pengajuan edit lokasi.",
+                        )
+                        emitMergedLocked()
+                        return@addRefreshableSnapshotListener
+                    }
+                    pendingEditError = null
+                    pendingEditRequests = snapshot?.documents.orEmpty()
+                        .mapNotNull { doc -> parseBusinessVenueFromMap(doc.id, doc.data.orEmpty()) }
+                        .filter { it.isActiveWithPendingEdit }
+                        .mapNotNull { it.toAdminPendingEditRequest() }
                     emitMergedLocked()
                 }
             }
@@ -159,6 +228,7 @@ fun observePendingVenueRequests(
 
         ListenerRegistration {
             businessRegistration.remove()
+            pendingEditRegistration.remove()
             legacyRegistration.remove()
         }
     } catch (error: Exception) {
@@ -320,7 +390,7 @@ fun createAdminVenue(
                 venueId = docRef.id,
                 venueName = name,
                 sportCategory = sportCategory,
-                ownerUid = adminUid,
+                ownerUid = "",
                 action = VenueHistoryAction.CREATED,
                 actorUid = adminUid,
                 actorName = adminName,
@@ -342,7 +412,7 @@ fun createAdminVenue(
                         longitude = coordinate.longitude,
                         address = address.trim(),
                         isActive = true,
-                        createdBy = adminUid,
+                        createdBy = "",
                         operatingHours = normalizedHours,
                     )
                     runOnMainThread { onSuccess(created) }
@@ -424,7 +494,7 @@ fun createAdminVenueDirect(
             venueId = venueRef.id,
             venueName = input.name,
             sportCategory = canonicalCategory,
-            ownerUid = adminUid,
+            ownerUid = "",
             action = VenueHistoryAction.CREATED,
             actorUid = adminUid,
             actorName = adminName,
@@ -454,6 +524,7 @@ fun createAdminVenueDirect(
  * Memperbarui data lokasi aktif secara langsung oleh Admin tanpa melewati antrean pending
  * (`approvalStatus = "approved"`, `isActive = true`) sekaligus mencatat log `EDITED`
  * pada `venue_histories` secara atomik via `WriteBatch`.
+ * Venue yang belum diklaim tetap mempertahankan `createdBy == ""` & `ownerName == ""`.
  */
 fun updateAdminVenueDirect(
     venueId: String,
@@ -486,7 +557,7 @@ fun updateAdminVenueDirect(
         return
     }
     val adminName = currentUser.resolveDisplayName("Admin")
-    val resolvedOwnerUid = ownerUid.trim().ifEmpty { adminUid }
+    val resolvedOwnerUid = ownerUid.trim()
     val canonicalCategory = canonicalBusinessCategory(input.sportCategory)
 
     try {
@@ -546,6 +617,7 @@ fun updateAdminVenueDirect(
 /**
  * Menonaktifkan (soft delete) venue oleh Admin (`isActive = false`, `approvalStatus = "deleted"`)
  * sekaligus mencatat log `DELETED` pada `venue_histories` secara atomik via `WriteBatch`.
+ * Venue yang belum diklaim tetap mempertahankan `ownerUid = ""`.
  */
 fun softDeleteAdminVenue(
     venue: BusinessVenueItem,
@@ -566,7 +638,7 @@ fun softDeleteAdminVenue(
         return
     }
     val adminName = currentUser.resolveDisplayName("Admin")
-    val resolvedOwnerUid = venue.createdBy.trim().ifEmpty { adminUid }
+    val resolvedOwnerUid = venue.createdBy.trim()
 
     try {
         val db = FirebaseFirestore.getInstance()
@@ -644,6 +716,70 @@ fun approveVenueLocationRequest(
 
     try {
         val db = FirebaseFirestore.getInstance()
+        if (request.isEditRequest) {
+            val venueRef = db.collection(VENUES_COLLECTION).document(request.id)
+            val historyRef = db.collection(VENUE_HISTORIES_COLLECTION).document()
+            val ownerUid = request.requestedByUid.trim()
+
+            val venueUpdatePayload = buildAdminApprovePendingEditVenuePayload(
+                name = request.name,
+                sportCategory = request.sportCategory,
+                description = request.description,
+                operatingHours = normalizedHours,
+                imageUrl = request.imageUrl,
+                coordinate = request.coordinate,
+                adminUid = adminUid,
+                adminName = adminName,
+                address = request.address,
+            )
+            val historyPayload = buildVenueHistoryPayload(
+                venueId = request.id,
+                venueName = request.name,
+                sportCategory = request.sportCategory,
+                ownerUid = ownerUid,
+                action = VenueHistoryAction.APPROVED,
+                actorUid = adminUid,
+                actorName = adminName,
+                note = "Pengajuan edit lokasi disetujui Admin dan langsung diperbarui di peta.",
+            )
+
+            db.batch()
+                .update(venueRef, venueUpdatePayload)
+                .set(historyRef, historyPayload)
+                .commit()
+                .addOnSuccessListener {
+                    runOnMainThread {
+                        onSuccess(
+                            VenueUiModel(
+                                id = request.id,
+                                name = request.name,
+                                sportCategory = request.sportCategory,
+                                shortDescription = request.shortDescription,
+                                description = request.description,
+                                imageUrl = request.imageUrl,
+                                latitude = request.latitude,
+                                longitude = request.longitude,
+                                address = request.address,
+                                isActive = true,
+                                createdBy = ownerUid,
+                                operatingHours = normalizedHours,
+                            ),
+                        )
+                    }
+                }
+                .addOnFailureListener { error ->
+                    Log.e(
+                        TAG_VENUE_ADMIN_REPO,
+                        "Gagal menyetujui pengajuan edit venue ${request.id}: ${error.message}",
+                        error,
+                    )
+                    runOnMainThread {
+                        onError(mapAdminVenueFirestoreError(error, "Gagal menyetujui pengajuan edit lokasi."))
+                    }
+                }
+            return
+        }
+
         if (isBusinessVenueSubmission(request)) {
             val venueRef = db.collection(VENUES_COLLECTION).document(request.id)
             val historyRef = db.collection(VENUE_HISTORIES_COLLECTION).document()
@@ -806,6 +942,45 @@ fun declineVenueLocationRequest(
 
     try {
         val db = FirebaseFirestore.getInstance()
+        if (request.isEditRequest) {
+            val venueRef = db.collection(VENUES_COLLECTION).document(request.id)
+            val historyRef = db.collection(VENUE_HISTORIES_COLLECTION).document()
+            val ownerUid = request.requestedByUid.trim()
+
+            val venueUpdatePayload = buildAdminRejectPendingEditVenuePayload(
+                adminUid = adminUid,
+                adminName = adminName,
+                reason = cleanReason,
+            )
+            val historyPayload = buildVenueHistoryPayload(
+                venueId = request.id,
+                venueName = request.originalVenueName.ifBlank { request.name },
+                sportCategory = request.sportCategory,
+                ownerUid = ownerUid,
+                action = VenueHistoryAction.REJECTED,
+                actorUid = adminUid,
+                actorName = adminName,
+                note = cleanReason.ifEmpty { "Pengajuan edit lokasi ditolak oleh Admin." },
+            )
+
+            db.batch()
+                .update(venueRef, venueUpdatePayload)
+                .set(historyRef, historyPayload)
+                .commit()
+                .addOnSuccessListener { runOnMainThread { onSuccess() } }
+                .addOnFailureListener { error ->
+                    Log.e(
+                        TAG_VENUE_ADMIN_REPO,
+                        "Gagal menolak pengajuan edit venue ${request.id}: ${error.message}",
+                        error,
+                    )
+                    runOnMainThread {
+                        onError(mapAdminVenueFirestoreError(error, "Gagal menolak pengajuan edit lokasi."))
+                    }
+                }
+            return
+        }
+
         if (isBusinessVenueSubmission(request)) {
             val venueRef = db.collection(VENUES_COLLECTION).document(request.id)
             val historyRef = db.collection(VENUE_HISTORIES_COLLECTION).document()
@@ -885,6 +1060,253 @@ fun declineVenueLocationRequest(
     } catch (error: Exception) {
         Log.e(TAG_VENUE_ADMIN_REPO, "Exception menolak pengajuan ${request.id}: ${error.message}", error)
         runOnMainThread { onError("Gagal menolak pengajuan lokasi.") }
+    }
+}
+
+/**
+ * Mengamati daftar pengajuan ubah nama bisnis berstatus `PENDING` secara real-time untuk Admin.
+ * Query hanya memakai single-field `.whereEqualTo("status", "PENDING")` agar bebas composite index;
+ * pengurutan terbaru di atas dilakukan di sisi klien.
+ */
+fun observePendingBusinessNameRequests(
+    refreshRegistry: RefreshRegistry? = null,
+    onUpdate: (List<BusinessNameChangeRequest>) -> Unit,
+    onError: (String) -> Unit = {},
+): ListenerRegistration? {
+    return try {
+        FirebaseFirestore.getInstance()
+            .collection(BUSINESS_NAME_REQUESTS_COLLECTION)
+            .whereEqualTo("status", BusinessNameRequestStatus.PENDING.firestoreValue)
+            .addRefreshableSnapshotListener(refreshRegistry) { snapshot, error ->
+                if (error != null) {
+                    Log.e(
+                        TAG_VENUE_ADMIN_REPO,
+                        "Gagal mengamati pengajuan ubah nama bisnis: ${error.message}",
+                        error,
+                    )
+                    runOnMainThread {
+                        onError(
+                            mapAdminVenueFirestoreError(
+                                error = error,
+                                fallbackMessage = "Gagal memuat daftar pengajuan ubah nama bisnis.",
+                            ),
+                        )
+                    }
+                    return@addRefreshableSnapshotListener
+                }
+                val parsed = snapshot?.documents.orEmpty()
+                    .mapNotNull { doc -> parseBusinessNameRequestFromMap(doc.id, doc.data.orEmpty()) }
+                    .filter { it.status == BusinessNameRequestStatus.PENDING }
+                runOnMainThread { onUpdate(sortBusinessNameRequestsNewestFirst(parsed)) }
+            }
+    } catch (error: Exception) {
+        Log.e(
+            TAG_VENUE_ADMIN_REPO,
+            "Exception mengamati pengajuan ubah nama bisnis: ${error.message}",
+            error,
+        )
+        runOnMainThread { onError("Gagal memuat daftar pengajuan ubah nama bisnis.") }
+        null
+    }
+}
+
+/**
+ * Menyetujui (ACC) pengajuan ubah nama bisnis oleh Admin secara atomik via `WriteBatch`:
+ * 1. Memperbarui status dokumen `business_name_requests/{request.id}` menjadi `APPROVED`.
+ * 2. Memperbarui `users/{request.userId}` (`businessName` + `updatedAt`).
+ * 3. Menyinkronkan `ownerName` pada seluruh dokumen `venues` milik `createdBy == request.userId`.
+ */
+fun approveBusinessNameChangeRequest(
+    request: BusinessNameChangeRequest,
+    onSuccess: () -> Unit,
+    onError: (String) -> Unit,
+) {
+    val cleanRequestId = request.id.trim()
+    val cleanUserId = request.userId.trim()
+    val cleanNewName = request.requestedBusinessName.trim().take(BUSINESS_NAME_MAX_LENGTH)
+    if (cleanRequestId.isEmpty() || cleanUserId.isEmpty() || cleanNewName.isEmpty()) {
+        runOnMainThread { onError("Data pengajuan ubah nama bisnis tidak valid.") }
+        return
+    }
+
+    val currentUser = currentUserOrNull()
+    val adminUid = currentUser?.uid?.trim().orEmpty()
+    if (adminUid.isEmpty()) {
+        runOnMainThread { onError("Sesi admin tidak ditemukan. Silakan masuk kembali.") }
+        return
+    }
+    val adminName = currentUser.resolveDisplayName("Admin")
+
+    try {
+        val db = FirebaseFirestore.getInstance()
+        db.collection(VENUES_COLLECTION)
+            .whereEqualTo("createdBy", cleanUserId)
+            .get()
+            .addOnSuccessListener { venuesSnapshot ->
+                val requestRef = db.collection(BUSINESS_NAME_REQUESTS_COLLECTION).document(cleanRequestId)
+                val userRef = db.collection(ADMIN_USERS_COLLECTION).document(cleanUserId)
+                val requestPayload = buildApproveBusinessNameRequestPayload(
+                    adminUid = adminUid,
+                    adminName = adminName,
+                )
+                val userPayload = mapOf<String, Any>(
+                    "businessName" to cleanNewName,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+                val venueOwnerPayload = mapOf<String, Any>(
+                    "ownerName" to cleanNewName,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+
+                val venueDocs = venuesSnapshot.documents
+                val firstBatch = db.batch()
+                firstBatch.update(requestRef, requestPayload)
+                firstBatch.update(userRef, userPayload)
+                val firstChunk = venueDocs.take(450)
+                firstChunk.forEach { venueDoc ->
+                    firstBatch.update(venueDoc.reference, venueOwnerPayload)
+                }
+
+                firstBatch.commit()
+                    .addOnSuccessListener {
+                        val remaining = venueDocs.drop(450)
+                        if (remaining.isEmpty()) {
+                            runOnMainThread { onSuccess() }
+                            return@addOnSuccessListener
+                        }
+                        val chunks = remaining.chunked(450)
+                        fun commitNextChunk(index: Int) {
+                            if (index >= chunks.size) {
+                                runOnMainThread { onSuccess() }
+                                return
+                            }
+                            val nextBatch = db.batch()
+                            chunks[index].forEach { doc ->
+                                nextBatch.update(doc.reference, venueOwnerPayload)
+                            }
+                            nextBatch.commit()
+                                .addOnSuccessListener { commitNextChunk(index + 1) }
+                                .addOnFailureListener { error ->
+                                    Log.e(
+                                        TAG_VENUE_ADMIN_REPO,
+                                        "Gagal menyinkronkan sebagian ownerName venue milik $cleanUserId: ${error.message}",
+                                        error,
+                                    )
+                                    runOnMainThread { onSuccess() }
+                                }
+                        }
+                        commitNextChunk(0)
+                    }
+                    .addOnFailureListener { error ->
+                        Log.e(
+                            TAG_VENUE_ADMIN_REPO,
+                            "Gagal menyetujui pengajuan ubah nama bisnis $cleanRequestId: ${error.message}",
+                            error,
+                        )
+                        runOnMainThread {
+                            onError(
+                                mapAdminVenueFirestoreError(
+                                    error = error,
+                                    fallbackMessage = "Gagal menyetujui pengajuan ubah nama bisnis.",
+                                ),
+                            )
+                        }
+                    }
+            }
+            .addOnFailureListener { error ->
+                Log.e(
+                    TAG_VENUE_ADMIN_REPO,
+                    "Gagal mengambil daftar venue milik $cleanUserId saat ACC nama bisnis: ${error.message}",
+                    error,
+                )
+                runOnMainThread {
+                    onError(
+                        mapAdminVenueFirestoreError(
+                            error = error,
+                            fallbackMessage = "Gagal memuat lokasi milik akun bisnis untuk sinkronisasi.",
+                        ),
+                    )
+                }
+            }
+    } catch (error: Exception) {
+        Log.e(
+            TAG_VENUE_ADMIN_REPO,
+            "Exception saat menyetujui pengajuan ubah nama bisnis $cleanRequestId: ${error.message}",
+            error,
+        )
+        runOnMainThread { onError("Gagal menyetujui pengajuan ubah nama bisnis.") }
+    }
+}
+
+/**
+ * Menolak pengajuan ubah nama bisnis oleh Admin dengan alasan penolakan wajib (maks 500 karakter).
+ */
+fun rejectBusinessNameChangeRequest(
+    request: BusinessNameChangeRequest,
+    rejectionReason: String,
+    onSuccess: () -> Unit,
+    onError: (String) -> Unit,
+) {
+    val cleanRequestId = request.id.trim()
+    if (cleanRequestId.isEmpty()) {
+        runOnMainThread { onError("ID pengajuan ubah nama bisnis tidak valid.") }
+        return
+    }
+    val cleanReason = rejectionReason.trim()
+    if (cleanReason.isEmpty()) {
+        runOnMainThread { onError("Alasan penolakan wajib diisi.") }
+        return
+    }
+    if (cleanReason.length > BUSINESS_NAME_REJECTION_REASON_MAX_LENGTH) {
+        runOnMainThread {
+            onError("Alasan penolakan maksimal $BUSINESS_NAME_REJECTION_REASON_MAX_LENGTH karakter.")
+        }
+        return
+    }
+
+    val currentUser = currentUserOrNull()
+    val adminUid = currentUser?.uid?.trim().orEmpty()
+    if (adminUid.isEmpty()) {
+        runOnMainThread { onError("Sesi admin tidak ditemukan. Silakan masuk kembali.") }
+        return
+    }
+    val adminName = currentUser.resolveDisplayName("Admin")
+
+    try {
+        val db = FirebaseFirestore.getInstance()
+        val requestRef = db.collection(BUSINESS_NAME_REQUESTS_COLLECTION).document(cleanRequestId)
+        val payload = buildRejectBusinessNameRequestPayload(
+            adminUid = adminUid,
+            adminName = adminName,
+            rejectionReason = cleanReason,
+        )
+
+        requestRef.update(payload)
+            .addOnSuccessListener {
+                runOnMainThread { onSuccess() }
+            }
+            .addOnFailureListener { error ->
+                Log.e(
+                    TAG_VENUE_ADMIN_REPO,
+                    "Gagal menolak pengajuan ubah nama bisnis $cleanRequestId: ${error.message}",
+                    error,
+                )
+                runOnMainThread {
+                    onError(
+                        mapAdminVenueFirestoreError(
+                            error = error,
+                            fallbackMessage = "Gagal menolak pengajuan ubah nama bisnis.",
+                        ),
+                    )
+                }
+            }
+    } catch (error: Exception) {
+        Log.e(
+            TAG_VENUE_ADMIN_REPO,
+            "Exception saat menolak pengajuan ubah nama bisnis $cleanRequestId: ${error.message}",
+            error,
+        )
+        runOnMainThread { onError("Gagal menolak pengajuan ubah nama bisnis.") }
     }
 }
 

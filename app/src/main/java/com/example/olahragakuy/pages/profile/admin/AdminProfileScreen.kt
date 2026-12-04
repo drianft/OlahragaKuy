@@ -1,7 +1,9 @@
 package com.example.olahragakuy.pages.profile.admin
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -11,6 +13,7 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.tooling.preview.Preview
 import com.example.olahragakuy.pages.profile.user.ProfileScreen
 import com.example.olahragakuy.pages.profile.user.UserPost
+import com.example.olahragakuy.pages.venuefinder.observePendingBusinessNameRequests
 import com.example.olahragakuy.ui.components.HomeNavTab
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 
@@ -57,13 +60,31 @@ fun AdminProfileScreen(
     onOpenEditPost: ((UserPost) -> Unit)? = null,
     onEditPost: ((UserPost, String) -> Unit)? = null,
     onOpenDashboardReport: (() -> Unit)? = null,
+    onOpenAdminBusinessNameRequests: (() -> Unit)? = null,
+    previewPendingBusinessNameCount: Int = 0,
 ) {
     val isPreview = LocalInspectionMode.current
     var activeSubScreen by rememberSaveable { mutableStateOf(AdminProfileSubScreen.PROFILE) }
     var deletedPostKeys by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var pendingBusinessNameRequestCount by remember(previewPendingBusinessNameCount) {
+        mutableIntStateOf(if (isPreview) previewPendingBusinessNameCount else 0)
+    }
     val previewHistoryItems = remember {
         mutableStateListOf<AdminActionHistoryItem>().apply {
             addAll(SampleAdminHistoryItems)
+        }
+    }
+
+    if (!isPreview) {
+        DisposableEffect(Unit) {
+            val registration = observePendingBusinessNameRequests(
+                onUpdate = { requests ->
+                    pendingBusinessNameRequestCount = requests.size
+                },
+            )
+            onDispose {
+                registration?.remove()
+            }
         }
     }
 
@@ -190,6 +211,9 @@ fun AdminProfileScreen(
                         activeSubScreen = AdminProfileSubScreen.DASHBOARD_REPORT
                     }
                 },
+                showAdminBusinessNameButton = onOpenAdminBusinessNameRequests != null,
+                pendingBusinessNameRequestCount = pendingBusinessNameRequestCount,
+                onOpenAdminBusinessNameRequests = onOpenAdminBusinessNameRequests,
                 onMenuClick = {
                     activeSubScreen = AdminProfileSubScreen.PROFILE_EDIT
                 },
@@ -202,7 +226,11 @@ fun AdminProfileScreen(
 @Composable
 private fun AdminProfileFeedPreview() {
     OlahragaKuyTheme {
-        AdminProfileScreen(initialTab = 0)
+        AdminProfileScreen(
+            initialTab = 0,
+            onOpenAdminBusinessNameRequests = {},
+            previewPendingBusinessNameCount = 4,
+        )
     }
 }
 

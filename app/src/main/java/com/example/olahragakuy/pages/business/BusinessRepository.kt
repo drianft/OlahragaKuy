@@ -72,8 +72,27 @@ fun switchAccountRole(
                     return@addOnSuccessListener
                 }
 
+                val existingBusinessName = snapshot.getString("businessName")?.trim().orEmpty()
                 val payload = if (cleanTarget == ACCOUNT_ROLE_BUSINESS) {
-                    buildSwitchToBusinessRolePayload(businessName)
+                    if (existingBusinessName.isBlank()) {
+                        val cleanBusinessName = businessName?.trim().orEmpty()
+                        if (cleanBusinessName.isEmpty()) {
+                            runOnMainThread {
+                                onError("Nama bisnis wajib diisi saat aktivasi Akun Bisnis pertama kali.")
+                            }
+                            return@addOnSuccessListener
+                        }
+                        if (cleanBusinessName.length > BUSINESS_NAME_MAX_LENGTH) {
+                            runOnMainThread {
+                                onError("Nama bisnis maksimal $BUSINESS_NAME_MAX_LENGTH karakter.")
+                            }
+                            return@addOnSuccessListener
+                        }
+                        buildSwitchToBusinessRolePayload(cleanBusinessName)
+                    } else {
+                        // Nama bisnis sudah terkunci: jangan kirim key "businessName" agar lolos firestore.rules.
+                        buildSwitchToBusinessRolePayload(businessName = null)
+                    }
                 } else {
                     buildSwitchToRegularRolePayload()
                 }
@@ -551,6 +570,390 @@ fun cancelPendingBusinessVenue(
             error,
         )
         runOnMainThread { onError("Gagal membatalkan pengajuan lokasi.") }
+    }
+}
+
+/**
+ * Mengajukan draft perubahan (`pendingEdit`) untuk venue yang sedang aktif (`approved` & `isActive == true`).
+ * Data utama venue tetap utuh dan aktif di peta hingga Admin menyetujui, sekaligus mencatat
+ * entri `EDITED` pada `venue_histories` secara atomik via `WriteBatch`.
+ */
+fun submitPendingEditForActiveVenue(
+    venue: BusinessVenueItem,
+    input: BusinessVenueFormInput,
+    actorName: String = "",
+    note: String = "Pengajuan edit lokasi aktif dikirim untuk persetujuan Admin.",
+    onSuccess: () -> Unit,
+    onError: (String) -> Unit,
+) {
+    val cleanVenueId = venue.id.trim()
+    if (cleanVenueId.isEmpty()) {
+        runOnMainThread { onError("ID lokasi tidak valid.") }
+        return
+    }
+    if (!venue.isActive || venue.approvalStatus != BusinessVenueApprovalStatus.APPROVED) {
+        runOnMainThread { onError("Hanya lokasi aktif yang dapat menggunakan alur draft edit.") }
+        return
+    }
+    val validation = validateBusinessVenueForm(input = input, allowPendingLocalPhoto = false)
+    if (!validation.isValid) {
+        runOnMainThread { onError(validation.firstError ?: "Lengkapi data lokasi terlebih dahulu.") }
+        return
+    }
+
+    val currentUser = currentUserOrNull()
+    val uid = currentUser?.uid?.trim().orEmpty()
+    if (uid.isEmpty()) {
+        runOnMainThread { onError("Sesi pengguna tidak ditemukan. Silakan masuk kembali.") }
+        return
+    }
+    val resolvedActorName = actorName.trim()
+        .ifEmpty { venue.ownerName.trim() }
+        .ifEmpty { currentUser.resolveDisplayName("Pemilik Bisnis") }
+
+    try {
+        val db = FirebaseFirestore.getInstance()
+        val venueRef = db.collection(BUSINESS_VENUES_COLLECTION).document(cleanVenueId)
+        val historyRef = db.collection(VENUE_HISTORIES_COLLECTION).document()
+
+        val updatePayload = buildSubmitPendingEditVenuePayload(input = input)
+        val historyPayload = buildVenueHistoryPayload(
+            venueId = cleanVenueId,
+            venueName = input.name,
+            sportCategory = canonicalBusinessCategory(input.sportCategory),
+            ownerUid = uid,
+            action = VenueHistoryAction.EDITED,
+            actorUid = uid,
+            actorName = resolvedActorName,
+            note = note,
+        )
+
+        db.batch()
+            .update(venueRef, updatePayload)
+            .set(historyRef, historyPayload)
+            .commit()
+            .addOnSuccessListener {
+                runOnMainThread { onSuccess() }
+            }
+            .addOnFailureListener { error ->
+                Log.e(
+                    TAG_BUSINESS_REPO,
+                    "Gagal mengajukan draft edit venue $cleanVenueId: ${error.message}",
+                    error,
+                )
+                runOnMainThread {
+                    onError(
+                        mapBusinessFirestoreError(
+                            error = error,
+                            fallbackMessage = "Gagal mengirim pengajuan perubahan lokasi.",
+                        ),
+                    )
+                }
+            }
+    } catch (error: Exception) {
+        Log.e(
+            TAG_BUSINESS_REPO,
+            "Exception saat mengajukan draft edit venue $cleanVenueId: ${error.message}",
+            error,
+        )
+        runOnMainThread { onError("Gagal mengirim pengajuan perubahan lokasi.") }
+    }
+}
+
+/**
+ * Membatalkan draft edit (`Cancel Edit`) pada venue aktif milik akun bisnis.
+ * Menghapus sub-map `pendingEdit`, menyetel `hasPendingEdit = false`, dan mencatat entri
+ * `CANCELLED` ke `venue_histories` secara atomik sementara dokumen venue asli tetap 100% aktif.
+ */
+fun cancelPendingEditForActiveVenue(
+    venue: BusinessVenueItem,
+    actorName: String = "",
+    note: String = "Pengajuan edit lokasi dibatalkan oleh pemilik bisnis.",
+    onSuccess: () -> Unit,
+    onError: (String) -> Unit,
+) {
+    val cleanVenueId = venue.id.trim()
+    if (cleanVenueId.isEmpty()) {
+        runOnMainThread { onError("ID lokasi tidak valid.") }
+        return
+    }
+    if (!venue.isActive || venue.approvalStatus != BusinessVenueApprovalStatus.APPROVED) {
+        runOnMainThread { onError("Lokasi tidak berstatus aktif.") }
+        return
+    }
+    if (!venue.hasPendingEdit && !venue.isActiveWithRejectedEdit) {
+        runOnMainThread { onError("Tidak ada draft pengajuan edit yang dapat dibatalkan.") }
+        return
+    }
+
+    val currentUser = currentUserOrNull()
+    val uid = currentUser?.uid?.trim().orEmpty()
+    if (uid.isEmpty()) {
+        runOnMainThread { onError("Sesi pengguna tidak ditemukan. Silakan masuk kembali.") }
+        return
+    }
+    val resolvedActorName = actorName.trim()
+        .ifEmpty { venue.ownerName.trim() }
+        .ifEmpty { currentUser.resolveDisplayName("Pemilik Bisnis") }
+
+    try {
+        val db = FirebaseFirestore.getInstance()
+        val venueRef = db.collection(BUSINESS_VENUES_COLLECTION).document(cleanVenueId)
+        val historyRef = db.collection(VENUE_HISTORIES_COLLECTION).document()
+
+        val cancelPayload = buildCancelPendingEditVenuePayload()
+        val historyPayload = buildVenueHistoryPayload(
+            venueId = cleanVenueId,
+            venueName = venue.name,
+            sportCategory = venue.sportCategory,
+            ownerUid = uid,
+            action = VenueHistoryAction.CANCELLED,
+            actorUid = uid,
+            actorName = resolvedActorName,
+            note = note,
+        )
+
+        db.batch()
+            .update(venueRef, cancelPayload)
+            .set(historyRef, historyPayload)
+            .commit()
+            .addOnSuccessListener {
+                runOnMainThread { onSuccess() }
+            }
+            .addOnFailureListener { error ->
+                Log.e(
+                    TAG_BUSINESS_REPO,
+                    "Gagal membatalkan draft edit venue $cleanVenueId: ${error.message}",
+                    error,
+                )
+                runOnMainThread {
+                    onError(
+                        mapBusinessFirestoreError(
+                            error = error,
+                            fallbackMessage = "Gagal membatalkan pengajuan edit lokasi.",
+                        ),
+                    )
+                }
+            }
+    } catch (error: Exception) {
+        Log.e(
+            TAG_BUSINESS_REPO,
+            "Exception saat membatalkan draft edit venue $cleanVenueId: ${error.message}",
+            error,
+        )
+        runOnMainThread { onError("Gagal membatalkan pengajuan edit lokasi.") }
+    }
+}
+
+/**
+ * Mengamati riwayat pengajuan ubah nama bisnis milik [uid] secara real-time.
+ * Query hanya memakai single-field `.whereEqualTo("userId", uid)` agar bebas composite index;
+ * pengurutan terbaru di atas dilakukan di klien.
+ */
+fun observeMyBusinessNameRequests(
+    uid: String,
+    refreshRegistry: RefreshRegistry? = null,
+    onUpdate: (List<BusinessNameChangeRequest>) -> Unit,
+    onError: (String) -> Unit = {},
+): ListenerRegistration? {
+    val cleanUid = uid.trim()
+    if (cleanUid.isEmpty()) {
+        runOnMainThread { onUpdate(emptyList()) }
+        return null
+    }
+
+    return try {
+        FirebaseFirestore.getInstance()
+            .collection(BUSINESS_NAME_REQUESTS_COLLECTION)
+            .whereEqualTo("userId", cleanUid)
+            .addRefreshableSnapshotListener(refreshRegistry) { snapshot, error ->
+                if (error != null) {
+                    Log.e(
+                        TAG_BUSINESS_REPO,
+                        "Gagal mengamati pengajuan ubah nama bisnis milik $cleanUid: ${error.message}",
+                        error,
+                    )
+                    runOnMainThread {
+                        onError(
+                            mapBusinessFirestoreError(
+                                error = error,
+                                fallbackMessage = "Gagal memuat status pengajuan ubah nama bisnis.",
+                            ),
+                        )
+                    }
+                    return@addRefreshableSnapshotListener
+                }
+                val parsed = snapshot?.documents.orEmpty().mapNotNull { doc ->
+                    parseBusinessNameRequestFromMap(doc.id, doc.data.orEmpty())
+                }
+                runOnMainThread { onUpdate(sortBusinessNameRequestsNewestFirst(parsed)) }
+            }
+    } catch (error: Exception) {
+        Log.e(
+            TAG_BUSINESS_REPO,
+            "Exception mengamati pengajuan ubah nama bisnis milik $cleanUid: ${error.message}",
+            error,
+        )
+        runOnMainThread { onError("Gagal memuat status pengajuan ubah nama bisnis.") }
+        null
+    }
+}
+
+/**
+ * Mengajukan perubahan nama bisnis oleh Akun Bisnis ke koleksi `business_name_requests`.
+ * Memastikan role adalah `business`, memvalidasi input, dan mencegah pengajuan `PENDING` ganda
+ * dengan query single-field (0 composite index baru).
+ */
+fun submitBusinessNameChangeRequest(
+    currentBusinessName: String,
+    requestedBusinessName: String,
+    reason: String = "",
+    onSuccess: () -> Unit,
+    onError: (String) -> Unit,
+) {
+    val validation = validateBusinessNameChangeInput(
+        currentName = currentBusinessName,
+        requestedName = requestedBusinessName,
+        reason = reason,
+    )
+    if (!validation.isValid) {
+        runOnMainThread {
+            onError(validation.firstError ?: "Periksa kembali data pengajuan nama bisnis.")
+        }
+        return
+    }
+
+    val currentUser = currentUserOrNull()
+    val uid = currentUser?.uid?.trim().orEmpty()
+    if (uid.isEmpty()) {
+        runOnMainThread { onError("Sesi pengguna tidak ditemukan. Silakan masuk kembali.") }
+        return
+    }
+
+    try {
+        val db = FirebaseFirestore.getInstance()
+        val userRef = db.collection(USERS_COLLECTION).document(uid)
+
+        userRef.get()
+            .addOnSuccessListener { userSnap ->
+                val role = userSnap.getString("role")
+                if (!isBusinessRole(role)) {
+                    runOnMainThread {
+                        onError("Fitur ini hanya tersedia untuk akun yang sedang berstatus Akun Bisnis.")
+                    }
+                    return@addOnSuccessListener
+                }
+
+                val resolvedCurrentName = userSnap.getString("businessName")?.trim()
+                    .orEmpty()
+                    .ifEmpty { currentBusinessName.trim() }
+                if (resolvedCurrentName.isEmpty()) {
+                    runOnMainThread {
+                        onError("Nama bisnis saat ini belum terdaftar.")
+                    }
+                    return@addOnSuccessListener
+                }
+
+                val serverValidation = validateBusinessNameChangeInput(
+                    currentName = resolvedCurrentName,
+                    requestedName = requestedBusinessName,
+                    reason = reason,
+                )
+                if (!serverValidation.isValid) {
+                    runOnMainThread {
+                        onError(serverValidation.firstError ?: "Nama bisnis baru tidak valid.")
+                    }
+                    return@addOnSuccessListener
+                }
+
+                val resolvedDisplayName = userSnap.getString("displayName")?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: userSnap.getString("username")?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: currentUser.resolveDisplayName("Akun Bisnis")
+
+                db.collection(BUSINESS_NAME_REQUESTS_COLLECTION)
+                    .whereEqualTo("userId", uid)
+                    .get()
+                    .addOnSuccessListener { existingSnap ->
+                        val hasPending = existingSnap.documents.any { doc ->
+                            doc.getString("status")
+                                ?.trim()
+                                ?.equals(BusinessNameRequestStatus.PENDING.firestoreValue, ignoreCase = true) == true
+                        }
+                        if (hasPending) {
+                            runOnMainThread {
+                                onError("Anda masih memiliki pengajuan ubah nama bisnis yang menunggu persetujuan Admin.")
+                            }
+                            return@addOnSuccessListener
+                        }
+
+                        val payload = buildCreateBusinessNameRequestPayload(
+                            userId = uid,
+                            userDisplayName = resolvedDisplayName,
+                            currentBusinessName = resolvedCurrentName,
+                            requestedBusinessName = requestedBusinessName,
+                            reason = reason,
+                        )
+                        db.collection(BUSINESS_NAME_REQUESTS_COLLECTION)
+                            .document()
+                            .set(payload)
+                            .addOnSuccessListener {
+                                runOnMainThread { onSuccess() }
+                            }
+                            .addOnFailureListener { error ->
+                                Log.e(
+                                    TAG_BUSINESS_REPO,
+                                    "Gagal mengirim pengajuan ubah nama bisnis: ${error.message}",
+                                    error,
+                                )
+                                runOnMainThread {
+                                    onError(
+                                        mapBusinessFirestoreError(
+                                            error = error,
+                                            fallbackMessage = "Gagal mengirim pengajuan ubah nama bisnis.",
+                                        ),
+                                    )
+                                }
+                            }
+                    }
+                    .addOnFailureListener { error ->
+                        Log.e(
+                            TAG_BUSINESS_REPO,
+                            "Gagal memeriksa pengajuan ubah nama bisnis yang aktif: ${error.message}",
+                            error,
+                        )
+                        runOnMainThread {
+                            onError(
+                                mapBusinessFirestoreError(
+                                    error = error,
+                                    fallbackMessage = "Gagal memverifikasi riwayat pengajuan nama bisnis.",
+                                ),
+                            )
+                        }
+                    }
+            }
+            .addOnFailureListener { error ->
+                Log.e(
+                    TAG_BUSINESS_REPO,
+                    "Gagal membaca profil sebelum mengajukan ubah nama bisnis: ${error.message}",
+                    error,
+                )
+                runOnMainThread {
+                    onError(
+                        mapBusinessFirestoreError(
+                            error = error,
+                            fallbackMessage = "Gagal memverifikasi status akun bisnis.",
+                        ),
+                    )
+                }
+            }
+    } catch (error: Exception) {
+        Log.e(
+            TAG_BUSINESS_REPO,
+            "Exception saat mengirim pengajuan ubah nama bisnis: ${error.message}",
+            error,
+        )
+        runOnMainThread { onError("Gagal mengirim pengajuan ubah nama bisnis.") }
     }
 }
 

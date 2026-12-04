@@ -332,10 +332,8 @@ fun BusinessVenueSettingsScreen(
         BusinessSettingsSubScreen.HUB -> {
             BusinessVenueSettingsHubContent(
                 isAdmin = isAdmin,
-                activeCount = activeVenues.size,
                 submissionCount = pendingOrRejectedVenues.size,
                 pendingModerationCount = pendingRequests.size,
-                historyCount = histories.size,
                 isLoading = isLoadingVenues || isLoadingHistories || (isAdmin && isLoadingPendingRequests),
                 errorMessage = venuesError ?: pendingRequestsError ?: historiesError,
                 onRetry = {
@@ -508,10 +506,8 @@ fun BusinessVenueSettingsScreen(
 @Composable
 private fun BusinessVenueSettingsHubContent(
     isAdmin: Boolean,
-    activeCount: Int,
     submissionCount: Int,
     pendingModerationCount: Int,
-    historyCount: Int,
     isLoading: Boolean,
     errorMessage: String?,
     onRetry: () -> Unit,
@@ -612,7 +608,7 @@ private fun BusinessVenueSettingsHubContent(
                     icon = Icons.Rounded.EditLocationAlt,
                     title = "Atur & Tambah Lokasi",
                     subtitle = "Kelola seluruh lokasi aktif di peta & tambah lokasi baru langsung aktif.",
-                    badgeCount = activeCount,
+                    badgeCount = null,
                     accentColor = HomeOrange,
                     onClick = onOpenManagedLocations,
                 )
@@ -621,7 +617,7 @@ private fun BusinessVenueSettingsHubContent(
                     icon = Icons.AutoMirrored.Rounded.FactCheck,
                     title = "Permintaan Lokasi",
                     subtitle = "Tinjau, setujui (ACC), atau tolak pengajuan lokasi dari akun bisnis.",
-                    badgeCount = pendingModerationCount,
+                    badgeCount = pendingModerationCount.takeIf { it > 0 },
                     accentColor = HomeOrange,
                     activeBadgeColor = AdminPendingBadgeRed,
                     onClick = onOpenSubmissions,
@@ -631,7 +627,7 @@ private fun BusinessVenueSettingsHubContent(
                     icon = Icons.Rounded.History,
                     title = "History Moderasi",
                     subtitle = "Riwayat seluruh aktivitas moderasi, persetujuan, dan CRUD lokasi.",
-                    badgeCount = historyCount,
+                    badgeCount = null,
                     accentColor = Color.White,
                     onClick = onOpenHistory,
                 )
@@ -640,7 +636,7 @@ private fun BusinessVenueSettingsHubContent(
                     icon = Icons.Rounded.EditLocationAlt,
                     title = "Atur Lokasi",
                     subtitle = "Lihat, ubah, atau nonaktifkan lokasi yang sudah aktif di peta.",
-                    badgeCount = activeCount,
+                    badgeCount = null,
                     accentColor = HomeOrange,
                     onClick = onOpenManagedLocations,
                 )
@@ -649,7 +645,7 @@ private fun BusinessVenueSettingsHubContent(
                     icon = Icons.Rounded.AddLocationAlt,
                     title = "Pengajuan Lokasi",
                     subtitle = "Ajukan lokasi olahraga baru atau pantau status persetujuan Admin.",
-                    badgeCount = submissionCount,
+                    badgeCount = submissionCount.takeIf { it > 0 },
                     accentColor = HomeOrange,
                     onClick = onOpenSubmissions,
                 )
@@ -658,7 +654,7 @@ private fun BusinessVenueSettingsHubContent(
                     icon = Icons.Rounded.History,
                     title = "History Pengajuan",
                     subtitle = "Catatan kronologis seluruh pengajuan, persetujuan, dan perubahan.",
-                    badgeCount = historyCount,
+                    badgeCount = null,
                     accentColor = Color.White,
                     onClick = onOpenHistory,
                 )
@@ -674,7 +670,7 @@ private fun VenueSettingsMenuCard(
     icon: ImageVector,
     title: String,
     subtitle: String,
-    badgeCount: Int,
+    badgeCount: Int? = null,
     accentColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -729,19 +725,20 @@ private fun VenueSettingsMenuCard(
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp,
                     )
-                    Surface(
-                        shape = CircleShape,
-                        color = if (badgeCount > 0) activeBadgeColor else HomeNavy.copy(alpha = 0.7f),
-                        border = if (badgeCount > 0) null else BorderStroke(1.dp, HomeBlue),
-                    ) {
-                        Text(
-                            text = if (badgeCount > 99) "99+" else badgeCount.toString(),
-                            color = Color.White,
-                            fontFamily = Poppins,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.5.sp,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                        )
+                    if (badgeCount != null && badgeCount > 0) {
+                        Surface(
+                            shape = CircleShape,
+                            color = activeBadgeColor,
+                        ) {
+                            Text(
+                                text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                                color = Color.White,
+                                fontFamily = Poppins,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.5.sp,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
                     }
                 }
 

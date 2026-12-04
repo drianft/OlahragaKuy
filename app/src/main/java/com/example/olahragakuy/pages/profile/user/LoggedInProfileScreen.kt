@@ -35,6 +35,7 @@ fun LoggedInProfileScreen(
     onEditPostRequest: ((EditPostTarget) -> Unit)? = null,
     initialRole: String = "member",
     onOpenAdminDashboard: () -> Unit = {},
+    onOpenAdminBusinessNameRequests: (() -> Unit)? = null,
     onOpenVenueSettings: () -> Unit = {},
     onRoleChanged: ((String) -> Unit)? = null,
 ) {
@@ -258,6 +259,7 @@ fun LoggedInProfileScreen(
                     onOpenEditPost = handleOpenEditPost,
                     onEditPost = handleEditPost,
                     onOpenDashboardReport = onOpenAdminDashboard,
+                    onOpenAdminBusinessNameRequests = onOpenAdminBusinessNameRequests,
                 )
             } else {
                 ProfileScreen(

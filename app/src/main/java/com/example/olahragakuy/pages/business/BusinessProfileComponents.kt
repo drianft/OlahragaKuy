@@ -15,10 +15,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.HourglassTop
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Storefront
@@ -182,9 +189,17 @@ fun BusinessRoleSwitchDialog(
     val isPreview = LocalInspectionMode.current
     val switchingToBusiness = !isBusinessRole(currentRole)
     val targetRole = if (switchingToBusiness) ACCOUNT_ROLE_BUSINESS else ACCOUNT_ROLE_MEMBER
+    val trimmedExistingBusinessName = initialBusinessName.trim()
+    val hasLockedBusinessName = trimmedExistingBusinessName.isNotEmpty()
 
     var businessNameInput by rememberSaveable(initialBusinessName) {
-        mutableStateOf(initialBusinessName.take(BUSINESS_NAME_MAX_LENGTH))
+        mutableStateOf(
+            if (hasLockedBusinessName) {
+                trimmedExistingBusinessName.take(BUSINESS_NAME_MAX_LENGTH)
+            } else {
+                ""
+            },
+        )
     }
     var isSubmitting by rememberSaveable { mutableStateOf(false) }
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -208,6 +223,7 @@ fun BusinessRoleSwitchDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                         .padding(horizontal = 22.dp, vertical = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -254,7 +270,7 @@ fun BusinessRoleSwitchDialog(
                         text = if (switchingToBusiness) {
                             "Sebagai Akun Bisnis, Anda dapat mengajukan dan mengelola lokasi olahraga di peta OlahragaKuy. Setiap pengajuan baru maupun perubahan lokasi aktif akan melalui verifikasi Admin."
                         } else {
-                            "Menu kelola venue di peta dan ringkasan bisnis di profil akan disembunyikan. Seluruh data lokasi dan riwayat pengajuan Anda tetap aman tersimpan di Firestore dan bisa diakses lagi kapan saja."
+                            "Menu kelola venue di peta dan ringkasan bisnis di profil akan disembunyikan. Seluruh data lokasi, nama bisnis, dan riwayat pengajuan Anda tetap aman tersimpan di Firestore dan bisa diakses lagi kapan saja."
                         },
                         color = HomeText.copy(alpha = 0.88f),
                         fontFamily = Poppins,
@@ -267,58 +283,144 @@ fun BusinessRoleSwitchDialog(
                     if (switchingToBusiness) {
                         Spacer(Modifier.height(16.dp))
 
-                        OutlinedTextField(
-                            value = businessNameInput,
-                            onValueChange = { next ->
-                                if (next.length <= BUSINESS_NAME_MAX_LENGTH) {
-                                    businessNameInput = next
-                                    errorMessage = null
+                        if (hasLockedBusinessName) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = KuyNavy.copy(alpha = 0.65f),
+                                border = BorderStroke(1.dp, HomeOrange.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Lock,
+                                            contentDescription = null,
+                                            tint = HomeOrange,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Text(
+                                            text = "Nama Bisnis Terdaftar",
+                                            color = HomeOrange,
+                                            fontFamily = Poppins,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 11.5.sp,
+                                        )
+                                    }
+                                    Text(
+                                        text = trimmedExistingBusinessName,
+                                        color = Color.White,
+                                        fontFamily = Poppins,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.sp,
+                                    )
+                                    Text(
+                                        text = "Nama bisnis ini sudah terdaftar dan otomatis aktif kembali. Jika ingin mengubahnya, ajukan perubahan melalui Pengaturan Akun.",
+                                        color = HomeText.copy(alpha = 0.78f),
+                                        fontFamily = Poppins,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 16.sp,
+                                    )
                                 }
-                            },
-                            enabled = !isSubmitting,
-                            singleLine = true,
-                            label = {
-                                Text(
-                                    text = "Nama Bisnis / Venue Utama (Opsional)",
+                            }
+                        } else {
+                            OutlinedTextField(
+                                value = businessNameInput,
+                                onValueChange = { next ->
+                                    if (next.length <= BUSINESS_NAME_MAX_LENGTH) {
+                                        businessNameInput = next
+                                        errorMessage = null
+                                    }
+                                },
+                                enabled = !isSubmitting,
+                                singleLine = true,
+                                isError = !errorMessage.isNullOrBlank(),
+                                label = {
+                                    Text(
+                                        text = "Nama Bisnis *",
+                                        fontFamily = Poppins,
+                                        fontSize = 12.sp,
+                                    )
+                                },
+                                placeholder = {
+                                    Text(
+                                        text = "Contoh: BolaKuy Sport Club",
+                                        fontFamily = Poppins,
+                                        fontSize = 13.sp,
+                                        color = KuyText.copy(alpha = 0.45f),
+                                    )
+                                },
+                                supportingText = {
+                                    Text(
+                                        text = "${businessNameInput.trim().length}/$BUSINESS_NAME_MAX_LENGTH",
+                                        fontFamily = Poppins,
+                                        fontSize = 11.sp,
+                                        color = KuyText.copy(alpha = 0.6f),
+                                        modifier = Modifier.fillMaxWidth(),
+                                        textAlign = TextAlign.End,
+                                    )
+                                },
+                                textStyle = TextStyle(
+                                    color = Color.White,
                                     fontFamily = Poppins,
-                                    fontSize = 12.sp,
-                                )
-                            },
-                            placeholder = {
-                                Text(
-                                    text = "Contoh: BolaKuy Sport Club",
-                                    fontFamily = Poppins,
-                                    fontSize = 13.sp,
-                                    color = KuyText.copy(alpha = 0.45f),
-                                )
-                            },
-                            supportingText = {
-                                Text(
-                                    text = "${businessNameInput.length}/$BUSINESS_NAME_MAX_LENGTH",
-                                    fontFamily = Poppins,
-                                    fontSize = 11.sp,
-                                    color = KuyText.copy(alpha = 0.6f),
-                                    modifier = Modifier.fillMaxWidth(),
-                                    textAlign = TextAlign.End,
-                                )
-                            },
-                            textStyle = TextStyle(
-                                color = Color.White,
-                                fontFamily = Poppins,
-                                fontSize = 14.sp,
-                            ),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = HomeOrange,
-                                unfocusedBorderColor = HomeBlue,
-                                focusedLabelColor = HomeOrange,
-                                unfocusedLabelColor = HomeText.copy(alpha = 0.7f),
-                                cursorColor = HomeOrange,
-                                focusedContainerColor = KuyNavy.copy(alpha = 0.55f),
-                                unfocusedContainerColor = KuyNavy.copy(alpha = 0.45f),
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                                    fontSize = 14.sp,
+                                ),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = HomeOrange,
+                                    unfocusedBorderColor = HomeBlue,
+                                    errorBorderColor = KuyError,
+                                    focusedLabelColor = HomeOrange,
+                                    unfocusedLabelColor = HomeText.copy(alpha = 0.7f),
+                                    errorLabelColor = KuyError,
+                                    cursorColor = HomeOrange,
+                                    focusedContainerColor = KuyNavy.copy(alpha = 0.55f),
+                                    unfocusedContainerColor = KuyNavy.copy(alpha = 0.45f),
+                                    errorContainerColor = KuyNavy.copy(alpha = 0.55f),
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+
+                            Spacer(Modifier.height(6.dp))
+
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = HomeBlue.copy(alpha = 0.3f),
+                                border = BorderStroke(1.dp, HomeBlue.copy(alpha = 0.7f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Info,
+                                        contentDescription = null,
+                                        tint = HomeOrange,
+                                        modifier = Modifier
+                                            .padding(top = 1.dp)
+                                            .size(16.dp),
+                                    )
+                                    Text(
+                                        text = "Nama bisnis wajib diisi dan akan terkunci setelah didaftarkan. Perubahan nama selanjutnya hanya dapat dilakukan lewat persetujuan Admin.",
+                                        color = HomeText.copy(alpha = 0.84f),
+                                        fontFamily = Poppins,
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp,
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     if (!errorMessage.isNullOrBlank()) {
@@ -364,6 +466,24 @@ fun BusinessRoleSwitchDialog(
                             onClick = {
                                 if (isSubmitting) return@Button
                                 errorMessage = null
+
+                                val submittedBusinessName = if (switchingToBusiness && !hasLockedBusinessName) {
+                                    val cleanName = businessNameInput.trim()
+                                    when {
+                                        cleanName.isEmpty() -> {
+                                            errorMessage = "Nama bisnis wajib diisi saat aktivasi Akun Bisnis pertama kali."
+                                            return@Button
+                                        }
+                                        cleanName.length > BUSINESS_NAME_MAX_LENGTH -> {
+                                            errorMessage = "Nama bisnis maksimal $BUSINESS_NAME_MAX_LENGTH karakter."
+                                            return@Button
+                                        }
+                                        else -> cleanName
+                                    }
+                                } else {
+                                    null
+                                }
+
                                 if (isPreview) {
                                     onSwitched(targetRole)
                                     return@Button
@@ -371,7 +491,7 @@ fun BusinessRoleSwitchDialog(
                                 isSubmitting = true
                                 switchAccountRole(
                                     targetRole = targetRole,
-                                    businessName = if (switchingToBusiness) businessNameInput else null,
+                                    businessName = submittedBusinessName,
                                     onSuccess = {
                                         isSubmitting = false
                                         onSwitched(targetRole)
@@ -406,6 +526,525 @@ fun BusinessRoleSwitchDialog(
                                     fontFamily = Poppins,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Kartu pengaturan untuk melihat nama bisnis yang terkunci serta mengajukan perubahan
+ * nama bisnis ke Admin beserta status real-time ([BusinessNameChangeRequest]).
+ */
+@Composable
+fun BusinessNameChangeSettingsCard(
+    currentBusinessName: String,
+    latestRequest: BusinessNameChangeRequest?,
+    onRequestChangeClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cleanCurrentName = currentBusinessName.trim()
+    val pendingRequest = latestRequest?.takeIf { it.status == BusinessNameRequestStatus.PENDING }
+    val rejectedRequest = latestRequest?.takeIf { it.status == BusinessNameRequestStatus.REJECTED }
+    val isPending = pendingRequest != null
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(BusinessCardStart, BusinessCardEnd),
+                ),
+            )
+            .border(
+                width = 1.2.dp,
+                color = if (isPending) StatusPendingAmber.copy(alpha = 0.75f) else HomeOrange.copy(alpha = 0.75f),
+                shape = RoundedCornerShape(18.dp),
+            )
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(HomeOrange.copy(alpha = 0.2f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Storefront,
+                    contentDescription = "Nama Bisnis",
+                    tint = HomeOrange,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+
+            Spacer(Modifier.width(14.dp))
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "Nama Bisnis Aktif",
+                    color = KuyText.copy(alpha = 0.75f),
+                    fontFamily = Poppins,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 11.5.sp,
+                )
+                Text(
+                    text = cleanCurrentName.ifEmpty { "Belum terdaftar" },
+                    color = Color.White,
+                    fontFamily = Poppins,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.5.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        if (pendingRequest != null) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = StatusPendingAmber.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, StatusPendingAmber.copy(alpha = 0.65f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.HourglassTop,
+                        contentDescription = null,
+                        tint = StatusPendingAmber,
+                        modifier = Modifier
+                            .padding(top = 1.dp)
+                            .size(16.dp),
+                    )
+                    Text(
+                        text = "Menunggu ACC Admin: ${pendingRequest.requestedBusinessName}",
+                        color = StatusPendingAmber,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                    )
+                }
+            }
+        } else if (rejectedRequest != null) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = StatusRejectedRed.copy(alpha = 0.13f),
+                border = BorderStroke(1.dp, StatusRejectedRed.copy(alpha = 0.6f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ErrorOutline,
+                        contentDescription = null,
+                        tint = StatusRejectedRed,
+                        modifier = Modifier
+                            .padding(top = 1.dp)
+                            .size(16.dp),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Pengajuan ubah ke \"${rejectedRequest.requestedBusinessName}\" ditolak",
+                            color = StatusRejectedRed,
+                            fontFamily = Poppins,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                        )
+                        if (rejectedRequest.rejectionReason.isNotBlank()) {
+                            Text(
+                                text = "Alasan: ${rejectedRequest.rejectionReason}",
+                                color = HomeText.copy(alpha = 0.85f),
+                                fontFamily = Poppins,
+                                fontSize = 11.5.sp,
+                                lineHeight = 16.sp,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Button(
+            onClick = onRequestChangeClick,
+            enabled = !isPending && cleanCurrentName.isNotEmpty(),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = HomeOrange,
+                contentColor = Color.White,
+                disabledContainerColor = HomeBlue.copy(alpha = 0.5f),
+                disabledContentColor = HomeText.copy(alpha = 0.55f),
+            ),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Edit,
+                contentDescription = null,
+                modifier = Modifier.size(17.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "Ajukan Ubah Nama Bisnis",
+                fontFamily = Poppins,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.5.sp,
+            )
+        }
+    }
+}
+
+/**
+ * Dialog pengajuan perubahan nama bisnis oleh Akun Bisnis yang akan dimoderasi Admin.
+ * Menggunakan [validateBusinessNameChangeInput] dan [submitBusinessNameChangeRequest],
+ * serta aman dijalankan di `@Preview`.
+ */
+@Composable
+fun BusinessNameChangeRequestDialog(
+    currentBusinessName: String,
+    onDismiss: () -> Unit,
+    onSubmitted: () -> Unit,
+) {
+    val isPreview = LocalInspectionMode.current
+    val cleanCurrentName = currentBusinessName.trim()
+
+    var requestedNameInput by rememberSaveable(cleanCurrentName) { mutableStateOf("") }
+    var reasonInput by rememberSaveable { mutableStateOf("") }
+    var requestedNameError by rememberSaveable { mutableStateOf<String?>(null) }
+    var reasonError by rememberSaveable { mutableStateOf<String?>(null) }
+    var submitError by rememberSaveable { mutableStateOf<String?>(null) }
+    var isSubmitting by rememberSaveable { mutableStateOf(false) }
+
+    Dialog(
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                shape = RoundedCornerShape(26.dp),
+                color = BusinessDialogBg,
+                border = BorderStroke(1.dp, HomeBlue),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 22.dp, vertical = 22.dp),
+                ) {
+                    Text(
+                        text = "Ajukan Ubah Nama Bisnis",
+                        color = Color.White,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                    )
+
+                    Spacer(Modifier.height(6.dp))
+
+                    Text(
+                        text = "Perubahan nama bisnis memerlukan persetujuan Admin. Setelah disetujui, nama pemilik pada seluruh venue Anda akan ikut diperbarui.",
+                        color = HomeText.copy(alpha = 0.84f),
+                        fontFamily = Poppins,
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp,
+                    )
+
+                    Spacer(Modifier.height(14.dp))
+
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = KuyNavy.copy(alpha = 0.6f),
+                        border = BorderStroke(1.dp, HomeBlue.copy(alpha = 0.75f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "Nama Bisnis Saat Ini",
+                                color = KuyText.copy(alpha = 0.65f),
+                                fontFamily = Poppins,
+                                fontSize = 11.sp,
+                            )
+                            Text(
+                                text = cleanCurrentName.ifEmpty { "-" },
+                                color = Color.White,
+                                fontFamily = Poppins,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp,
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+
+                    OutlinedTextField(
+                        value = requestedNameInput,
+                        onValueChange = { next ->
+                            if (next.length <= BUSINESS_NAME_MAX_LENGTH) {
+                                requestedNameInput = next
+                                requestedNameError = null
+                                submitError = null
+                            }
+                        },
+                        enabled = !isSubmitting,
+                        singleLine = true,
+                        isError = !requestedNameError.isNullOrBlank(),
+                        label = {
+                            Text(
+                                text = "Nama Bisnis Baru *",
+                                fontFamily = Poppins,
+                                fontSize = 12.sp,
+                            )
+                        },
+                        placeholder = {
+                            Text(
+                                text = "Contoh: Arena BolaKuy Medan",
+                                fontFamily = Poppins,
+                                fontSize = 13.sp,
+                                color = KuyText.copy(alpha = 0.45f),
+                            )
+                        },
+                        supportingText = {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = requestedNameError.orEmpty(),
+                                    color = KuyError,
+                                    fontFamily = Poppins,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = "${requestedNameInput.trim().length}/$BUSINESS_NAME_MAX_LENGTH",
+                                    color = KuyText.copy(alpha = 0.6f),
+                                    fontFamily = Poppins,
+                                    fontSize = 11.sp,
+                                )
+                            }
+                        },
+                        textStyle = TextStyle(
+                            color = Color.White,
+                            fontFamily = Poppins,
+                            fontSize = 14.sp,
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = HomeOrange,
+                            unfocusedBorderColor = HomeBlue,
+                            errorBorderColor = KuyError,
+                            focusedLabelColor = HomeOrange,
+                            unfocusedLabelColor = HomeText.copy(alpha = 0.7f),
+                            errorLabelColor = KuyError,
+                            cursorColor = HomeOrange,
+                            focusedContainerColor = KuyNavy.copy(alpha = 0.55f),
+                            unfocusedContainerColor = KuyNavy.copy(alpha = 0.45f),
+                            errorContainerColor = KuyNavy.copy(alpha = 0.55f),
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    Spacer(Modifier.height(10.dp))
+
+                    OutlinedTextField(
+                        value = reasonInput,
+                        onValueChange = { next ->
+                            if (next.length <= BUSINESS_NAME_REQUEST_REASON_MAX_LENGTH) {
+                                reasonInput = next
+                                reasonError = null
+                                submitError = null
+                            }
+                        },
+                        enabled = !isSubmitting,
+                        minLines = 2,
+                        maxLines = 4,
+                        isError = !reasonError.isNullOrBlank(),
+                        label = {
+                            Text(
+                                text = "Alasan Perubahan (Opsional)",
+                                fontFamily = Poppins,
+                                fontSize = 12.sp,
+                            )
+                        },
+                        placeholder = {
+                            Text(
+                                text = "Contoh: Rebranding nama usaha resmi",
+                                fontFamily = Poppins,
+                                fontSize = 13.sp,
+                                color = KuyText.copy(alpha = 0.45f),
+                            )
+                        },
+                        supportingText = {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = reasonError.orEmpty(),
+                                    color = KuyError,
+                                    fontFamily = Poppins,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = "${reasonInput.trim().length}/$BUSINESS_NAME_REQUEST_REASON_MAX_LENGTH",
+                                    color = KuyText.copy(alpha = 0.6f),
+                                    fontFamily = Poppins,
+                                    fontSize = 11.sp,
+                                )
+                            }
+                        },
+                        textStyle = TextStyle(
+                            color = Color.White,
+                            fontFamily = Poppins,
+                            fontSize = 13.5.sp,
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = HomeOrange,
+                            unfocusedBorderColor = HomeBlue,
+                            errorBorderColor = KuyError,
+                            focusedLabelColor = HomeOrange,
+                            unfocusedLabelColor = HomeText.copy(alpha = 0.7f),
+                            errorLabelColor = KuyError,
+                            cursorColor = HomeOrange,
+                            focusedContainerColor = KuyNavy.copy(alpha = 0.55f),
+                            unfocusedContainerColor = KuyNavy.copy(alpha = 0.45f),
+                            errorContainerColor = KuyNavy.copy(alpha = 0.55f),
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    if (!submitError.isNullOrBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = submitError.orEmpty(),
+                            color = KuyError,
+                            fontFamily = Poppins,
+                            fontSize = 12.sp,
+                        )
+                    }
+
+                    Spacer(Modifier.height(18.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = onDismiss,
+                            enabled = !isSubmitting,
+                            shape = RoundedCornerShape(20.dp),
+                            border = BorderStroke(1.5.dp, HomeBlue),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = HomeText),
+                            contentPadding = PaddingValues(vertical = 12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp),
+                        ) {
+                            Text(
+                                text = "Batal",
+                                fontFamily = Poppins,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.5.sp,
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                if (isSubmitting) return@Button
+                                val validation = validateBusinessNameChangeInput(
+                                    currentName = cleanCurrentName,
+                                    requestedName = requestedNameInput,
+                                    reason = reasonInput,
+                                )
+                                requestedNameError = validation.requestedNameError
+                                reasonError = validation.reasonError
+                                submitError = null
+                                if (!validation.isValid) return@Button
+
+                                if (isPreview) {
+                                    onSubmitted()
+                                    return@Button
+                                }
+
+                                isSubmitting = true
+                                submitBusinessNameChangeRequest(
+                                    currentBusinessName = cleanCurrentName,
+                                    requestedBusinessName = requestedNameInput.trim(),
+                                    reason = reasonInput.trim(),
+                                    onSuccess = {
+                                        isSubmitting = false
+                                        onSubmitted()
+                                    },
+                                    onError = { message ->
+                                        isSubmitting = false
+                                        submitError = message
+                                    },
+                                )
+                            },
+                            enabled = !isSubmitting,
+                            shape = RoundedCornerShape(20.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = HomeOrange,
+                                contentColor = Color.White,
+                                disabledContainerColor = KuyButton.copy(alpha = 0.55f),
+                            ),
+                            contentPadding = PaddingValues(vertical = 12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp),
+                        ) {
+                            if (isSubmitting) {
+                                CircularProgressIndicator(
+                                    color = Color.White,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            } else {
+                                Text(
+                                    text = "Kirim",
+                                    fontFamily = Poppins,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.5.sp,
                                 )
                             }
                         }
@@ -658,13 +1297,29 @@ private fun BusinessBadgeAndSummaryPreview() {
     }
 }
 
-@Preview(name = "Dialog Beralih ke Bisnis", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Dialog Beralih ke Bisnis (Baru)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun BusinessRoleSwitchToBusinessDialogPreview() {
     OlahragaKuyTheme {
         Box(modifier = Modifier.background(HomeNavy)) {
             BusinessRoleSwitchDialog(
                 currentRole = ACCOUNT_ROLE_MEMBER,
+                initialBusinessName = "",
+                onDismiss = {},
+                onSwitched = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "Dialog Beralih ke Bisnis (Terkunci)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun BusinessRoleSwitchToBusinessLockedDialogPreview() {
+    OlahragaKuyTheme {
+        Box(modifier = Modifier.background(HomeNavy)) {
+            BusinessRoleSwitchDialog(
+                currentRole = ACCOUNT_ROLE_MEMBER,
+                initialBusinessName = "BolaKuy Sport Club",
                 onDismiss = {},
                 onSwitched = {},
             )
@@ -679,8 +1334,67 @@ private fun BusinessRoleSwitchToRegularDialogPreview() {
         Box(modifier = Modifier.background(HomeNavy)) {
             BusinessRoleSwitchDialog(
                 currentRole = ACCOUNT_ROLE_BUSINESS,
+                initialBusinessName = "BolaKuy Sport Club",
                 onDismiss = {},
                 onSwitched = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "Kartu Ubah Nama Bisnis (Normal, Pending, Rejected)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun BusinessNameChangeSettingsCardsPreview() {
+    OlahragaKuyTheme {
+        Column(
+            modifier = Modifier
+                .background(HomeNavy)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            BusinessNameChangeSettingsCard(
+                currentBusinessName = "BolaKuy Sport Club",
+                latestRequest = null,
+                onRequestChangeClick = {},
+            )
+            BusinessNameChangeSettingsCard(
+                currentBusinessName = "BolaKuy Sport Club",
+                latestRequest = BusinessNameChangeRequest(
+                    id = "req_pending",
+                    userId = "uid_1",
+                    userDisplayName = "Budi Santoso",
+                    currentBusinessName = "BolaKuy Sport Club",
+                    requestedBusinessName = "BolaKuy Arena Medan",
+                    status = BusinessNameRequestStatus.PENDING,
+                ),
+                onRequestChangeClick = {},
+            )
+            BusinessNameChangeSettingsCard(
+                currentBusinessName = "BolaKuy Sport Club",
+                latestRequest = BusinessNameChangeRequest(
+                    id = "req_rejected",
+                    userId = "uid_1",
+                    userDisplayName = "Budi Santoso",
+                    currentBusinessName = "BolaKuy Sport Club",
+                    requestedBusinessName = "Super Sport 999",
+                    status = BusinessNameRequestStatus.REJECTED,
+                    rejectionReason = "Nama terlalu umum, mohon cantumkan nama lokasi atau klub resmi.",
+                ),
+                onRequestChangeClick = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "Dialog Ajukan Ubah Nama Bisnis", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun BusinessNameChangeRequestDialogPreview() {
+    OlahragaKuyTheme {
+        Box(modifier = Modifier.background(HomeNavy)) {
+            BusinessNameChangeRequestDialog(
+                currentBusinessName = "BolaKuy Sport Club",
+                onDismiss = {},
+                onSubmitted = {},
             )
         }
     }
