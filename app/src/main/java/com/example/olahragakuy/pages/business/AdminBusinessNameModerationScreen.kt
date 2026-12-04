@@ -176,6 +176,13 @@ fun AdminBusinessNameModerationScreen(
                         isSubmittingReject = false
                         rejectDialogError = message
                     },
+                    onConflict = { conflictMessage ->
+                        isSubmittingReject = false
+                        approvingRequestId = null
+                        rejectingTarget = null
+                        rejectDialogError = null
+                        Toast.makeText(context, conflictMessage, Toast.LENGTH_LONG).show()
+                    },
                 )
             },
         )
@@ -306,6 +313,12 @@ fun AdminBusinessNameModerationScreen(
                                     onError = { message ->
                                         approvingRequestId = null
                                         Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                                    },
+                                    onConflict = { conflictMessage ->
+                                        approvingRequestId = null
+                                        rejectingTarget = null
+                                        rejectDialogError = null
+                                        Toast.makeText(context, conflictMessage, Toast.LENGTH_LONG).show()
                                     },
                                 )
                             },

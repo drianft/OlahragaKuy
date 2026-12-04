@@ -45,6 +45,9 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.example.olahragakuy.pages.business.VenueClaimRequestDialog
+import com.example.olahragakuy.pages.business.VenueClaimRequestStatus
+import com.example.olahragakuy.pages.business.observeMyVenueClaims
 import com.example.olahragakuy.pages.posts.currentUserOrNull
 import com.example.olahragakuy.pages.posts.resolveDisplayName
 import com.example.olahragakuy.ui.components.HomeNavTab
@@ -72,6 +75,7 @@ fun VenueFinderScreen(
     isBusinessAccount: Boolean = false,
     onOpenBusinessSettings: (() -> Unit)? = null,
     returnDirectlyOnDetailBack: Boolean = false,
+    currentUserBusinessName: String = "",
 ) {
     val refreshRegistry = com.example.olahragakuy.ui.components.LocalKuyRefresh.current
     val isPreview = LocalInspectionMode.current
@@ -95,6 +99,9 @@ fun VenueFinderScreen(
             ),
         )
     }
+    var isFallbackVenues by remember { mutableStateOf(isPreview) }
+    var pendingClaimVenueIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var claimTargetVenue by remember { mutableStateOf<VenueUiModel?>(null) }
     var showSearchDropdown by rememberSaveable { mutableStateOf(false) }
     var showFilterSheet by rememberSaveable { mutableStateOf(false) }
     var pendingAdminRequestCount by remember {
@@ -194,7 +201,8 @@ fun VenueFinderScreen(
 
         // Observasi venue aktif secara real-time (isActive == true, fallback lokal USU Medan).
         DisposableEffect(Unit) {
-            val registration = observeActiveVenues(refreshRegistry = refreshRegistry) { activeVenues, _ ->
+            val registration = observeActiveVenues(refreshRegistry = refreshRegistry) { activeVenues, isFallback ->
+                isFallbackVenues = isFallback
                 val activeOnly = filterActiveVenues(activeVenues)
                 val currentSelected = uiState.selectedVenue
                 val refreshedSelected = currentSelected?.let { selected ->
@@ -220,23 +228,70 @@ fun VenueFinderScreen(
             )
         }
 
-        // Khusus Admin: amati jumlah pengajuan lokasi bisnis berstatus PENDING secara real-time
+        // Khusus Akun Bisnis: amati klaim PENDING milik sendiri agar banner peta otomatis
+        // berubah menjadi status menunggu ACC (0 overhead untuk member, admin, dan @Preview).
+        DisposableEffect(isBusinessAccount, isAdmin, currentUser?.uid) {
+            val businessUid = currentUser?.uid?.trim().orEmpty()
+            if (!isBusinessAccount || isAdmin || businessUid.isEmpty()) {
+                pendingClaimVenueIds = emptySet()
+                onDispose { }
+            } else {
+                val registration = observeMyVenueClaims(
+                    claimantUid = businessUid,
+                    refreshRegistry = refreshRegistry,
+                    onUpdate = { claims ->
+                        pendingClaimVenueIds = claims
+                            .filter { it.status == VenueClaimRequestStatus.PENDING }
+                            .map { it.venueId }
+                            .toSet()
+                    },
+                    onError = {
+                        // Pertahankan state terakhir agar tidak mengganggu pengalaman peta.
+                    },
+                )
+                onDispose { registration?.remove() }
+            }
+        }
+
+        // Khusus Admin: amati jumlah gabungan pengajuan lokasi + klaim lokasi PENDING
         // untuk badge merah pada tombol Kelola Lokasi di header.
         DisposableEffect(isAdmin) {
             if (!isAdmin) {
                 pendingAdminRequestCount = 0
                 onDispose { }
             } else {
-                val registration = observePendingVenueRequests(
+                val countLock = Any()
+                var pendingVenueCount = 0
+                var pendingClaimCount = 0
+
+                val venueReqReg = observePendingVenueRequests(
                     refreshRegistry = refreshRegistry,
                     onResult = { requests ->
-                        pendingAdminRequestCount = requests.size
+                        synchronized(countLock) {
+                            pendingVenueCount = requests.size
+                            pendingAdminRequestCount = pendingVenueCount + pendingClaimCount
+                        }
                     },
                     onError = {
                         // Pertahankan badge terakhir agar tidak mengganggu pengalaman peta.
                     },
                 )
-                onDispose { registration?.remove() }
+                val claimReqReg = observePendingVenueClaims(
+                    refreshRegistry = refreshRegistry,
+                    onUpdate = { claims ->
+                        synchronized(countLock) {
+                            pendingClaimCount = claims.size
+                            pendingAdminRequestCount = pendingVenueCount + pendingClaimCount
+                        }
+                    },
+                    onError = {
+                        // Pertahankan badge terakhir agar tidak mengganggu pengalaman peta.
+                    },
+                )
+                onDispose {
+                    venueReqReg?.remove()
+                    claimReqReg?.remove()
+                }
             }
         }
     }
@@ -644,6 +699,10 @@ fun VenueFinderScreen(
 
                     VenueFinderMode.DETAIL -> {
                         if (selectedVenue != null) {
+                            val canClaimSelectedVenue = !isFallbackVenues &&
+                                isBusinessAccount &&
+                                !isAdmin &&
+                                selectedVenue.createdBy.isBlank()
                             VenueDetailBottomSheet(
                                 venue = selectedVenue,
                                 onClose = closeVenueDetail,
@@ -653,6 +712,13 @@ fun VenueFinderScreen(
                                 onExpandedChange = { expanded -> isDetailExpanded = expanded },
                                 isLoadingRoute = uiState.isLoadingRoute,
                                 bottomContentPadding = VenueBottomNavClearance,
+                                showClaimBanner = canClaimSelectedVenue,
+                                hasPendingClaimByCurrentUser = selectedVenue.id in pendingClaimVenueIds,
+                                onClaimVenueClick = if (canClaimSelectedVenue) {
+                                    { claimTargetVenue = selectedVenue }
+                                } else {
+                                    null
+                                },
                             )
                         } else {
                             VenueDefaultBottomPanel(
@@ -747,6 +813,18 @@ fun VenueFinderScreen(
             selectedRadiusFilter = uiState.selectedRadiusFilter,
             onApplyFilters = applyFilters,
             onDismiss = { showFilterSheet = false },
+        )
+    }
+
+    val activeClaimVenue = claimTargetVenue
+    if (activeClaimVenue != null) {
+        VenueClaimRequestDialog(
+            venueId = activeClaimVenue.id,
+            venueName = activeClaimVenue.name,
+            sportCategory = activeClaimVenue.sportCategory,
+            currentBusinessName = currentUserBusinessName,
+            onDismiss = { claimTargetVenue = null },
+            onSubmitted = { claimTargetVenue = null },
         )
     }
 }

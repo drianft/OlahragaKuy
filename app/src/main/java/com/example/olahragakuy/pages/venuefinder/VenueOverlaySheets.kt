@@ -44,16 +44,19 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.NearMe
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -1008,6 +1011,9 @@ fun VenueDetailBottomSheet(
     onExpandedChange: (Boolean) -> Unit = {},
     isLoadingRoute: Boolean = false,
     bottomContentPadding: Dp = 0.dp,
+    showClaimBanner: Boolean = false,
+    hasPendingClaimByCurrentUser: Boolean = false,
+    onClaimVenueClick: (() -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
@@ -1335,6 +1341,13 @@ fun VenueDetailBottomSheet(
                     }
                 }
 
+                if (showClaimBanner) {
+                    VenueDetailClaimBanner(
+                        hasPendingClaim = hasPendingClaimByCurrentUser,
+                        onClaimClick = onClaimVenueClick,
+                    )
+                }
+
                 VenueDetailActionButtonsRow(
                     onInviteClick = onInviteClick,
                     onLocationClick = onLocationClick,
@@ -1382,6 +1395,84 @@ fun VenueDetailBottomSheet(
                     isLoadingRoute = isLoadingRoute,
                     inviteFirst = false,
                     buttonHeight = 44.dp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VenueDetailClaimBanner(
+    hasPendingClaim: Boolean,
+    onClaimClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val pendingAmber = Color(0xFFFBBF24)
+    if (hasPendingClaim) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = pendingAmber.copy(alpha = 0.12f),
+            border = BorderStroke(1.dp, pendingAmber.copy(alpha = 0.55f)),
+            modifier = modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.HourglassTop,
+                    contentDescription = null,
+                    tint = pendingAmber,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = "Klaim lokasi ini sedang menunggu persetujuan Admin.",
+                    color = pendingAmber,
+                    fontFamily = Poppins,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    } else if (onClaimClick != null) {
+        Surface(
+            onClick = onClaimClick,
+            shape = RoundedCornerShape(14.dp),
+            color = HomeNavy.copy(alpha = 0.9f),
+            border = BorderStroke(1.1.dp, HomeOrange.copy(alpha = 0.78f)),
+            modifier = modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Storefront,
+                    contentDescription = null,
+                    tint = HomeOrange,
+                    modifier = Modifier.size(17.dp),
+                )
+                Text(
+                    text = "Pemilik lokasi ini? Klaim Lokasi",
+                    color = Color.White,
+                    fontFamily = Poppins,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = HomeOrange,
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }
@@ -2123,6 +2214,40 @@ private fun VenueDetailBottomSheetExpandedPreview() {
             onInviteClick = {},
             onLocationClick = {},
             isExpanded = true,
+        )
+    }
+}
+
+@Preview(name = "Detail Sheet - Business Claim Banner", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun VenueDetailBottomSheetClaimBannerPreview() {
+    OlahragaKuyTheme {
+        VenueDetailBottomSheet(
+            venue = DefaultUsuVenues.first(),
+            onClose = {},
+            onInviteClick = {},
+            onLocationClick = {},
+            isExpanded = true,
+            showClaimBanner = true,
+            hasPendingClaimByCurrentUser = false,
+            onClaimVenueClick = {},
+        )
+    }
+}
+
+@Preview(name = "Detail Sheet - Pending Claim Banner", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun VenueDetailBottomSheetPendingClaimPreview() {
+    OlahragaKuyTheme {
+        VenueDetailBottomSheet(
+            venue = DefaultUsuVenues.first(),
+            onClose = {},
+            onInviteClick = {},
+            onLocationClick = {},
+            isExpanded = true,
+            showClaimBanner = true,
+            hasPendingClaimByCurrentUser = true,
+            onClaimVenueClick = {},
         )
     }
 }

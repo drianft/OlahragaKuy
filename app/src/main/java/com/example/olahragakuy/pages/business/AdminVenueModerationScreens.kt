@@ -45,7 +45,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -91,8 +93,9 @@ private val ModerationRejectRed = Color(0xFFE53935)
 private val ModerationDialogNavy = Color(0xFF162D48)
 
 /**
- * Layar **`Permintaan Lokasi`** khusus Admin untuk meninjau daftar pengajuan lokasi
- * dari akun bisnis (serta koleksi `venue_requests` lama) yang menunggu persetujuan.
+ * Layar **`Permintaan Lokasi`** khusus Admin dengan 2 tab simetris:
+ * 1. **`Lokasi & Edit`** — pengajuan lokasi baru & draft edit venue aktif.
+ * 2. **`Klaim Lokasi`** — permintaan klaim kepemilikan venue dari akun bisnis.
  */
 @Composable
 fun AdminVenueModerationListScreen(
@@ -103,7 +106,18 @@ fun AdminVenueModerationListScreen(
     isLoading: Boolean = false,
     errorMessage: String? = null,
     onRetry: () -> Unit = {},
+    pendingClaims: List<VenueClaimRequestItem> = emptyList(),
+    isClaimsLoading: Boolean = false,
+    claimsErrorMessage: String? = null,
+    onRetryClaims: () -> Unit = {},
+    onSelectClaim: (VenueClaimRequestItem) -> Unit = {},
+    initialSelectedTab: Int = 0,
 ) {
+    val totalPendingCount = remember(pendingRequests.size, pendingClaims.size) {
+        pendingRequests.size + pendingClaims.size
+    }
+    var selectedTab by rememberSaveable { mutableIntStateOf(initialSelectedTab.coerceIn(0, 1)) }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -131,86 +145,197 @@ fun AdminVenueModerationListScreen(
                 fontSize = 24.sp,
             )
 
-            Surface(
-                shape = CircleShape,
-                color = if (pendingRequests.isNotEmpty()) {
-                    ModerationBadgeRed
-                } else {
-                    HomeBlue.copy(alpha = 0.5f)
-                },
-                border = if (pendingRequests.isNotEmpty()) null else BorderStroke(1.dp, HomeBlue),
-            ) {
-                Text(
-                    text = if (pendingRequests.size > 99) "99+" else pendingRequests.size.toString(),
-                    color = Color.White,
-                    fontFamily = Poppins,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
-                )
+            if (totalPendingCount > 0) {
+                Surface(
+                    shape = CircleShape,
+                    color = ModerationBadgeRed,
+                ) {
+                    Text(
+                        text = if (totalPendingCount > 99) "99+" else totalPendingCount.toString(),
+                        color = Color.White,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
+                    )
+                }
             }
         }
 
         Text(
-            text = if (pendingRequests.isEmpty()) {
-                "Tinjau pengajuan lokasi olahraga dari akun bisnis sebelum tampil di peta."
+            text = if (totalPendingCount == 0) {
+                "Tinjau pengajuan lokasi dan klaim kepemilikan dari akun bisnis sebelum tampil di peta."
             } else {
-                "${pendingRequests.size} permintaan lokasi menunggu persetujuan Admin"
+                "$totalPendingCount permintaan menunggu persetujuan Admin"
             },
             color = HomeText.copy(alpha = 0.78f),
             fontFamily = Poppins,
             fontSize = 13.sp,
         )
 
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(14.dp))
 
-        when {
-            isLoading && pendingRequests.isEmpty() -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(color = HomeOrange)
+        AdminModerationTwoTabBar(
+            selectedTab = selectedTab,
+            locationRequestCount = pendingRequests.size,
+            claimRequestCount = pendingClaims.size,
+            onSelectTab = { selectedTab = it },
+        )
+
+        Spacer(Modifier.height(16.dp))
+
+        if (selectedTab == 0) {
+            when {
+                isLoading && pendingRequests.isEmpty() -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(color = HomeOrange)
+                    }
+                }
+
+                !errorMessage.isNullOrBlank() && pendingRequests.isEmpty() -> {
+                    ModerationErrorState(
+                        message = errorMessage,
+                        onRetry = onRetry,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                    )
+                }
+
+                pendingRequests.isEmpty() -> {
+                    ModerationEmptyState(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                    )
+                }
+
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                    ) {
+                        items(
+                            items = pendingRequests,
+                            key = { it.id },
+                        ) { request ->
+                            AdminVenueModerationCard(
+                                request = request,
+                                onClick = { onSelectRequest(request) },
+                            )
+                        }
+                    }
                 }
             }
+        } else {
+            AdminVenueClaimsTabContent(
+                pendingClaims = pendingClaims,
+                onSelectClaim = onSelectClaim,
+                isLoading = isClaimsLoading,
+                errorMessage = claimsErrorMessage,
+                onRetry = onRetryClaims,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            )
+        }
+    }
+}
 
-            !errorMessage.isNullOrBlank() && pendingRequests.isEmpty() -> {
-                ModerationErrorState(
-                    message = errorMessage,
-                    onRetry = onRetry,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                )
-            }
+@Composable
+private fun AdminModerationTwoTabBar(
+    selectedTab: Int,
+    locationRequestCount: Int,
+    claimRequestCount: Int,
+    onSelectTab: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = KuyNavy,
+        border = BorderStroke(1.dp, HomeBlue.copy(alpha = 0.65f)),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            AdminModerationTabPill(
+                title = "Lokasi & Edit",
+                count = locationRequestCount,
+                selected = selectedTab == 0,
+                onClick = { onSelectTab(0) },
+                modifier = Modifier.weight(1f),
+            )
+            AdminModerationTabPill(
+                title = "Klaim Lokasi",
+                count = claimRequestCount,
+                selected = selectedTab == 1,
+                onClick = { onSelectTab(1) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
 
-            pendingRequests.isEmpty() -> {
-                ModerationEmptyState(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                )
-            }
-
-            else -> {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    contentPadding = PaddingValues(bottom = 24.dp),
+@Composable
+private fun AdminModerationTabPill(
+    title: String,
+    count: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) HomeOrange else Color.Transparent,
+        modifier = modifier.height(42.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                text = title,
+                color = if (selected) Color.White else HomeText.copy(alpha = 0.78f),
+                fontFamily = Poppins,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (count > 0) {
+                Spacer(Modifier.width(6.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = if (selected) {
+                        Color.White.copy(alpha = 0.24f)
+                    } else {
+                        ModerationBadgeRed.copy(alpha = 0.85f)
+                    },
                 ) {
-                    items(
-                        items = pendingRequests,
-                        key = { it.id },
-                    ) { request ->
-                        AdminVenueModerationCard(
-                            request = request,
-                            onClick = { onSelectRequest(request) },
-                        )
-                    }
+                    Text(
+                        text = if (count > 99) "99+" else count.toString(),
+                        color = Color.White,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                    )
                 }
             }
         }
@@ -439,6 +564,13 @@ fun AdminVenueModerationDetailScreen(
                     onError = { message ->
                         isDeclining = false
                         rejectDialogError = message
+                    },
+                    onConflict = { conflictMessage ->
+                        isDeclining = false
+                        showRejectDialog = false
+                        rejectDialogError = null
+                        Toast.makeText(context, conflictMessage, Toast.LENGTH_LONG).show()
+                        onModerationCompleted()
                     },
                 )
             },
@@ -760,6 +892,12 @@ fun AdminVenueModerationDetailScreen(
                     onError = { message ->
                         isApproving = false
                         actionError = message
+                    },
+                    onConflict = { conflictMessage ->
+                        isApproving = false
+                        actionError = null
+                        Toast.makeText(context, conflictMessage, Toast.LENGTH_LONG).show()
+                        onModerationCompleted()
                     },
                 )
             },
@@ -1150,7 +1288,7 @@ private fun ModerationErrorState(
     }
 }
 
-@Preview(name = "Permintaan Lokasi - List", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Permintaan Lokasi - Tab Lokasi & Edit", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun AdminVenueModerationListScreenPreview() {
     val sampleWithEdit = listOf(
@@ -1160,11 +1298,34 @@ private fun AdminVenueModerationListScreenPreview() {
             originalVenueName = "BolaKuy",
         ),
     ) + SampleVenueLocationRequests.drop(1)
+    val samplePendingClaims = SampleVenueClaimRequests.filter {
+        it.status == VenueClaimRequestStatus.PENDING
+    }
     OlahragaKuyTheme {
         AdminVenueModerationListScreen(
             pendingRequests = sampleWithEdit,
+            pendingClaims = samplePendingClaims,
             onBack = {},
             onSelectRequest = {},
+            onSelectClaim = {},
+        )
+    }
+}
+
+@Preview(name = "Permintaan Lokasi - Tab Klaim Lokasi", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun AdminVenueModerationListClaimsTabPreview() {
+    val samplePendingClaims = SampleVenueClaimRequests.filter {
+        it.status == VenueClaimRequestStatus.PENDING
+    }
+    OlahragaKuyTheme {
+        AdminVenueModerationListScreen(
+            pendingRequests = SampleVenueLocationRequests,
+            pendingClaims = samplePendingClaims,
+            initialSelectedTab = 1,
+            onBack = {},
+            onSelectRequest = {},
+            onSelectClaim = {},
         )
     }
 }
@@ -1175,8 +1336,10 @@ private fun AdminVenueModerationListEmptyPreview() {
     OlahragaKuyTheme {
         AdminVenueModerationListScreen(
             pendingRequests = emptyList(),
+            pendingClaims = emptyList(),
             onBack = {},
             onSelectRequest = {},
+            onSelectClaim = {},
         )
     }
 }

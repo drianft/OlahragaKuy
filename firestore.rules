@@ -1064,7 +1064,7 @@ service cloud.firestore {
             && data.ownerUid == request.auth.uid
             && data.action in ['SUBMITTED', 'EDITED', 'CANCELLED', 'DELETED'])
           || (isAdmin()
-            && data.action in ['CREATED', 'EDITED', 'DELETED', 'APPROVED', 'REJECTED'])
+            && data.action in ['CREATED', 'EDITED', 'DELETED', 'APPROVED', 'REJECTED', 'CLAIMED'])
         );
     }
 
@@ -1182,6 +1182,92 @@ service cloud.firestore {
         && next.updatedAt == request.time;
     }
 
+    function isValidVenueClaimCreate(data) {
+      return hasRequiredFields([
+          'venueId', 'venueName', 'sportCategory',
+          'claimantUid', 'claimantName', 'claimantBusinessName',
+          'proofNote', 'status', 'createdAt', 'updatedAt'
+        ])
+        && hasOnlyAllowedFields([
+          'venueId', 'venueName', 'sportCategory',
+          'claimantUid', 'claimantName', 'claimantBusinessName',
+          'proofNote', 'proofImageUrl', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.venueId is string
+        && data.venueId.size() >= 1
+        && data.venueId.size() <= 128
+        && data.venueName is string
+        && data.venueName.size() >= 1
+        && data.venueName.size() <= 100
+        && data.sportCategory is string
+        && data.sportCategory.size() >= 1
+        && data.sportCategory.size() <= 60
+        && data.claimantUid is string
+        && data.claimantUid == request.auth.uid
+        && data.claimantName is string
+        && data.claimantName.size() >= 1
+        && data.claimantName.size() <= 100
+        && data.claimantBusinessName is string
+        && data.claimantBusinessName.size() >= 1
+        && data.claimantBusinessName.size() <= 100
+        && data.proofNote is string
+        && data.proofNote.size() >= 10
+        && data.proofNote.size() <= 500
+        && (!('proofImageUrl' in data) || (data.proofImageUrl is string && data.proofImageUrl.size() <= 1000))
+        && data.status == 'PENDING'
+        && !('rejectionReason' in data)
+        && !('reviewedByUid' in data)
+        && !('reviewedByName' in data)
+        && data.createdAt is timestamp
+        && data.createdAt == request.time
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time
+        && exists(/databases/$(database)/documents/venues/$(data.venueId))
+        && get(/databases/$(database)/documents/venues/$(data.venueId)).data.isActive == true
+        && get(/databases/$(database)/documents/venues/$(data.venueId)).data.get('createdBy', '') == '';
+    }
+
+    function isValidVenueClaimBusinessCancel() {
+      let next = request.resource.data;
+      let changed = next.diff(resource.data).affectedKeys();
+      return resource.data.status == 'PENDING'
+        && changed.hasOnly(['status', 'updatedAt'])
+        && next.claimantUid == resource.data.claimantUid
+        && next.venueId == resource.data.venueId
+        && next.createdAt == resource.data.createdAt
+        && next.status == 'CANCELLED'
+        && next.updatedAt is timestamp
+        && next.updatedAt == request.time;
+    }
+
+    function isValidVenueClaimAdminReview() {
+      let next = request.resource.data;
+      let changed = next.diff(resource.data).affectedKeys();
+      return resource.data.status == 'PENDING'
+        && changed.hasOnly([
+          'status', 'reviewedByUid', 'reviewedByName', 'rejectionReason', 'updatedAt'
+        ])
+        && next.claimantUid == resource.data.claimantUid
+        && next.venueId == resource.data.venueId
+        && next.createdAt == resource.data.createdAt
+        && next.status in ['APPROVED', 'REJECTED']
+        && next.reviewedByUid is string
+        && next.reviewedByUid == request.auth.uid
+        && next.reviewedByName is string
+        && next.reviewedByName.size() >= 1
+        && next.reviewedByName.size() <= 100
+        && (
+          (next.status == 'APPROVED' && !('rejectionReason' in next))
+          || (next.status == 'REJECTED'
+            && 'rejectionReason' in next
+            && next.rejectionReason is string
+            && next.rejectionReason.size() >= 1
+            && next.rejectionReason.size() <= 500)
+        )
+        && next.updatedAt is timestamp
+        && next.updatedAt == request.time;
+    }
+
     match /venues/{venueId} {
       allow read: if isAuthenticated()
         && (resource.data.isActive == true
@@ -1225,6 +1311,18 @@ service cloud.firestore {
       allow create: if isBusinessUser()
         && isValidBusinessNameRequestCreate(request.resource.data);
       allow update: if isAdmin() && isValidBusinessNameRequestReviewUpdate();
+      allow delete: if isAdmin();
+    }
+
+    match /venue_claim_requests/{claimId} {
+      allow read: if isAdmin()
+        || (isAuthenticated() && resource.data.claimantUid == request.auth.uid);
+      allow create: if isBusinessUser()
+        && isValidVenueClaimCreate(request.resource.data);
+      allow update: if (isBusinessUser()
+          && resource.data.claimantUid == request.auth.uid
+          && isValidVenueClaimBusinessCancel())
+        || (isAdmin() && isValidVenueClaimAdminReview());
       allow delete: if isAdmin();
     }
   }

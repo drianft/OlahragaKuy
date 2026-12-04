@@ -442,4 +442,51 @@ class VenueAdminLogicTest {
         assertEquals("Admin", payload["reviewedByName"])
         assertEquals(FieldValue.serverTimestamp(), payload["updatedAt"])
     }
+
+    @Test
+    fun buildAdminClaimVenueOwnershipPayload_assignsOwnerAndReviewerMetadataAccurately() {
+        val payload = buildAdminClaimVenueOwnershipPayload(
+            claimantUid = "  biz_uid_77  ",
+            claimantBusinessName = "  Cikal Sport Management  ",
+            adminUid = "  admin_uid_9  ",
+            adminName = "  Admin Moderasi  ",
+        )
+
+        assertEquals(
+            setOf("createdBy", "ownerName", "reviewedByUid", "reviewedByName", "updatedAt"),
+            payload.keys,
+        )
+        assertEquals("biz_uid_77", payload["createdBy"])
+        assertEquals("Cikal Sport Management", payload["ownerName"])
+        assertEquals("admin_uid_9", payload["reviewedByUid"])
+        assertEquals("Admin Moderasi", payload["reviewedByName"])
+        assertEquals(FieldValue.serverTimestamp(), payload["updatedAt"])
+
+        val fallbackNames = buildAdminClaimVenueOwnershipPayload(
+            claimantUid = "biz_uid_88",
+            claimantBusinessName = "   ",
+            adminUid = "admin_uid_10",
+            adminName = "   ",
+        )
+        assertEquals("biz_uid_88", fallbackNames["createdBy"])
+        assertEquals("Pemilik Bisnis", fallbackNames["ownerName"])
+        assertEquals("admin_uid_10", fallbackNames["reviewedByUid"])
+        assertEquals("Admin", fallbackNames["reviewedByName"])
+        assertEquals(FieldValue.serverTimestamp(), fallbackNames["updatedAt"])
+    }
+
+    @Test
+    fun venueLocationRequestUiModel_preservesDefaultAndExplicitPendingEditSubmittedAtMillis() {
+        val defaultModel = SampleVenueLocationRequests.first()
+        assertEquals(0L, defaultModel.pendingEditSubmittedAtMillis)
+
+        val editRequestModel = defaultModel.copy(
+            isEditRequest = true,
+            originalVenueName = "BolaKuy",
+            pendingEditSubmittedAtMillis = 1_796_500_000_000L,
+        )
+        assertTrue(editRequestModel.isEditRequest)
+        assertEquals("BolaKuy", editRequestModel.originalVenueName)
+        assertEquals(1_796_500_000_000L, editRequestModel.pendingEditSubmittedAtMillis)
+    }
 }

@@ -58,9 +58,11 @@ import com.example.olahragakuy.pages.venuefinder.SampleVenueLocationRequests
 import com.example.olahragakuy.pages.venuefinder.VenueLocationRequestUiModel
 import com.example.olahragakuy.pages.venuefinder.observeAllActiveVenuesForAdmin
 import com.example.olahragakuy.pages.venuefinder.observeAllVenueHistoriesForAdmin
+import com.example.olahragakuy.pages.venuefinder.observePendingVenueClaims
 import com.example.olahragakuy.pages.venuefinder.observePendingVenueRequests
 import com.example.olahragakuy.ui.components.KuyBackButton
 import com.example.olahragakuy.ui.components.LocalKuyRefresh
+import com.example.olahragakuy.ui.components.addRefreshableSnapshotListener
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -69,6 +71,7 @@ import com.example.olahragakuy.ui.theme.KuyError
 import com.example.olahragakuy.ui.theme.KuyText
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 import com.example.olahragakuy.ui.theme.Poppins
+import com.google.firebase.firestore.FirebaseFirestore
 
 private val HubCardStart = Color(0xFF244872)
 private val HubCardEnd = Color(0xFF142B45)
@@ -84,14 +87,17 @@ enum class BusinessSettingsSubScreen {
     SUBMISSION_DETAIL,
     ADMIN_MODERATION_LIST,
     ADMIN_MODERATION_DETAIL,
+    ADMIN_CLAIM_DETAIL,
     HISTORY,
 }
 
 /**
  * Hub terpadu **`Venue Settings`** (Akun Bisnis) / **`Kelola Venue`** (Admin).
- * - Mode Bisnis (`isAdmin == false`): mengamati `venues` milik sendiri & `venue_histories` milik sendiri.
- * - Mode Admin (`isAdmin == true`): mengamati seluruh venue aktif, antrean `Permintaan Lokasi`,
- *   dan seluruh `venue_histories` moderasi secara real-time, serta mengelola navigasi internal & [BackHandler].
+ * - Mode Bisnis (`isAdmin == false`): mengamati `venues` milik sendiri, `venue_claim_requests`
+ *   milik sendiri, & `venue_histories` milik sendiri.
+ * - Mode Admin (`isAdmin == true`): mengamati seluruh venue aktif, antrean `Permintaan Lokasi`
+ *   (lokasi/edit & klaim lokasi), dan seluruh `venue_histories` moderasi secara real-time,
+ *   serta mengelola navigasi internal & [BackHandler].
  */
 @Composable
 fun BusinessVenueSettingsScreen(
@@ -102,6 +108,7 @@ fun BusinessVenueSettingsScreen(
     previewVenues: List<BusinessVenueItem>? = null,
     previewHistories: List<VenueHistoryItem>? = null,
     previewPendingRequests: List<VenueLocationRequestUiModel>? = null,
+    previewPendingClaims: List<VenueClaimRequestItem>? = null,
 ) {
     val isPreview = LocalInspectionMode.current
     val refreshRegistry = LocalKuyRefresh.current
@@ -112,6 +119,8 @@ fun BusinessVenueSettingsScreen(
     var selectedVenueId by rememberSaveable { mutableStateOf<String?>(null) }
     var editingVenueId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedPendingRequestId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedAdminClaimId by rememberSaveable { mutableStateOf<String?>(null) }
+    var adminModerationTab by rememberSaveable { mutableIntStateOf(0) }
     var formReturnSubScreen by rememberSaveable {
         mutableStateOf(
             if (isAdmin) BusinessSettingsSubScreen.MANAGED_LIST else BusinessSettingsSubScreen.SUBMISSION_LIST,
@@ -138,6 +147,33 @@ fun BusinessVenueSettingsScreen(
     var pendingRequestsError by remember { mutableStateOf<String?>(null) }
     var pendingRequestsRetryNonce by remember { mutableIntStateOf(0) }
 
+    var pendingAdminClaims by remember {
+        mutableStateOf(
+            if (isPreview && isAdmin) {
+                previewPendingClaims ?: SampleVenueClaimRequests.filter {
+                    it.status == VenueClaimRequestStatus.PENDING
+                }
+            } else {
+                emptyList()
+            },
+        )
+    }
+    var myClaims by remember {
+        mutableStateOf(
+            if (isPreview && !isAdmin) {
+                previewPendingClaims ?: SampleVenueClaimRequests
+            } else {
+                emptyList()
+            },
+        )
+    }
+    var currentBusinessName by remember {
+        mutableStateOf(if (isPreview && !isAdmin) "Cikal Sport Management" else "")
+    }
+    var isLoadingClaims by remember { mutableStateOf(!isPreview) }
+    var claimsError by remember { mutableStateOf<String?>(null) }
+    var claimsRetryNonce by remember { mutableIntStateOf(0) }
+
     var histories by remember {
         mutableStateOf(if (isPreview) previewHistories ?: SampleVenueHistories else emptyList())
     }
@@ -145,21 +181,37 @@ fun BusinessVenueSettingsScreen(
     var historiesError by remember { mutableStateOf<String?>(null) }
     var historiesRetryNonce by remember { mutableIntStateOf(0) }
 
-    DisposableEffect(currentUid, isAdmin, venuesRetryNonce, pendingRequestsRetryNonce, historiesRetryNonce, isPreview) {
+    DisposableEffect(
+        currentUid,
+        isAdmin,
+        venuesRetryNonce,
+        pendingRequestsRetryNonce,
+        claimsRetryNonce,
+        historiesRetryNonce,
+        isPreview,
+    ) {
         if (isPreview) {
             onDispose { }
         } else if (currentUid.isBlank()) {
             ownedVenues = emptyList()
             pendingRequests = emptyList()
+            pendingAdminClaims = emptyList()
+            myClaims = emptyList()
+            currentBusinessName = ""
             histories = emptyList()
             isLoadingVenues = false
             isLoadingPendingRequests = false
+            isLoadingClaims = false
             isLoadingHistories = false
             venuesError = "Sesi pengguna tidak ditemukan."
             pendingRequestsError = if (isAdmin) "Sesi pengguna tidak ditemukan." else null
+            claimsError = "Sesi pengguna tidak ditemukan."
             historiesError = "Sesi pengguna tidak ditemukan."
             onDispose { }
         } else if (isAdmin) {
+            myClaims = emptyList()
+            currentBusinessName = ""
+
             isLoadingVenues = true
             venuesError = null
             val activeVenuesReg = observeAllActiveVenuesForAdmin(
@@ -190,6 +242,21 @@ fun BusinessVenueSettingsScreen(
                 },
             )
 
+            isLoadingClaims = true
+            claimsError = null
+            val pendingClaimsReg = observePendingVenueClaims(
+                refreshRegistry = refreshRegistry,
+                onUpdate = { items ->
+                    pendingAdminClaims = items
+                    isLoadingClaims = false
+                    claimsError = null
+                },
+                onError = { message ->
+                    isLoadingClaims = false
+                    claimsError = message
+                },
+            )
+
             isLoadingHistories = true
             historiesError = null
             val historiesReg = observeAllVenueHistoriesForAdmin(
@@ -208,10 +275,12 @@ fun BusinessVenueSettingsScreen(
             onDispose {
                 activeVenuesReg?.remove()
                 pendingRequestsReg?.remove()
+                pendingClaimsReg?.remove()
                 historiesReg?.remove()
             }
         } else {
             pendingRequests = emptyList()
+            pendingAdminClaims = emptyList()
             isLoadingPendingRequests = false
             pendingRequestsError = null
 
@@ -231,6 +300,31 @@ fun BusinessVenueSettingsScreen(
                 },
             )
 
+            isLoadingClaims = true
+            claimsError = null
+            val myClaimsReg = observeMyVenueClaims(
+                claimantUid = currentUid,
+                refreshRegistry = refreshRegistry,
+                onUpdate = { items ->
+                    myClaims = items
+                    isLoadingClaims = false
+                    claimsError = null
+                },
+                onError = { message ->
+                    isLoadingClaims = false
+                    claimsError = message
+                },
+            )
+
+            val userProfileReg = FirebaseFirestore.getInstance()
+                .collection("users")
+                .document(currentUid)
+                .addRefreshableSnapshotListener(refreshRegistry) { doc, error ->
+                    if (error == null && doc != null && doc.exists()) {
+                        currentBusinessName = doc.getString("businessName").orEmpty().trim()
+                    }
+                }
+
             isLoadingHistories = true
             historiesError = null
             val historiesReg = observeVenueHistories(
@@ -249,6 +343,8 @@ fun BusinessVenueSettingsScreen(
 
             onDispose {
                 ownedVenuesReg?.remove()
+                myClaimsReg?.remove()
+                userProfileReg.remove()
                 historiesReg?.remove()
             }
         }
@@ -256,6 +352,7 @@ fun BusinessVenueSettingsScreen(
 
     val activeVenues = remember(ownedVenues) { filterApprovedActiveVenues(ownedVenues) }
     val pendingOrRejectedVenues = remember(ownedVenues) { filterPendingOrRejectedVenues(ownedVenues) }
+    val pendingMyClaimsCount = remember(myClaims) { countPendingVenueClaims(myClaims) }
     val selectedManagedVenue = remember(activeVenues, selectedVenueId) {
         activeVenues.firstOrNull { it.id == selectedVenueId }
     }
@@ -264,6 +361,9 @@ fun BusinessVenueSettingsScreen(
     }
     val selectedPendingRequest = remember(pendingRequests, selectedPendingRequestId) {
         pendingRequests.firstOrNull { it.id == selectedPendingRequestId }
+    }
+    val selectedAdminClaim = remember(pendingAdminClaims, selectedAdminClaimId) {
+        pendingAdminClaims.firstOrNull { it.id == selectedAdminClaimId }
     }
     val editingVenue = remember(ownedVenues, editingVenueId) {
         ownedVenues.firstOrNull { it.id == editingVenueId }
@@ -298,6 +398,16 @@ fun BusinessVenueSettingsScreen(
         }
     }
 
+    LaunchedEffect(subScreen, selectedAdminClaim, isLoadingClaims) {
+        if (!isLoadingClaims &&
+            subScreen == BusinessSettingsSubScreen.ADMIN_CLAIM_DETAIL &&
+            selectedAdminClaim == null
+        ) {
+            adminModerationTab = 1
+            subScreen = BusinessSettingsSubScreen.ADMIN_MODERATION_LIST
+        }
+    }
+
     val handleInternalBack: () -> Unit = {
         when (subScreen) {
             BusinessSettingsSubScreen.HUB -> onBack()
@@ -315,9 +425,18 @@ fun BusinessVenueSettingsScreen(
                 editingVenueId = null
                 subScreen = formReturnSubScreen
             }
-            BusinessSettingsSubScreen.ADMIN_MODERATION_LIST -> subScreen = BusinessSettingsSubScreen.HUB
+            BusinessSettingsSubScreen.ADMIN_MODERATION_LIST -> {
+                adminModerationTab = 0
+                subScreen = BusinessSettingsSubScreen.HUB
+            }
             BusinessSettingsSubScreen.ADMIN_MODERATION_DETAIL -> {
                 selectedPendingRequestId = null
+                adminModerationTab = 0
+                subScreen = BusinessSettingsSubScreen.ADMIN_MODERATION_LIST
+            }
+            BusinessSettingsSubScreen.ADMIN_CLAIM_DETAIL -> {
+                selectedAdminClaimId = null
+                adminModerationTab = 1
                 subScreen = BusinessSettingsSubScreen.ADMIN_MODERATION_LIST
             }
             BusinessSettingsSubScreen.HISTORY -> subScreen = BusinessSettingsSubScreen.HUB
@@ -332,13 +451,17 @@ fun BusinessVenueSettingsScreen(
         BusinessSettingsSubScreen.HUB -> {
             BusinessVenueSettingsHubContent(
                 isAdmin = isAdmin,
-                submissionCount = pendingOrRejectedVenues.size,
-                pendingModerationCount = pendingRequests.size,
-                isLoading = isLoadingVenues || isLoadingHistories || (isAdmin && isLoadingPendingRequests),
-                errorMessage = venuesError ?: pendingRequestsError ?: historiesError,
+                submissionCount = pendingOrRejectedVenues.size + pendingMyClaimsCount,
+                pendingModerationCount = pendingRequests.size + pendingAdminClaims.size,
+                isLoading = isLoadingVenues ||
+                    isLoadingHistories ||
+                    isLoadingClaims ||
+                    (isAdmin && isLoadingPendingRequests),
+                errorMessage = venuesError ?: pendingRequestsError ?: claimsError ?: historiesError,
                 onRetry = {
                     venuesRetryNonce++
                     pendingRequestsRetryNonce++
+                    claimsRetryNonce++
                     historiesRetryNonce++
                 },
                 onBack = onBack,
@@ -417,6 +540,11 @@ fun BusinessVenueSettingsScreen(
                     selectedVenueId = submission.id
                     subScreen = BusinessSettingsSubScreen.SUBMISSION_DETAIL
                 },
+                claims = myClaims,
+                isClaimsLoading = isLoadingClaims,
+                claimsErrorMessage = claimsError,
+                onRetryClaims = { claimsRetryNonce++ },
+                currentBusinessName = currentBusinessName,
                 modifier = modifier,
             )
         }
@@ -467,9 +595,20 @@ fun BusinessVenueSettingsScreen(
                 onRetry = { pendingRequestsRetryNonce++ },
                 onBack = handleInternalBack,
                 onSelectRequest = { request ->
+                    adminModerationTab = 0
                     selectedPendingRequestId = request.id
                     subScreen = BusinessSettingsSubScreen.ADMIN_MODERATION_DETAIL
                 },
+                pendingClaims = pendingAdminClaims,
+                isClaimsLoading = isLoadingClaims,
+                claimsErrorMessage = claimsError,
+                onRetryClaims = { claimsRetryNonce++ },
+                onSelectClaim = { claim ->
+                    adminModerationTab = 1
+                    selectedAdminClaimId = claim.id
+                    subScreen = BusinessSettingsSubScreen.ADMIN_CLAIM_DETAIL
+                },
+                initialSelectedTab = adminModerationTab,
                 modifier = modifier,
             )
         }
@@ -482,6 +621,23 @@ fun BusinessVenueSettingsScreen(
                     onBack = handleInternalBack,
                     onModerationCompleted = {
                         selectedPendingRequestId = null
+                        adminModerationTab = 0
+                        subScreen = BusinessSettingsSubScreen.ADMIN_MODERATION_LIST
+                    },
+                    modifier = modifier,
+                )
+            }
+        }
+
+        BusinessSettingsSubScreen.ADMIN_CLAIM_DETAIL -> {
+            val claim = selectedAdminClaim
+            if (claim != null) {
+                AdminVenueClaimDetailScreen(
+                    claim = claim,
+                    onBack = handleInternalBack,
+                    onModerationCompleted = {
+                        selectedAdminClaimId = null
+                        adminModerationTab = 1
                         subScreen = BusinessSettingsSubScreen.ADMIN_MODERATION_LIST
                     },
                     modifier = modifier,
@@ -771,6 +927,7 @@ private fun BusinessVenueSettingsScreenPreview() {
             onBack = {},
             previewVenues = SampleBusinessVenues,
             previewHistories = SampleVenueHistories,
+            previewPendingClaims = SampleVenueClaimRequests,
         )
     }
 }
@@ -785,6 +942,9 @@ private fun BusinessVenueSettingsAdminPreview() {
             previewVenues = SampleBusinessVenues,
             previewHistories = SampleVenueHistories,
             previewPendingRequests = SampleVenueLocationRequests,
+            previewPendingClaims = SampleVenueClaimRequests.filter {
+                it.status == VenueClaimRequestStatus.PENDING
+            },
         )
     }
 }

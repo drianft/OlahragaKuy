@@ -1128,4 +1128,275 @@ class BusinessAccountLogicTest {
         assertEquals("Nama tidak sesuai kebijakan", reject["rejectionReason"])
         assertEquals(FieldValue.serverTimestamp(), reject["updatedAt"])
     }
+
+    // -------------------------------------------------------------------------
+    // 7. Konflik Transaksi Concurrency (VenueTransactionConflictException)
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun extractTransactionConflictMessage_extractsDirectWrappedAndIgnoresOtherErrors() {
+        val direct = VenueTransactionConflictException("  Lokasi ini sudah diklaim oleh akun bisnis lain.  ")
+        assertEquals(
+            "Lokasi ini sudah diklaim oleh akun bisnis lain.",
+            extractTransactionConflictMessage(direct),
+        )
+
+        val wrapped = RuntimeException(
+            "Firestore transaction failed",
+            IllegalStateException("Inner", VenueTransactionConflictException("Pengajuan ini sudah diproses oleh Admin lain.")),
+        )
+        assertEquals(
+            "Pengajuan ini sudah diproses oleh Admin lain.",
+            extractTransactionConflictMessage(wrapped),
+        )
+
+        assertNull(extractTransactionConflictMessage(IllegalArgumentException("Error biasa")))
+        assertNull(extractTransactionConflictMessage(RuntimeException("Bukan konflik")))
+        assertNull(extractTransactionConflictMessage(VenueTransactionConflictException("   ")))
+        assertNull(extractTransactionConflictMessage(null))
+    }
+
+    // -------------------------------------------------------------------------
+    // 8. History Aksi CLAIMED & Filter/Badge
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun venueHistoryClaimedAction_parsesFiltersAndRendersGreenBadgeStyle() {
+        val parsed = parseVenueHistoryFromMap(
+            id = "hist_claim_1",
+            data = mapOf(
+                "venueId" to "venue_gor_cikal",
+                "venueName" to "GOR Cikal USU",
+                "sportCategory" to "Basket",
+                "ownerUid" to "biz_uid_1",
+                "action" to "CLAIMED",
+                "actorUid" to "admin_uid_1",
+                "actorName" to "Admin OlahragaKuy",
+                "note" to "Klaim lokasi oleh Cikal Sport Management disetujui Admin.",
+                "createdAt" to 1_795_300_000_000L,
+            ),
+        )
+        assertNotNull(parsed)
+        requireNotNull(parsed)
+        assertEquals(VenueHistoryAction.CLAIMED, parsed.action)
+        assertEquals(VenueHistoryAction.CLAIMED, VenueHistoryAction.fromFirestoreValue("claimed"))
+
+        assertTrue(matchesVenueHistoryStatusFilter(parsed, VenueHistoryStatusFilter.ALL))
+        assertTrue(matchesVenueHistoryStatusFilter(parsed, VenueHistoryStatusFilter.APPROVED))
+        assertFalse(matchesVenueHistoryStatusFilter(parsed, VenueHistoryStatusFilter.PENDING_ACC))
+        assertFalse(matchesVenueHistoryStatusFilter(parsed, VenueHistoryStatusFilter.REJECTED))
+
+        val actionBadge = historyBadgeStyleFor(VenueHistoryAction.CLAIMED)
+        val itemBadge = historyBadgeStyleFor(parsed)
+        val approvedBadge = historyBadgeStyleFor(VenueHistoryAction.APPROVED)
+        assertEquals("Lokasi Diklaim Bisnis", actionBadge.label)
+        assertEquals("Lokasi Diklaim Bisnis", itemBadge.label)
+        assertEquals(approvedBadge.color, actionBadge.color)
+        assertEquals(approvedBadge.color, itemBadge.color)
+    }
+
+    // -------------------------------------------------------------------------
+    // 9. Klaim Lokasi Unclaimed -> Business (venue_claim_requests)
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun validateVenueClaimInput_enforcesProofNoteLengthAndOptionalValidImageUrl() {
+        val validWithoutPhoto = validateVenueClaimInput(
+            proofNote = "Saya pengelola resmi GOR Cikal USU. WA: 0812-3456-7890.",
+            proofImageUrl = "",
+        )
+        assertTrue(validWithoutPhoto.isValid)
+        assertNull(validWithoutPhoto.firstError)
+
+        val validWithPhoto = validateVenueClaimInput(
+            proofNote = "1234567890",
+            proofImageUrl = "https://res.cloudinary.com/demo/image/upload/v1/plang.jpg",
+        )
+        assertTrue(validWithPhoto.isValid)
+        assertNull(validWithPhoto.firstError)
+
+        val blankNote = validateVenueClaimInput(proofNote = "   ")
+        assertFalse(blankNote.isValid)
+        assertNotNull(blankNote.proofNoteError)
+
+        val shortNote = validateVenueClaimInput(proofNote = "123456789")
+        assertFalse(shortNote.isValid)
+        assertNotNull(shortNote.proofNoteError)
+
+        val tooLongNote = validateVenueClaimInput(proofNote = "A".repeat(VENUE_CLAIM_PROOF_MAX_LENGTH + 1))
+        assertFalse(tooLongNote.isValid)
+        assertNotNull(tooLongNote.proofNoteError)
+
+        val invalidUrl = validateVenueClaimInput(
+            proofNote = "Catatan verifikasi valid dengan nomor WA 08123456789.",
+            proofImageUrl = "ftp://invalid-url",
+        )
+        assertFalse(invalidUrl.isValid)
+        assertNull(invalidUrl.proofNoteError)
+        assertNotNull(invalidUrl.proofImageUrlError)
+
+        val tooLongUrl = validateVenueClaimInput(
+            proofNote = "Catatan verifikasi valid dengan nomor WA 08123456789.",
+            proofImageUrl = "https://example.com/" + "a".repeat(VENUE_CLAIM_PROOF_IMAGE_URL_MAX_LENGTH),
+        )
+        assertFalse(tooLongUrl.isValid)
+        assertNull(tooLongUrl.proofNoteError)
+        assertNotNull(tooLongUrl.proofImageUrlError)
+    }
+
+    @Test
+    fun parseSortAndCountVenueClaimRequests_handlesValidMalformedOrderAndPendingOnlyCount() {
+        val pendingClaim = parseVenueClaimRequestFromMap(
+            id = "claim_pending",
+            data = mapOf(
+                "venueId" to "venue_1",
+                "venueName" to "GOR Cikal USU",
+                "sportCategory" to "Basket",
+                "claimantUid" to "biz_1",
+                "claimantName" to "Budi",
+                "claimantBusinessName" to "Cikal Sport",
+                "proofNote" to "Pengelola resmi GOR Cikal USU. WA 081234567890.",
+                "proofImageUrl" to "https://example.com/plang.jpg",
+                "status" to "pending",
+                "createdAt" to 2_000L,
+                "updatedAt" to 2_000L,
+            ),
+        )
+        val rejectedClaim = parseVenueClaimRequestFromMap(
+            id = "claim_rejected",
+            data = mapOf(
+                "venueId" to "venue_2",
+                "venueName" to "Stadion Mini USU",
+                "sportCategory" to "Lari",
+                "claimantUid" to "biz_1",
+                "claimantName" to "Budi",
+                "claimantBusinessName" to "Cikal Sport",
+                "proofNote" to "Pengelola lintasan atletik. WA 081234567890.",
+                "status" to "REJECTED",
+                "rejectionReason" to "Bukti belum lengkap",
+                "reviewedByUid" to "admin_1",
+                "reviewedByName" to "Admin Utama",
+                "createdAt" to 1_000L,
+                "updatedAt" to 5_000L,
+            ),
+        )
+        val approvedClaim = parseVenueClaimRequestFromMap(
+            id = "claim_approved",
+            data = mapOf(
+                "venueId" to "venue_3",
+                "venueName" to "BolaKuy",
+                "claimantUid" to "biz_1",
+                "status" to "APPROVED",
+                "createdAt" to 3_000L,
+            ),
+        )
+        val cancelledClaim = parseVenueClaimRequestFromMap(
+            id = "claim_cancelled",
+            data = mapOf(
+                "venueId" to "venue_4",
+                "venueName" to "Shuttle Hall",
+                "claimantUid" to "biz_1",
+                "status" to "CANCELLED",
+                "createdAt" to 4_000L,
+            ),
+        )
+
+        assertNotNull(pendingClaim)
+        assertNotNull(rejectedClaim)
+        assertNotNull(approvedClaim)
+        assertNotNull(cancelledClaim)
+
+        assertEquals(VenueClaimRequestStatus.PENDING, pendingClaim!!.status)
+        assertEquals("https://example.com/plang.jpg", pendingClaim.proofImageUrl)
+        assertEquals(VenueClaimRequestStatus.REJECTED, rejectedClaim!!.status)
+        assertEquals("Bukti belum lengkap", rejectedClaim.rejectionReason)
+        assertEquals("admin_1", rejectedClaim.reviewedByUid)
+        assertEquals(VenueClaimRequestStatus.APPROVED, approvedClaim!!.status)
+        assertEquals(3_000L, approvedClaim.updatedAtMillis)
+        assertEquals(VenueClaimRequestStatus.CANCELLED, cancelledClaim!!.status)
+
+        // Dokumen cacat / field wajib kosong -> null
+        assertNull(parseVenueClaimRequestFromMap("", mapOf("venueId" to "v", "venueName" to "N", "claimantUid" to "u")))
+        assertNull(parseVenueClaimRequestFromMap("c1", mapOf("venueName" to "N", "claimantUid" to "u")))
+        assertNull(parseVenueClaimRequestFromMap("c2", mapOf("venueId" to "v", "claimantUid" to "u")))
+        assertNull(parseVenueClaimRequestFromMap("c3", mapOf("venueId" to "v", "venueName" to "N")))
+
+        val allClaims = listOf(pendingClaim, rejectedClaim, approvedClaim, cancelledClaim)
+        assertEquals(1, countPendingVenueClaims(allClaims))
+        assertEquals(
+            listOf("claim_rejected", "claim_cancelled", "claim_approved", "claim_pending"),
+            sortVenueClaimRequestsNewestFirst(allClaims).map { it.id },
+        )
+    }
+
+    @Test
+    fun buildVenueClaimPayloads_createCancelApproveAndRejectMatchFirestoreRules() {
+        val createWithPhoto = buildCreateVenueClaimPayload(
+            venueId = "  venue_gor_cikal  ",
+            venueName = "  GOR Cikal USU  ",
+            sportCategory = "  Basket  ",
+            claimantUid = "  biz_uid_1  ",
+            claimantName = "  Budi Pengelola  ",
+            claimantBusinessName = "  Cikal Sport Management  ",
+            proofNote = "  Pengelola resmi GOR Cikal USU, WA: 0812-3456-7890.  ",
+            proofImageUrl = "  https://res.cloudinary.com/demo/image/upload/v1/bukti.jpg  ",
+        )
+        assertEquals("venue_gor_cikal", createWithPhoto["venueId"])
+        assertEquals("GOR Cikal USU", createWithPhoto["venueName"])
+        assertEquals("Basket", createWithPhoto["sportCategory"])
+        assertEquals("biz_uid_1", createWithPhoto["claimantUid"])
+        assertEquals("Budi Pengelola", createWithPhoto["claimantName"])
+        assertEquals("Cikal Sport Management", createWithPhoto["claimantBusinessName"])
+        assertEquals("Pengelola resmi GOR Cikal USU, WA: 0812-3456-7890.", createWithPhoto["proofNote"])
+        assertEquals("https://res.cloudinary.com/demo/image/upload/v1/bukti.jpg", createWithPhoto["proofImageUrl"])
+        assertEquals(VenueClaimRequestStatus.PENDING.firestoreValue, createWithPhoto["status"])
+        assertEquals(FieldValue.serverTimestamp(), createWithPhoto["createdAt"])
+        assertEquals(FieldValue.serverTimestamp(), createWithPhoto["updatedAt"])
+        assertFalse(createWithPhoto.containsKey("reviewedByUid"))
+        assertFalse(createWithPhoto.containsKey("reviewedByName"))
+        assertFalse(createWithPhoto.containsKey("rejectionReason"))
+
+        val createWithoutPhoto = buildCreateVenueClaimPayload(
+            venueId = "venue_2",
+            venueName = "Stadion Mini",
+            sportCategory = "Lari",
+            claimantUid = "biz_uid_2",
+            claimantName = "Siti",
+            claimantBusinessName = "   ",
+            proofNote = "Pengelola resmi stadion mini, WA: 0813-0000-1111.",
+        )
+        assertEquals("Siti", createWithoutPhoto["claimantBusinessName"])
+        assertEquals("", createWithoutPhoto["proofImageUrl"])
+        assertEquals(VenueClaimRequestStatus.PENDING.firestoreValue, createWithoutPhoto["status"])
+        assertFalse(createWithoutPhoto.containsKey("reviewedByUid"))
+        assertFalse(createWithoutPhoto.containsKey("reviewedByName"))
+        assertFalse(createWithoutPhoto.containsKey("rejectionReason"))
+
+        val cancel = buildCancelVenueClaimPayload()
+        assertEquals(setOf("status", "updatedAt"), cancel.keys)
+        assertEquals(VenueClaimRequestStatus.CANCELLED.firestoreValue, cancel["status"])
+        assertEquals(FieldValue.serverTimestamp(), cancel["updatedAt"])
+
+        val approve = buildApproveVenueClaimPayload(
+            adminUid = "  admin_1  ",
+            adminName = "   ",
+        )
+        assertEquals(VenueClaimRequestStatus.APPROVED.firestoreValue, approve["status"])
+        assertEquals("admin_1", approve["reviewedByUid"])
+        assertEquals("Admin", approve["reviewedByName"])
+        assertEquals(FieldValue.delete(), approve["rejectionReason"])
+        assertFalse(approve["rejectionReason"] is String)
+        assertEquals(FieldValue.serverTimestamp(), approve["updatedAt"])
+
+        val reject = buildRejectVenueClaimPayload(
+            adminUid = "  admin_2  ",
+            adminName = "  Moderator Utama  ",
+            rejectionReason = "  Mohon lampirkan foto plang yang jelas.  ",
+        )
+        assertEquals(VenueClaimRequestStatus.REJECTED.firestoreValue, reject["status"])
+        assertEquals("admin_2", reject["reviewedByUid"])
+        assertEquals("Moderator Utama", reject["reviewedByName"])
+        assertEquals("Mohon lampirkan foto plang yang jelas.", reject["rejectionReason"])
+        assertEquals(FieldValue.serverTimestamp(), reject["updatedAt"])
+    }
 }

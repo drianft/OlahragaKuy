@@ -122,8 +122,10 @@ private val DialogSurfaceNavy = Color(0xFF162D48)
 
 /**
  * Layar **`Pengajuan Lokasi`**:
- * menampilkan daftar pengajuan berstatus `PENDING` atau `REJECTED` milik akun bisnis
- * beserta kartu penuh berborder oranye **`+ Tambah Lokasi`**.
+ * menampilkan 2 tab simetris:
+ * 1. **`Lokasi & Edit`** — daftar pengajuan venue berstatus `PENDING`/`REJECTED` serta draft
+ *    `pendingEdit` beserta kartu penuh berborder oranye **`+ Tambah Lokasi`**.
+ * 2. **`Klaim Lokasi`** — daftar pengajuan klaim kepemilikan venue oleh akun bisnis.
  */
 @Composable
 fun BusinessSubmissionListScreen(
@@ -135,8 +137,16 @@ fun BusinessSubmissionListScreen(
     isLoading: Boolean = false,
     errorMessage: String? = null,
     onRetry: () -> Unit = {},
+    claims: List<VenueClaimRequestItem> = emptyList(),
+    isClaimsLoading: Boolean = false,
+    claimsErrorMessage: String? = null,
+    onRetryClaims: () -> Unit = {},
+    currentBusinessName: String = "",
+    initialSelectedTab: Int = 0,
 ) {
     val submissions = remember(venues) { filterPendingOrRejectedVenues(venues) }
+    val pendingClaimsCount = remember(claims) { countPendingVenueClaims(claims) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(initialSelectedTab.coerceIn(0, 1)) }
 
     Column(
         modifier = modifier
@@ -160,70 +170,192 @@ fun BusinessSubmissionListScreen(
             fontSize = 24.sp,
         )
         Text(
-            text = if (submissions.isEmpty()) {
-                "Ajukan lokasi olahraga baru untuk ditinjau Admin."
+            text = if (selectedTab == 0) {
+                if (submissions.isEmpty()) {
+                    "Ajukan lokasi olahraga baru untuk ditinjau Admin."
+                } else {
+                    "${submissions.size} pengajuan menunggu persetujuan atau perlu perbaikan"
+                }
             } else {
-                "${submissions.size} pengajuan menunggu persetujuan atau perlu perbaikan"
+                if (pendingClaimsCount == 0) {
+                    "Kelola status klaim kepemilikan lokasi dari Peta."
+                } else {
+                    "$pendingClaimsCount pengajuan klaim menunggu persetujuan Admin"
+                }
             },
             color = HomeText.copy(alpha = 0.78f),
             fontFamily = Poppins,
             fontSize = 13.sp,
         )
 
+        Spacer(Modifier.height(14.dp))
+
+        BusinessSubmissionTwoTabBar(
+            selectedTab = selectedTab,
+            venueSubmissionCount = submissions.size,
+            pendingClaimCount = pendingClaimsCount,
+            onSelectTab = { selectedTab = it },
+        )
+
         Spacer(Modifier.height(16.dp))
 
-        // Kartu penuh bergaris tepi oranye "+ Tambah Lokasi" sesuai desain Figma
-        AddLocationBannerButton(onClick = onAddNewLocation)
+        if (selectedTab == 0) {
+            // Kartu penuh bergaris tepi oranye "+ Tambah Lokasi" sesuai desain Figma
+            AddLocationBannerButton(onClick = onAddNewLocation)
 
-        Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(16.dp))
 
-        when {
-            isLoading && submissions.isEmpty() -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(color = HomeOrange)
+            when {
+                isLoading && submissions.isEmpty() -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(color = HomeOrange)
+                    }
+                }
+
+                !errorMessage.isNullOrBlank() && submissions.isEmpty() -> {
+                    SubmissionErrorState(
+                        message = errorMessage,
+                        onRetry = onRetry,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                    )
+                }
+
+                submissions.isEmpty() -> {
+                    SubmissionEmptyState(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                    )
+                }
+
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                    ) {
+                        items(
+                            items = submissions,
+                            key = { it.id },
+                        ) { submission ->
+                            SubmissionItemCard(
+                                venue = submission,
+                                onClick = { onSelectSubmission(submission) },
+                            )
+                        }
+                    }
                 }
             }
+        } else {
+            BusinessVenueClaimsTabContent(
+                claims = claims,
+                currentBusinessName = currentBusinessName,
+                isLoading = isClaimsLoading,
+                errorMessage = claimsErrorMessage,
+                onRetry = onRetryClaims,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            )
+        }
+    }
+}
 
-            !errorMessage.isNullOrBlank() && submissions.isEmpty() -> {
-                SubmissionErrorState(
-                    message = errorMessage,
-                    onRetry = onRetry,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                )
-            }
+@Composable
+private fun BusinessSubmissionTwoTabBar(
+    selectedTab: Int,
+    venueSubmissionCount: Int,
+    pendingClaimCount: Int,
+    onSelectTab: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = KuyNavy,
+        border = BorderStroke(1.dp, HomeBlue.copy(alpha = 0.65f)),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            BusinessSubmissionTabPill(
+                title = "Lokasi & Edit",
+                count = venueSubmissionCount,
+                selected = selectedTab == 0,
+                onClick = { onSelectTab(0) },
+                modifier = Modifier.weight(1f),
+            )
+            BusinessSubmissionTabPill(
+                title = "Klaim Lokasi",
+                count = pendingClaimCount,
+                selected = selectedTab == 1,
+                onClick = { onSelectTab(1) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
 
-            submissions.isEmpty() -> {
-                SubmissionEmptyState(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                )
-            }
-
-            else -> {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    contentPadding = PaddingValues(bottom = 24.dp),
+@Composable
+private fun BusinessSubmissionTabPill(
+    title: String,
+    count: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) HomeOrange else Color.Transparent,
+        modifier = modifier.height(42.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                text = title,
+                color = if (selected) Color.White else HomeText.copy(alpha = 0.78f),
+                fontFamily = Poppins,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (count > 0) {
+                Spacer(Modifier.width(6.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = if (selected) {
+                        Color.White.copy(alpha = 0.24f)
+                    } else {
+                        HomeOrange.copy(alpha = 0.22f)
+                    },
                 ) {
-                    items(
-                        items = submissions,
-                        key = { it.id },
-                    ) { submission ->
-                        SubmissionItemCard(
-                            venue = submission,
-                            onClick = { onSelectSubmission(submission) },
-                        )
-                    }
+                    Text(
+                        text = if (count > 99) "99+" else count.toString(),
+                        color = if (selected) Color.White else HomeOrange,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                    )
                 }
             }
         }
@@ -1340,6 +1472,11 @@ fun BusinessVenueFormScreen(
                             isSubmitting = false
                             submitError = message
                         },
+                        onConflict = { conflictMessage ->
+                            isSubmitting = false
+                            Toast.makeText(context, conflictMessage, Toast.LENGTH_LONG).show()
+                            onSubmitted()
+                        },
                     )
                 } else {
                     editAndResubmitBusinessVenue(
@@ -1359,6 +1496,11 @@ fun BusinessVenueFormScreen(
                         onError = { message ->
                             isSubmitting = false
                             submitError = message
+                        },
+                        onConflict = { conflictMessage ->
+                            isSubmitting = false
+                            Toast.makeText(context, conflictMessage, Toast.LENGTH_LONG).show()
+                            onSubmitted()
                         },
                     )
                 }
@@ -1640,6 +1782,13 @@ fun BusinessSubmissionDetailScreen(
                             isCancelling = false
                             cancelError = message
                         },
+                        onConflict = { conflictMessage ->
+                            isCancelling = false
+                            showCancelDialog = false
+                            cancelError = null
+                            Toast.makeText(context, conflictMessage, Toast.LENGTH_LONG).show()
+                            onCancelled()
+                        },
                     )
                 } else {
                     cancelPendingBusinessVenue(
@@ -1657,6 +1806,13 @@ fun BusinessSubmissionDetailScreen(
                         onError = { message ->
                             isCancelling = false
                             cancelError = message
+                        },
+                        onConflict = { conflictMessage ->
+                            isCancelling = false
+                            showCancelDialog = false
+                            cancelError = null
+                            Toast.makeText(context, conflictMessage, Toast.LENGTH_LONG).show()
+                            onCancelled()
                         },
                     )
                 }
@@ -2450,12 +2606,30 @@ private fun SubmissionErrorState(
     }
 }
 
-@Preview(name = "Pengajuan Lokasi - List", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Pengajuan Lokasi - Tab Lokasi & Edit", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun BusinessSubmissionListScreenPreview() {
     OlahragaKuyTheme {
         BusinessSubmissionListScreen(
             venues = SampleBusinessVenues,
+            claims = SampleVenueClaimRequests,
+            currentBusinessName = "Cikal Sport Management",
+            onBack = {},
+            onAddNewLocation = {},
+            onSelectSubmission = {},
+        )
+    }
+}
+
+@Preview(name = "Pengajuan Lokasi - Tab Klaim Lokasi", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun BusinessSubmissionListClaimsTabPreview() {
+    OlahragaKuyTheme {
+        BusinessSubmissionListScreen(
+            venues = SampleBusinessVenues,
+            claims = SampleVenueClaimRequests,
+            currentBusinessName = "Cikal Sport Management",
+            initialSelectedTab = 1,
             onBack = {},
             onAddNewLocation = {},
             onSelectSubmission = {},

@@ -68,6 +68,7 @@ data class VenueLocationRequestUiModel(
     val operatingHours: String = "",
     val isEditRequest: Boolean = false,
     val originalVenueName: String = "",
+    val pendingEditSubmittedAtMillis: Long = 0L,
 ) {
     val coordinate: GeoCoordinate
         get() = GeoCoordinate(latitude = latitude, longitude = longitude)
@@ -455,6 +456,23 @@ fun buildAdminRejectPendingEditVenuePayload(
     "hasPendingEdit" to false,
     "pendingEditStatus" to PENDING_EDIT_STATUS_REJECTED,
     "pendingEditRejectionReason" to reason.trim().take(ADMIN_VENUE_REJECTION_REASON_MAX_LENGTH),
+    "reviewedByUid" to adminUid.trim().take(128),
+    "reviewedByName" to adminName.trim().ifEmpty { "Admin" }.take(100),
+    "updatedAt" to FieldValue.serverTimestamp(),
+)
+
+/**
+ * Payload serah terima kepemilikan venue *unclaimed* (`createdBy == ""`) ke akun bisnis
+ * ketika Admin menyetujui (ACC) klaim venue pada `venues/{venueId}`.
+ */
+fun buildAdminClaimVenueOwnershipPayload(
+    claimantUid: String,
+    claimantBusinessName: String,
+    adminUid: String,
+    adminName: String,
+): Map<String, Any> = mapOf(
+    "createdBy" to claimantUid.trim().take(128),
+    "ownerName" to claimantBusinessName.trim().ifEmpty { "Pemilik Bisnis" }.take(100),
     "reviewedByUid" to adminUid.trim().take(128),
     "reviewedByName" to adminName.trim().ifEmpty { "Admin" }.take(100),
     "updatedAt" to FieldValue.serverTimestamp(),

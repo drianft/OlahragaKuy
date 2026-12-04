@@ -119,6 +119,7 @@ fun AuthNavigation(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     var currentUserRole by rememberSaveable { mutableStateOf(ACCOUNT_ROLE_MEMBER) }
+    var currentUserBusinessName by remember { mutableStateOf("") }
     var prefilledEmail by rememberSaveable { mutableStateOf("") }
     val auth = remember { FirebaseAuth.getInstance() }
     var currentUserUid by remember { mutableStateOf(auth.currentUser?.uid) }
@@ -197,10 +198,12 @@ fun AuthNavigation(
                 .addRefreshableSnapshotListener(refreshRegistry) { doc, error ->
                     if (error == null && doc != null && doc.exists()) {
                         currentUserRole = normalizeAccountRole(doc.getString("role"))
+                        currentUserBusinessName = doc.getString("businessName").orEmpty().trim()
                     }
                 }
         } else {
             currentUserRole = ACCOUNT_ROLE_MEMBER
+            currentUserBusinessName = ""
             null
         }
         onDispose {
@@ -327,6 +330,7 @@ fun AuthNavigation(
                                 }
                             } else {
                                 currentUserRole = role
+                                currentUserBusinessName = doc.getString("businessName").orEmpty().trim()
                             }
                         }
                         .addOnFailureListener {
@@ -568,6 +572,7 @@ fun AuthNavigation(
                 isBusinessAccount = isBusinessRole(currentUserRole),
                 onOpenBusinessSettings = navigateToBusinessVenueSettings,
                 returnDirectlyOnDetailBack = false,
+                currentUserBusinessName = currentUserBusinessName,
             )
         }
         composable(
@@ -586,6 +591,7 @@ fun AuthNavigation(
                 isBusinessAccount = isBusinessRole(currentUserRole),
                 onOpenBusinessSettings = navigateToBusinessVenueSettings,
                 returnDirectlyOnDetailBack = true,
+                currentUserBusinessName = currentUserBusinessName,
             )
         }
         composable("business_venue_settings") {

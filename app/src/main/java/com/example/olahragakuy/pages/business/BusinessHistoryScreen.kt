@@ -113,6 +113,10 @@ internal fun historyBadgeStyleFor(action: VenueHistoryAction): HistoryBadgeStyle
         label = "Lokasi Dihapus",
         color = BadgeDeletedMutedRed,
     )
+    VenueHistoryAction.CLAIMED -> HistoryBadgeStyle(
+        label = "Lokasi Diklaim Bisnis",
+        color = BadgeApprovedGreen,
+    )
 }
 
 internal fun historyBadgeStyleFor(item: VenueHistoryItem): HistoryBadgeStyle =
@@ -660,6 +664,18 @@ private fun BusinessHistoryScreenEmptyPreview() {
 @Composable
 private fun BusinessHistoryAdminScreenPreview() {
     val adminSampleHistories = listOf(
+        VenueHistoryItem(
+            id = "hist_admin_claim",
+            venueId = "venue_gor_cikal_usu",
+            venueName = "GOR Cikal USU",
+            sportCategory = "Basket",
+            ownerUid = "preview_business_uid",
+            action = VenueHistoryAction.CLAIMED,
+            actorUid = "admin_uid",
+            actorName = "Admin OlahragaKuy",
+            note = "Klaim lokasi oleh \"Cikal Sport Management\" disetujui Admin.",
+            createdAtMillis = 1_795_300_000_000L,
+        ),
         VenueHistoryItem(
             id = "hist_admin_create",
             venueId = "venue_stadion_usu",

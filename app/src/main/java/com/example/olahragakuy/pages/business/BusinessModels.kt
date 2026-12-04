@@ -20,6 +20,7 @@ import java.util.Locale
 const val BUSINESS_VENUES_COLLECTION = "venues"
 const val VENUE_HISTORIES_COLLECTION = "venue_histories"
 const val BUSINESS_NAME_REQUESTS_COLLECTION = "business_name_requests"
+const val VENUE_CLAIM_REQUESTS_COLLECTION = "venue_claim_requests"
 
 const val PENDING_EDIT_STATUS_PENDING = "pending"
 const val PENDING_EDIT_STATUS_REJECTED = "rejected"
@@ -31,6 +32,10 @@ const val ACCOUNT_ROLE_ADMIN = "admin"
 const val BUSINESS_NAME_MAX_LENGTH = 100
 const val BUSINESS_NAME_REQUEST_REASON_MAX_LENGTH = 300
 const val BUSINESS_NAME_REJECTION_REASON_MAX_LENGTH = 500
+const val VENUE_CLAIM_PROOF_MIN_LENGTH = 10
+const val VENUE_CLAIM_PROOF_MAX_LENGTH = 500
+const val VENUE_CLAIM_PROOF_IMAGE_URL_MAX_LENGTH = 1000
+const val VENUE_CLAIM_REJECTION_REASON_MAX_LENGTH = 500
 const val BUSINESS_VENUE_NAME_MIN_LENGTH = 3
 const val BUSINESS_VENUE_NAME_MAX_LENGTH = 100
 const val BUSINESS_VENUE_CATEGORY_MAX_LENGTH = 60
@@ -97,6 +102,31 @@ enum class BusinessVenueApprovalStatus(val firestoreValue: String) {
     }
 }
 
+/**
+ * Exception khusus yang dilempar di dalam blok `Firestore.runTransaction` saat status dokumen
+ * di server sudah berubah oleh pihak lain (konflik concurrency / anti-race condition).
+ */
+class VenueTransactionConflictException(message: String) : IllegalStateException(message)
+
+/**
+ * Menelusuri rantai `cause` dari [error] untuk mengambil pesan ramah berbahasa Indonesia
+ * dari [VenueTransactionConflictException] jika kegagalan transaksi disebabkan oleh konflik status.
+ */
+fun extractTransactionConflictMessage(error: Throwable?): String? {
+    var current: Throwable? = error
+    var depth = 0
+    while (current != null && depth < 12) {
+        if (current is VenueTransactionConflictException) {
+            return current.message?.trim()?.takeIf { it.isNotEmpty() }
+        }
+        val next = current.cause
+        if (next === current) break
+        current = next
+        depth++
+    }
+    return null
+}
+
 /** Jenis aksi kronologis pada koleksi `venue_histories`. */
 enum class VenueHistoryAction(val firestoreValue: String) {
     CREATED("CREATED"),
@@ -106,6 +136,7 @@ enum class VenueHistoryAction(val firestoreValue: String) {
     DELETED("DELETED"),
     APPROVED("APPROVED"),
     REJECTED("REJECTED"),
+    CLAIMED("CLAIMED"),
     ;
 
     companion object {
@@ -942,6 +973,206 @@ fun buildRejectBusinessNameRequestPayload(
     "updatedAt" to FieldValue.serverTimestamp(),
 )
 
+/** Status moderasi klaim kepemilikan venue pada koleksi `venue_claim_requests`. */
+enum class VenueClaimRequestStatus(val firestoreValue: String) {
+    PENDING("PENDING"),
+    APPROVED("APPROVED"),
+    REJECTED("REJECTED"),
+    CANCELLED("CANCELLED"),
+    ;
+
+    companion object {
+        fun fromFirestoreValue(raw: String?): VenueClaimRequestStatus? {
+            val normalized = raw?.trim()?.uppercase(Locale.ROOT).orEmpty()
+            return entries.firstOrNull { it.firestoreValue == normalized }
+        }
+    }
+}
+
+/** Model satu dokumen klaim venue buatan Admin (`Unclaimed` -> `Business`). */
+data class VenueClaimRequestItem(
+    val id: String,
+    val venueId: String,
+    val venueName: String,
+    val sportCategory: String,
+    val claimantUid: String,
+    val claimantName: String,
+    val claimantBusinessName: String,
+    val proofNote: String,
+    val proofImageUrl: String = "",
+    val status: VenueClaimRequestStatus = VenueClaimRequestStatus.PENDING,
+    val rejectionReason: String = "",
+    val reviewedByUid: String = "",
+    val reviewedByName: String = "",
+    val createdAtMillis: Long = 0L,
+    val updatedAtMillis: Long = 0L,
+)
+
+/** Hasil validasi input form klaim lokasi oleh Akun Bisnis. */
+data class VenueClaimValidationResult(
+    val proofNoteError: String? = null,
+    val proofImageUrlError: String? = null,
+) {
+    val firstError: String?
+        get() = proofNoteError ?: proofImageUrlError
+
+    val isValid: Boolean
+        get() = firstError == null
+}
+
+/**
+ * Memvalidasi input klaim lokasi secara murni:
+ * - [proofNote] (catatan verifikasi & kontak WhatsApp) wajib 10..500 karakter.
+ * - [proofImageUrl] opsional; bila diisi harus URL valid maksimal 1000 karakter.
+ */
+fun validateVenueClaimInput(
+    proofNote: String,
+    proofImageUrl: String = "",
+): VenueClaimValidationResult {
+    val cleanNote = proofNote.trim()
+    val cleanImageUrl = proofImageUrl.trim()
+
+    val proofNoteError = when {
+        cleanNote.isEmpty() -> "Catatan verifikasi & kontak WhatsApp wajib diisi."
+        cleanNote.length < VENUE_CLAIM_PROOF_MIN_LENGTH ->
+            "Catatan verifikasi minimal $VENUE_CLAIM_PROOF_MIN_LENGTH karakter."
+        cleanNote.length > VENUE_CLAIM_PROOF_MAX_LENGTH ->
+            "Catatan verifikasi maksimal $VENUE_CLAIM_PROOF_MAX_LENGTH karakter."
+        else -> null
+    }
+
+    val proofImageUrlError = when {
+        cleanImageUrl.isEmpty() -> null
+        cleanImageUrl.length > VENUE_CLAIM_PROOF_IMAGE_URL_MAX_LENGTH ->
+            "URL foto bukti maksimal $VENUE_CLAIM_PROOF_IMAGE_URL_MAX_LENGTH karakter."
+        !isValidPhotoUrl(cleanImageUrl) -> "URL foto bukti tidak valid."
+        else -> null
+    }
+
+    return VenueClaimValidationResult(
+        proofNoteError = proofNoteError,
+        proofImageUrlError = proofImageUrlError,
+    )
+}
+
+/** Parser defensif dokumen Firestore pada koleksi `venue_claim_requests`. */
+fun parseVenueClaimRequestFromMap(
+    id: String,
+    data: Map<String, Any?>,
+): VenueClaimRequestItem? {
+    val cleanId = id.trim()
+    if (cleanId.isEmpty()) return null
+
+    val venueId = firstNonBlank(data["venueId"]) ?: return null
+    val venueName = firstNonBlank(data["venueName"]) ?: return null
+    val claimantUid = firstNonBlank(data["claimantUid"]) ?: return null
+
+    val sportCategory = firstNonBlank(data["sportCategory"]) ?: "Olahraga"
+    val claimantName = firstNonBlank(data["claimantName"]) ?: "Pemilik Bisnis"
+    val claimantBusinessName = firstNonBlank(data["claimantBusinessName"]) ?: claimantName
+    val proofNote = firstNonBlank(data["proofNote"]).orEmpty()
+    val proofImageUrl = firstNonBlank(data["proofImageUrl"]).orEmpty()
+    val status = VenueClaimRequestStatus.fromFirestoreValue(firstNonBlank(data["status"]))
+        ?: VenueClaimRequestStatus.PENDING
+    val rejectionReason = firstNonBlank(data["rejectionReason"]).orEmpty()
+    val reviewedByUid = firstNonBlank(data["reviewedByUid"]).orEmpty()
+    val reviewedByName = firstNonBlank(data["reviewedByName"]).orEmpty()
+    val createdAtMillis = parseMillis(data["createdAt"])
+    val updatedAtMillis = parseMillis(data["updatedAt"]).let { updated ->
+        if (updated > 0L) updated else createdAtMillis
+    }
+
+    return VenueClaimRequestItem(
+        id = cleanId,
+        venueId = venueId,
+        venueName = venueName,
+        sportCategory = sportCategory,
+        claimantUid = claimantUid,
+        claimantName = claimantName,
+        claimantBusinessName = claimantBusinessName,
+        proofNote = proofNote,
+        proofImageUrl = proofImageUrl,
+        status = status,
+        rejectionReason = rejectionReason,
+        reviewedByUid = reviewedByUid,
+        reviewedByName = reviewedByName,
+        createdAtMillis = createdAtMillis,
+        updatedAtMillis = updatedAtMillis,
+    )
+}
+
+/** Mengurutkan daftar klaim venue dari terbaru ke terlama di sisi klien. */
+fun sortVenueClaimRequestsNewestFirst(
+    items: List<VenueClaimRequestItem>,
+): List<VenueClaimRequestItem> = items.sortedWith(
+    compareByDescending<VenueClaimRequestItem> { maxOf(it.updatedAtMillis, it.createdAtMillis) }
+        .thenByDescending { it.id },
+)
+
+/** Menghitung jumlah klaim berstatus `PENDING` untuk badge pengajuan/moderasi. */
+fun countPendingVenueClaims(
+    items: List<VenueClaimRequestItem>,
+): Int = items.count { it.status == VenueClaimRequestStatus.PENDING }
+
+/** Payload pembuatan pengajuan klaim baru pada `venue_claim_requests/{claimId}` oleh Akun Bisnis. */
+fun buildCreateVenueClaimPayload(
+    venueId: String,
+    venueName: String,
+    sportCategory: String,
+    claimantUid: String,
+    claimantName: String,
+    claimantBusinessName: String,
+    proofNote: String,
+    proofImageUrl: String = "",
+): Map<String, Any> {
+    val cleanClaimantName = claimantName.trim().ifEmpty { "Pemilik Bisnis" }.take(BUSINESS_NAME_MAX_LENGTH)
+    val cleanBusinessName = claimantBusinessName.trim().ifEmpty { cleanClaimantName }.take(BUSINESS_NAME_MAX_LENGTH)
+    return mapOf(
+        "venueId" to venueId.trim().take(128),
+        "venueName" to venueName.trim().ifEmpty { "Lokasi" }.take(BUSINESS_VENUE_NAME_MAX_LENGTH),
+        "sportCategory" to sportCategory.trim().ifEmpty { "Olahraga" }.take(BUSINESS_VENUE_CATEGORY_MAX_LENGTH),
+        "claimantUid" to claimantUid.trim().take(128),
+        "claimantName" to cleanClaimantName,
+        "claimantBusinessName" to cleanBusinessName,
+        "proofNote" to proofNote.trim().take(VENUE_CLAIM_PROOF_MAX_LENGTH),
+        "proofImageUrl" to proofImageUrl.trim().take(VENUE_CLAIM_PROOF_IMAGE_URL_MAX_LENGTH),
+        "status" to VenueClaimRequestStatus.PENDING.firestoreValue,
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp(),
+    )
+}
+
+/** Payload pembatalan klaim `PENDING` -> `CANCELLED` oleh Akun Bisnis pengaju. */
+fun buildCancelVenueClaimPayload(): Map<String, Any> = mapOf(
+    "status" to VenueClaimRequestStatus.CANCELLED.firestoreValue,
+    "updatedAt" to FieldValue.serverTimestamp(),
+)
+
+/** Payload persetujuan (ACC) klaim venue oleh Admin. */
+fun buildApproveVenueClaimPayload(
+    adminUid: String,
+    adminName: String,
+): Map<String, Any> = mapOf(
+    "status" to VenueClaimRequestStatus.APPROVED.firestoreValue,
+    "reviewedByUid" to adminUid.trim().take(128),
+    "reviewedByName" to adminName.trim().ifEmpty { "Admin" }.take(BUSINESS_NAME_MAX_LENGTH),
+    "rejectionReason" to FieldValue.delete(),
+    "updatedAt" to FieldValue.serverTimestamp(),
+)
+
+/** Payload penolakan klaim venue oleh Admin dengan alasan wajib. */
+fun buildRejectVenueClaimPayload(
+    adminUid: String,
+    adminName: String,
+    rejectionReason: String,
+): Map<String, Any> = mapOf(
+    "status" to VenueClaimRequestStatus.REJECTED.firestoreValue,
+    "reviewedByUid" to adminUid.trim().take(128),
+    "reviewedByName" to adminName.trim().ifEmpty { "Admin" }.take(BUSINESS_NAME_MAX_LENGTH),
+    "rejectionReason" to rejectionReason.trim().take(VENUE_CLAIM_REJECTION_REASON_MAX_LENGTH),
+    "updatedAt" to FieldValue.serverTimestamp(),
+)
+
 /** Mengurutkan riwayat pengajuan dari yang terbaru ke terlama di sisi klien. */
 fun sortHistoriesNewestFirst(
     items: List<VenueHistoryItem>,
@@ -977,6 +1208,7 @@ fun matchesVenueHistoryStatusFilter(
     VenueHistoryStatusFilter.APPROVED ->
         item.action == VenueHistoryAction.APPROVED ||
             item.action == VenueHistoryAction.CREATED ||
+            item.action == VenueHistoryAction.CLAIMED ||
             isAdminDirectEditHistory(item)
     VenueHistoryStatusFilter.REJECTED ->
         item.action == VenueHistoryAction.REJECTED
@@ -1172,6 +1404,57 @@ val SampleVenueHistories: List<VenueHistoryItem> = listOf(
         actorName = "BolaKuy Sport Club",
         note = "Lokasi dinonaktifkan oleh pemilik.",
         createdAtMillis = 1_794_200_000_000L,
+    ),
+)
+
+/** Data klaim contoh khusus `@Preview` (tidak pernah ditulis ke Firestore). */
+val SampleVenueClaimRequests: List<VenueClaimRequestItem> = listOf(
+    VenueClaimRequestItem(
+        id = "claim_1",
+        venueId = "venue_gor_cikal_usu",
+        venueName = "GOR Cikal USU",
+        sportCategory = "Basket",
+        claimantUid = "preview_business_uid",
+        claimantName = "Budi Pengelola",
+        claimantBusinessName = "Cikal Sport Management",
+        proofNote = "Saya pengelola resmi GOR Cikal USU. Kontak WA verifikasi: 0812-3456-7890.",
+        proofImageUrl = "https://images.unsplash.com/photo-1546519638-68e109498ffc?auto=format&fit=crop&w=800&q=80",
+        status = VenueClaimRequestStatus.PENDING,
+        createdAtMillis = 1_795_100_000_000L,
+        updatedAtMillis = 1_795_100_000_000L,
+    ),
+    VenueClaimRequestItem(
+        id = "claim_2",
+        venueId = "venue_stadion_mini_usu",
+        venueName = "Stadion Mini USU",
+        sportCategory = "Lari & Atletik",
+        claimantUid = "preview_business_uid",
+        claimantName = "Budi Pengelola",
+        claimantBusinessName = "Cikal Sport Management",
+        proofNote = "Pengajuan klaim pengelola lintasan atletik. WA: 0812-3456-7890.",
+        proofImageUrl = "",
+        status = VenueClaimRequestStatus.REJECTED,
+        rejectionReason = "Mohon sertakan foto plang atau surat tugas pengelola yang jelas.",
+        reviewedByUid = "admin_uid",
+        reviewedByName = "Admin OlahragaKuy",
+        createdAtMillis = 1_794_850_000_000L,
+        updatedAtMillis = 1_794_900_000_000L,
+    ),
+    VenueClaimRequestItem(
+        id = "claim_3",
+        venueId = "venue_bolakuy_usu",
+        venueName = "BolaKuy",
+        sportCategory = "Sepak Bola",
+        claimantUid = "preview_business_uid",
+        claimantName = "Budi Pengelola",
+        claimantBusinessName = "BolaKuy Sport Club",
+        proofNote = "Pemilik resmi BolaKuy Medan Baru, WA verifikasi: 0813-9876-5432.",
+        proofImageUrl = "",
+        status = VenueClaimRequestStatus.APPROVED,
+        reviewedByUid = "admin_uid",
+        reviewedByName = "Admin OlahragaKuy",
+        createdAtMillis = 1_794_300_000_000L,
+        updatedAtMillis = 1_794_400_000_000L,
     ),
 )
 
