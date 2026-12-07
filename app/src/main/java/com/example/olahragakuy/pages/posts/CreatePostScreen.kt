@@ -11,13 +11,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -51,6 +49,7 @@ import com.example.olahragakuy.R
 import com.example.olahragakuy.pages.profile.user.formatUsernameHandle
 import com.example.olahragakuy.pages.profile.user.normalizeDisplayName
 import com.example.olahragakuy.pages.profile.user.resolveSafeUsernameFallback
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.components.KuySuccessPopupOverlay
 import com.example.olahragakuy.ui.components.KuyUserAvatar
 import com.example.olahragakuy.ui.components.PostActionCard
@@ -350,42 +349,28 @@ private fun CreatePostTopBar(
     onBack: () -> Unit,
     onPostClick: () -> Unit,
 ) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Button(
-            onClick = onBack,
-            enabled = !isSaving,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFF488ACC),
-                contentColor = HomeText,
-            ),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-            shape = RoundedCornerShape(24.dp),
-        ) {
-            Text("↶", fontSize = 20.sp)
-            Text(" Postingan", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        }
-        Spacer(Modifier.weight(1f))
-        Button(
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFF54CC0C),
-                contentColor = HomeText,
-                disabledContainerColor = Color(0xFF54CC0C).copy(alpha = 0.55f),
-                disabledContentColor = HomeText.copy(alpha = 0.7f),
-            ),
-            contentPadding = PaddingValues(horizontal = 28.dp, vertical = 0.dp),
-            shape = RoundedCornerShape(24.dp),
-            enabled = canPost,
-            onClick = onPostClick,
-        ) {
-            Text(if (isSaving) "Menyimpan..." else "Posting")
-        }
-    }
+    KuySubScreenTopBar(
+        title = "Buat Postingan",
+        onBackClick = onBack,
+        backEnabled = !isSaving,
+        showDivider = true,
+        actions = {
+            Button(
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF54CC0C),
+                    contentColor = HomeText,
+                    disabledContainerColor = Color(0xFF54CC0C).copy(alpha = 0.55f),
+                    disabledContentColor = HomeText.copy(alpha = 0.7f),
+                ),
+                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 0.dp),
+                shape = RoundedCornerShape(24.dp),
+                enabled = canPost,
+                onClick = onPostClick,
+            ) {
+                Text(if (isSaving) "Menyimpan..." else "Posting")
+            }
+        },
+    )
 }
 
 @Preview(showBackground = true, widthDp = 360, heightDp = 640)

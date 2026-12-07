@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,7 +26,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -77,8 +77,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
-import com.example.olahragakuy.ui.components.KuyBackButton
 import com.example.olahragakuy.ui.components.KuyPostSearchBar
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -420,6 +420,7 @@ fun AdminDashboardReportScreen(
         modifier = modifier,
         containerColor = HomeNavy,
         contentColor = HomeText,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
     ) { padding ->
         Box(
             modifier = Modifier
@@ -429,17 +430,24 @@ fun AdminDashboardReportScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp),
+                    .navigationBarsPadding(),
             ) {
-                Spacer(Modifier.height(12.dp))
+                KuySubScreenTopBar(
+                    title = "Dashboard Laporan",
+                    onBackClick = onBack,
+                    containerColor = HomeNavy,
+                    showDivider = true,
+                )
 
-                KuyBackButton(onClick = onBack)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                ) {
+                    Spacer(Modifier.height(16.dp))
 
-                Spacer(Modifier.height(20.dp))
-
-            KuyPostSearchBar(
+                    KuyPostSearchBar(
                 query = searchQuery,
                 onQueryChange = { searchQuery = it },
                 onSearch = { focusManager.clearFocus() },
@@ -656,6 +664,7 @@ fun AdminDashboardReportScreen(
                             )
                         }
                     }
+                }
                 }
             }
         }

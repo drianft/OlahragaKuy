@@ -910,6 +910,7 @@ fun AuthNavigation(
                     currentUserRole = normalizeAccountRole(newRole)
                 },
                 unreadChatCount = unreadChatCount,
+                onTaggedFriendClick = navigateToUserProfile,
                 onLogout = {
                     currentUserRole = ACCOUNT_ROLE_MEMBER
                     GuidedWorkoutProgressStore.reset()
@@ -1050,6 +1051,7 @@ fun AuthNavigation(
                 onTabSelected = navigateToTab,
                 onHomeClick = { navigateToTab(HomeNavTab.HOME) },
                 unreadChatCount = unreadChatCount,
+                onTaggedFriendClick = navigateToUserProfile,
             )
         }
         composable(

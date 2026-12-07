@@ -71,7 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.olahragakuy.pages.posts.currentUserOrNull
 import com.example.olahragakuy.pages.posts.resolveDisplayName
-import com.example.olahragakuy.ui.components.KuyBackButton
+import com.example.olahragakuy.ui.components.KuyFloatingMapBackButton
 import com.example.olahragakuy.ui.components.KuyPrimaryButton
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
@@ -627,7 +627,7 @@ internal fun StepTrackerScreenContent(
             modifier = Modifier.fillMaxSize(),
         )
 
-        // 2. Header Melayang Atas: KuyBackButton + Pill Total Langkah Hari Ini & Riwayat.
+        // 2. Header Melayang Atas: KuyFloatingMapBackButton + Pill Total Langkah Hari Ini & Riwayat.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -637,7 +637,7 @@ internal fun StepTrackerScreenContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            KuyBackButton(
+            KuyFloatingMapBackButton(
                 onClick = onBackClick,
                 modifier = Modifier.alpha(if (isSessionActive) 0.8f else 1f),
             )

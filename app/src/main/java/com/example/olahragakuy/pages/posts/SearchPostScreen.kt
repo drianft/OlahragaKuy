@@ -61,7 +61,7 @@ import com.example.olahragakuy.pages.profile.user.normalizeUsername
 import com.example.olahragakuy.pages.profile.user.resolveSafeUsernameFallback
 import com.example.olahragakuy.ui.components.HomeNavTab
 import com.example.olahragakuy.ui.components.HomePostCard
-import com.example.olahragakuy.ui.components.KuyBackButton
+import com.example.olahragakuy.ui.components.KuyBackIconButton
 import com.example.olahragakuy.ui.components.KuyBottomNavBar
 import com.example.olahragakuy.ui.components.KuyUserAvatar
 import com.example.olahragakuy.ui.components.LocalKuyRefresh
@@ -334,32 +334,54 @@ fun SearchPostScreen(
                     .background(HomeNavy)
                     .statusBarsPadding(),
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    if (showBackButton) {
-                        Box(Modifier.fillMaxWidth()) {
-                            KuyBackButton(onClick = onBack)
-                        }
+                if (showBackButton) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 8.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        KuyBackIconButton(onClick = onBack)
+                        SearchTabInputField(
+                            query = query,
+                            onQueryChange = { newValue ->
+                                query = newValue
+                                if (newValue.isNotBlank()) {
+                                    showResults = true
+                                }
+                            },
+                            onSearch = { runSearch(query) },
+                            placeholder = if (selectedSubTab == SearchSubTab.AKUN) {
+                                "Cari nama atau @username..."
+                            } else {
+                                "Cari postingan, topik, atau @username..."
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
                     }
-                    SearchTabInputField(
-                        query = query,
-                        onQueryChange = { newValue ->
-                            query = newValue
-                            if (newValue.isNotBlank()) {
-                                showResults = true
-                            }
-                        },
-                        onSearch = { runSearch(query) },
-                        placeholder = if (selectedSubTab == SearchSubTab.AKUN) {
-                            "Cari nama atau @username..."
-                        } else {
-                            "Cari postingan, topik, atau @username..."
-                        },
-                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp),
+                    ) {
+                        SearchTabInputField(
+                            query = query,
+                            onQueryChange = { newValue ->
+                                query = newValue
+                                if (newValue.isNotBlank()) {
+                                    showResults = true
+                                }
+                            },
+                            onSearch = { runSearch(query) },
+                            placeholder = if (selectedSubTab == SearchSubTab.AKUN) {
+                                "Cari nama atau @username..."
+                            } else {
+                                "Cari postingan, topik, atau @username..."
+                            },
+                        )
+                    }
                 }
 
                 SearchSubTabRow(
@@ -483,6 +505,7 @@ fun SearchPostScreen(
                                 onAction = { notice = it },
                                 onCommentClick = { activeCommentPostId = post.id },
                                 onAuthorClick = { openProfile(post.authorId, post.authorDisplayName) },
+                                onTaggedFriendClick = { uid, name -> openProfile(uid, name) },
                             )
                         }
                     }

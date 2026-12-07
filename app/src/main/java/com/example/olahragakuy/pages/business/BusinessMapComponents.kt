@@ -74,7 +74,7 @@ import com.example.olahragakuy.pages.venuefinder.configureMapLibreMap
 import com.example.olahragakuy.pages.venuefinder.fetchCurrentUserLocation
 import com.example.olahragakuy.pages.venuefinder.findLifecycleOwner
 import com.example.olahragakuy.pages.venuefinder.hasLocationPermission
-import com.example.olahragakuy.ui.components.KuyBackButton
+import com.example.olahragakuy.ui.components.KuyFloatingMapBackButton
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -278,9 +278,8 @@ fun BusinessMapPinPickerDialog(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                KuyBackButton(
+                KuyFloatingMapBackButton(
                     onClick = onDismiss,
-                    text = "Kembali",
                 )
 
                 Surface(

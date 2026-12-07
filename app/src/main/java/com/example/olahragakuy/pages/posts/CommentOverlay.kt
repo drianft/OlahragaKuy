@@ -19,7 +19,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -58,6 +57,7 @@ import com.example.olahragakuy.pages.profile.user.isValidUsernameFormat
 import com.example.olahragakuy.pages.profile.user.normalizeDisplayName
 import com.example.olahragakuy.pages.profile.user.normalizeUsername
 import com.example.olahragakuy.pages.profile.user.resolveSafeUsernameFallback
+import com.example.olahragakuy.ui.components.KuyBackIconButton
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -351,20 +351,14 @@ fun CommentOverlay(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                            .padding(start = 8.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        IconButton(
+                        KuyBackIconButton(
                             onClick = onDismiss,
-                            modifier = Modifier.size(24.dp),
-                        ) {
-                            Image(
-                                painter = painterResource(R.drawable.login_back),
-                                modifier = Modifier.size(20.dp),
-                                contentDescription = "Tutup Komentar",
-                            )
-                        }
+                            contentDescription = "Kembali",
+                        )
                         Text(
                             text = "Komentar",
                             color = Color.White,

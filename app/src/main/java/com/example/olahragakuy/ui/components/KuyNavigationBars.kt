@@ -1,6 +1,8 @@
 package com.example.olahragakuy.ui.components
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -10,6 +12,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,10 +24,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Home
@@ -38,15 +42,17 @@ import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -55,6 +61,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,7 +71,6 @@ import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.KuyBlue
-import com.example.olahragakuy.ui.theme.KuyText
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 import com.example.olahragakuy.ui.theme.Poppins
 
@@ -78,28 +84,111 @@ val KuyBottomNavHeight = 54.dp
 /** Tinggi konten Top Bar Home (di luar inset `statusBarsPadding`). */
 val KuyHomeTopBarHeight = 54.dp
 
+/** Tombol kembali gaya 1: ikon panah kiri bersih tanpa pil, area sentuh nyaman 40.dp. */
 @Composable
-fun KuyBackButton(
+fun KuyBackIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    text: String = "Kembali",
+    contentDescription: String = "Kembali",
+    tint: Color = Color.White,
+    enabled: Boolean = true,
+) {
+    Box(
+        modifier = modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+            contentDescription = contentDescription,
+            tint = if (enabled) tint else tint.copy(alpha = 0.45f),
+            modifier = Modifier.size(24.dp),
+        )
+    }
+}
+
+/** Header sub-layar standar gaya 1: ikon panah kiri bersih + judul Poppins SemiBold 18.sp + slot aksi kanan. */
+@Composable
+fun KuySubScreenTopBar(
+    title: String,
+    onBackClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    actions: @Composable RowScope.() -> Unit = {},
+    containerColor: Color = HomeNavy,
+    showDivider: Boolean = false,
+    applyStatusBarsPadding: Boolean = true,
+    backEnabled: Boolean = true,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(containerColor)
+            .then(if (applyStatusBarsPadding) Modifier.statusBarsPadding() else Modifier),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp)
+                .padding(start = 8.dp, end = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            KuyBackIconButton(
+                onClick = onBackClick,
+                enabled = backEnabled,
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = title,
+                color = Color.White,
+                fontFamily = Poppins,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 18.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            actions()
+        }
+        if (showDivider) {
+            HorizontalDivider(
+                thickness = 0.8.dp,
+                color = HomeBlue.copy(alpha = 0.6f),
+            )
+        }
+    }
+}
+
+/** Tombol kembali mengambang bulat gelap semi-transparan khusus di atas peta. */
+@Composable
+fun KuyFloatingMapBackButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    contentDescription: String = "Kembali",
     enabled: Boolean = true,
 ) {
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.widthIn(min = 128.dp).heightIn(min = 40.dp),
-        shape = RoundedCornerShape(24.dp),
-        color = KuyBlue,
-        contentColor = KuyText,
+        modifier = modifier.size(44.dp),
+        shape = CircleShape,
+        color = HomeNavy.copy(alpha = 0.88f),
+        contentColor = Color.White,
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+        shadowElevation = 4.dp,
     ) {
-        Row(
-            Modifier.padding(horizontal = 17.5.dp),
-            horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Image(painterResource(R.drawable.login_back), contentDescription = null, Modifier.size(18.dp))
-            Text(text, style = MaterialTheme.typography.labelLarge)
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = contentDescription,
+                tint = if (enabled) Color.White else Color.White.copy(alpha = 0.45f),
+                modifier = Modifier.size(22.dp),
+            )
         }
     }
 }
@@ -161,6 +250,7 @@ fun KuyHomeTopBar(
     userDisplayName: String = "",
     streakCount: Int = 0,
     unreadNotificationCount: Int = 0,
+    isScrolledOverFeed: Boolean = false,
     onProfileClick: () -> Unit = {},
     onStreakClick: () -> Unit = {},
     onNotificationClick: () -> Unit = {},
@@ -171,11 +261,27 @@ fun KuyHomeTopBar(
     val safeStreakCount = streakCount.coerceAtLeast(0)
     val streakActive = safeStreakCount >= 1
     val notifBadgeText = formatBadgeCount(unreadNotificationCount)
+    val frostedProgress by animateFloatAsState(
+        targetValue = if (isScrolledOverFeed) 1f else 0f,
+        animationSpec = tween(durationMillis = 200),
+        label = "kuyHomeTopBarFrostedProgress",
+    )
+    val topBarBrush = Brush.verticalGradient(
+        colors = listOf(
+            HomeNavy.copy(alpha = 1f - (0.08f * frostedProgress)),
+            HomeNavy.copy(alpha = 1f - (0.20f * frostedProgress)),
+        ),
+    )
+    val bottomDividerColor = lerp(
+        start = HomeBlue.copy(alpha = 0.7f),
+        stop = Color.White.copy(alpha = 0.14f),
+        fraction = frostedProgress,
+    )
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(HomeNavy)
+            .background(topBarBrush)
             .statusBarsPadding(),
     ) {
         Box(
@@ -282,7 +388,7 @@ fun KuyHomeTopBar(
                 }
             }
         }
-        HorizontalDivider(thickness = 0.8.dp, color = NavDividerColor)
+        HorizontalDivider(thickness = 0.8.dp, color = bottomDividerColor)
     }
 }
 
@@ -478,6 +584,63 @@ private fun KuyBottomNavBarPreview() {
             onSelectTab = {},
             unreadChatCount = 12,
         )
+    }
+}
+
+@Preview(name = "Top Bar Frosted Glass (Scroll)", showBackground = true, backgroundColor = 0xFF203F60)
+@Composable
+private fun KuyHomeTopBarFrostedPreview() {
+    OlahragaKuyTheme {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(Color(0xFF28507A), Color(0xFF3E6C99), Color(0xFF1A3757)),
+                    ),
+                ),
+        ) {
+            KuyHomeTopBar(
+                userDisplayName = "Budi Siregar",
+                streakCount = 5,
+                unreadNotificationCount = 2,
+                isScrolledOverFeed = true,
+            )
+        }
+    }
+}
+
+@Preview(name = "Sub Screen Top Bar Gaya 1", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun KuySubScreenTopBarPreview() {
+    OlahragaKuyTheme {
+        KuySubScreenTopBar(
+            title = "Pengaturan Akun",
+            onBackClick = {},
+            showDivider = true,
+            applyStatusBarsPadding = false,
+            actions = {
+                TextButton(onClick = {}) {
+                    Text(
+                        text = "Simpan",
+                        color = HomeOrange,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                    )
+                }
+            },
+        )
+    }
+}
+
+@Preview(name = "Floating Map Back Button", showBackground = true, backgroundColor = 0xFF3B6B4C)
+@Composable
+private fun KuyFloatingMapBackButtonPreview() {
+    OlahragaKuyTheme {
+        Box(modifier = Modifier.padding(16.dp)) {
+            KuyFloatingMapBackButton(onClick = {})
+        }
     }
 }
 

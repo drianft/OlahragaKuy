@@ -19,7 +19,9 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.SetOptions
 import java.text.DateFormat
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Locale
 import java.util.TimeZone
 
 /** Pilihan topik cepat saat membuat atau mencari postingan. */
@@ -122,6 +124,133 @@ fun formatCompactPostTime(
             }
         }
     }
+}
+
+private val COMPACT_TIME_SHORT_REGEX = Regex("^\\d+[mjh]$", RegexOption.IGNORE_CASE)
+private val COMPACT_DATE_ID_REGEX = Regex(
+    "^\\d{1,2}\\s+(Jan|Feb|Mar|Apr|Mei|Jun|Jul|Agu|Sep|Okt|Nov|Des)(?:\\s+\\d{2})?$",
+    RegexOption.IGNORE_CASE,
+)
+private val RELATIVE_MINUTES_ID_REGEX = Regex("^(\\d+)\\s+menit(?:\\s+yang)?\\s+lalu$", RegexOption.IGNORE_CASE)
+private val RELATIVE_HOURS_ID_REGEX = Regex("^(\\d+)\\s+jam(?:\\s+yang)?\\s+lalu$", RegexOption.IGNORE_CASE)
+private val RELATIVE_DAYS_ID_REGEX = Regex("^(\\d+)\\s+hari(?:\\s+yang)?\\s+lalu$", RegexOption.IGNORE_CASE)
+
+private val RAW_POST_DATE_PATTERNS = listOf(
+    "MMM d, yyyy h:mm a",
+    "MMM d, yyyy, h:mm a",
+    "MMM d, yyyy HH:mm",
+    "MMM d, yyyy, HH:mm",
+    "d MMM yyyy HH:mm",
+    "d MMM yyyy, HH.mm",
+    "d MMM yyyy HH.mm",
+    "d MMM yyyy h:mm a",
+    "d MMM yyyy, h:mm a",
+)
+
+private val ID_TO_EN_MONTH_TOKENS = listOf(
+    Regex("\\bMei\\b", RegexOption.IGNORE_CASE) to "May",
+    Regex("\\bAgu\\b", RegexOption.IGNORE_CASE) to "Aug",
+    Regex("\\bOkt\\b", RegexOption.IGNORE_CASE) to "Oct",
+    Regex("\\bDes\\b", RegexOption.IGNORE_CASE) to "Dec",
+)
+
+/**
+ * Meringkas daftar nama teman yang ditandai pada postingan:
+ * - 0 nama -> `""`
+ * - 1 nama -> `"Evan"`
+ * - 2 nama -> `"Evan & Farel"`
+ * - >= 3 nama -> `"Evan, Farel & 3 lainnya"`
+ */
+fun formatTaggedFriendsSummary(names: List<String>): String {
+    val clean = names.map { it.trim() }.filter { it.isNotEmpty() }
+    return when (clean.size) {
+        0 -> ""
+        1 -> clean[0]
+        2 -> "${clean[0]} & ${clean[1]}"
+        else -> "${clean[0]}, ${clean[1]} & ${clean.size - 2} lainnya"
+    }
+}
+
+/**
+ * Memformat kategori/topik postingan yang dipisahkan koma menjadi daftar hashtag halus
+ * (mis. `"Foto Orang, Kardio"` -> `"#Foto Orang  #Kardio"`).
+ */
+fun formatPostTopicHashtags(rawCategory: String): String {
+    val cleanTags = rawCategory
+        .split(",", ";")
+        .map { it.trim().trimStart('#').trim() }
+        .filter { it.isNotEmpty() }
+        .distinctBy { it.lowercase(Locale.ROOT) }
+    if (cleanTags.isEmpty()) return ""
+    return cleanTags.joinToString("  ") { "#$it" }
+}
+
+/**
+ * Mengonversi timestamp atau label waktu mentah postingan menjadi format ringkas ala X
+ * (`Baru`, `12m`, `2j`, `6h`, `4 Des`).
+ */
+fun formatCompactPostTimeFromRawLabel(
+    rawLabel: String,
+    createdAtMillis: Long = 0L,
+    nowMillis: Long = System.currentTimeMillis(),
+    timeZone: TimeZone = TimeZone.getDefault(),
+): String {
+    if (createdAtMillis > 0L) {
+        return formatCompactPostTime(
+            timestampMillis = createdAtMillis,
+            nowMillis = nowMillis,
+            timeZone = timeZone,
+        )
+    }
+    val trimmed = rawLabel
+        .replace('\u00A0', ' ')
+        .replace('\u202F', ' ')
+        .trim()
+    if (trimmed.isEmpty()) return "Baru"
+    if (trimmed.equals("Baru", ignoreCase = true) || trimmed.equals("Baru saja", ignoreCase = true)) {
+        return "Baru"
+    }
+    if (COMPACT_TIME_SHORT_REGEX.matches(trimmed) || COMPACT_DATE_ID_REGEX.matches(trimmed)) {
+        return trimmed
+    }
+    RELATIVE_MINUTES_ID_REGEX.matchEntire(trimmed)?.let { return "${it.groupValues[1]}m" }
+    RELATIVE_HOURS_ID_REGEX.matchEntire(trimmed)?.let { return "${it.groupValues[1]}j" }
+    RELATIVE_DAYS_ID_REGEX.matchEntire(trimmed)?.let { return "${it.groupValues[1]}h" }
+
+    val normalizedForUsParse = ID_TO_EN_MONTH_TOKENS.fold(trimmed) { acc, (regex, replacement) ->
+        regex.replace(acc, replacement)
+    }.replace(Regex("\\s+"), " ")
+
+    for (pattern in RAW_POST_DATE_PATTERNS) {
+        val parsed = runCatching {
+            SimpleDateFormat(pattern, Locale.US).apply {
+                isLenient = false
+                this.timeZone = timeZone
+            }.parse(normalizedForUsParse)
+        }.getOrNull()
+        if (parsed != null) {
+            return formatCompactPostTime(
+                timestampMillis = parsed.time,
+                nowMillis = nowMillis,
+                timeZone = timeZone,
+            )
+        }
+    }
+
+    val fallbackParsed = runCatching {
+        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).apply {
+            this.timeZone = timeZone
+        }.parse(trimmed)
+    }.getOrNull()
+    if (fallbackParsed != null) {
+        return formatCompactPostTime(
+            timestampMillis = fallbackParsed.time,
+            nowMillis = nowMillis,
+            timeZone = timeZone,
+        )
+    }
+
+    return trimmed
 }
 
 /** Membentuk daftar kata kunci pencarian dari caption, kategori/topik, penulis, username, teman, dan status foto. */

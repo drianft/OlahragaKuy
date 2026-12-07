@@ -67,7 +67,7 @@ class ProfileScreenTest {
         restoration.emulateSavedInstanceStateRestore()
         compose.onNodeWithText("draft.user").assertExists()
         compose.onNodeWithText("Draft bio").assertExists()
-        compose.onNodeWithText("Kembali").performClick()
+        compose.onNodeWithContentDescription("Kembali").performClick()
         compose.onNodeWithText("@bibiolahraga").assertExists()
         compose.onNodeWithText("Edit Profil").performClick()
         compose.onNodeWithText("bibiolahraga").assertExists()

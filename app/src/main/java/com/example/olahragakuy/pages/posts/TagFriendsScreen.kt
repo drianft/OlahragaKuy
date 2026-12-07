@@ -7,13 +7,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import com.example.olahragakuy.pages.profile.user.formatUsernameHandle
 import com.example.olahragakuy.pages.profile.user.normalizeUsername
 import com.example.olahragakuy.pages.profile.user.resolveSafeUsernameFallback
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.components.KuyUserAvatar
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
@@ -268,30 +267,22 @@ private fun TagFriendsContent(
     }
 
     Surface(modifier = modifier.fillMaxSize(), color = HomeBlue, contentColor = HomeText) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(onClick = onBack) {
-                    Text("↶", color = HomeText, fontSize = 20.sp)
-                    Text(
-                        "  Tandai Teman",
-                        color = HomeText,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                if (selectedIds.isNotEmpty()) {
-                    Text(
-                        "${selectedIds.size} dipilih",
-                        color = HomeOrange,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(end = 16.dp),
-                    )
-                }
-            }
+        Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+            KuySubScreenTopBar(
+                title = "Tandai Teman",
+                onBackClick = onBack,
+                showDivider = true,
+                actions = {
+                    if (selectedIds.isNotEmpty()) {
+                        Text(
+                            text = "${selectedIds.size} dipilih",
+                            color = HomeOrange,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                },
+            )
 
             if (!loading && error == null && friends.isNotEmpty()) {
                 TagFriendsSearchBar(
@@ -299,7 +290,7 @@ private fun TagFriendsContent(
                     onQueryChange = onSearchQueryChange,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                 )
             }
 

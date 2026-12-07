@@ -20,10 +20,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -64,8 +62,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
-import com.example.olahragakuy.ui.components.KuyBackButton
 import com.example.olahragakuy.ui.components.KuyPostSearchBar
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -273,6 +271,14 @@ fun AdminHistoryActionScreen(
         modifier = modifier,
         containerColor = HomeNavy,
         contentColor = HomeText,
+        topBar = {
+            KuySubScreenTopBar(
+                title = "History Action",
+                onBackClick = onBack,
+                containerColor = HomeNavy,
+                showDivider = true,
+            )
+        },
     ) { padding ->
         Box(
             modifier = Modifier
@@ -282,30 +288,9 @@ fun AdminHistoryActionScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
                     .padding(horizontal = 20.dp),
             ) {
-                Spacer(Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    KuyBackButton(onClick = onBack)
-                    Spacer(Modifier.width(14.dp))
-                    Text(
-                        text = "History Action",
-                        color = Color.White,
-                        fontFamily = Poppins,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(16.dp))
 
                 KuyPostSearchBar(
                     query = searchQuery,
@@ -470,7 +455,6 @@ fun AdminHistoryActionScreen(
                 exit = fadeOut() + slideOutVertically(targetOffsetY = { it }),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 16.dp),
             ) {
                 Surface(

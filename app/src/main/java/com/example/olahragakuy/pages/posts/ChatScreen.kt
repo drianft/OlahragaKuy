@@ -6,7 +6,6 @@ import com.example.olahragakuy.ui.components.addRefreshableSnapshotListener
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -81,9 +80,10 @@ import android.util.Log
 import com.example.olahragakuy.R
 import com.example.olahragakuy.pages.venuefinder.VenueChatBridge
 import com.example.olahragakuy.ui.components.HomeNavTab
-import com.example.olahragakuy.ui.components.KuyBackButton
+import com.example.olahragakuy.ui.components.KuyBackIconButton
 import com.example.olahragakuy.ui.components.KuyBottomNavBar
 import com.example.olahragakuy.ui.components.KuyPostSearchBar
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.components.KuyUserAvatar
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
@@ -1005,19 +1005,19 @@ private fun ChatListContent(
         containerColor = HomeNavy,
         contentColor = HomeText,
         topBar = {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                if (showBackButton) {
-                    KuyBackButton(
-                        text = "Pesan",
-                        onClick = onBack,
-                    )
-                } else {
+            if (showBackButton) {
+                KuySubScreenTopBar(
+                    title = "Pesan",
+                    onBackClick = onBack,
+                )
+            } else {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
                     Text(
                         text = "Pesan",
                         color = HomeText,
@@ -1432,20 +1432,14 @@ private fun ChatDetailContent(
                     .fillMaxWidth()
                     .background(HomeBlue)
                     .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                    .padding(start = 8.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                IconButton(
+                KuyBackIconButton(
                     onClick = onBack,
-                    modifier = Modifier.size(32.dp),
-                ) {
-                    Image(
-                        painter = painterResource(R.drawable.login_back),
-                        contentDescription = "Kembali",
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
+                    contentDescription = "Kembali",
+                )
                 KuyUserAvatar(
                     name = room.name,
                     size = 42.dp,

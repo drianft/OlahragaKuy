@@ -436,18 +436,20 @@ fun HomeScreen(
                             onAction = { notice = it },
                             onCommentClick = { activeCommentPostId = post.id },
                             onAuthorClick = { onUserProfileClick(post.authorId, post.authorDisplayName) },
+                            onTaggedFriendClick = onUserProfileClick,
                         )
                     }
                 }
             }
         }
 
-        // Lapisan atas: Top Bar Home bergaya X dengan auto-hide 1:1
+        // Lapisan atas: Top Bar Home bergaya X dengan auto-hide 1:1 + dark frosted glass saat melayang
         KuyHomeTopBar(
             userAvatarUrl = currentUserAvatarUrl,
             userDisplayName = currentUserDisplayName,
             streakCount = streakDaysCount,
             unreadNotificationCount = unreadNotificationCount,
+            isScrolledOverFeed = !isAtTop,
             onProfileClick = handleOwnProfileClick,
             onStreakClick = onStreakClick,
             onNotificationClick = onNotificationClick,

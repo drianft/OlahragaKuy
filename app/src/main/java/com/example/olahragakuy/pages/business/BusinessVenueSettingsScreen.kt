@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -60,7 +59,7 @@ import com.example.olahragakuy.pages.venuefinder.observeAllActiveVenuesForAdmin
 import com.example.olahragakuy.pages.venuefinder.observeAllVenueHistoriesForAdmin
 import com.example.olahragakuy.pages.venuefinder.observePendingVenueClaims
 import com.example.olahragakuy.pages.venuefinder.observePendingVenueRequests
-import com.example.olahragakuy.ui.components.KuyBackButton
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.components.LocalKuyRefresh
 import com.example.olahragakuy.ui.components.addRefreshableSnapshotListener
 import com.example.olahragakuy.ui.theme.HomeBlue
@@ -677,49 +676,43 @@ private fun BusinessVenueSettingsHubContent(
         modifier = modifier
             .fillMaxSize()
             .background(HomeNavy)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
+            .navigationBarsPadding(),
     ) {
-        Spacer(Modifier.height(14.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            KuyBackButton(onClick = onBack)
-
-            if (isLoading) {
-                CircularProgressIndicator(
-                    color = HomeOrange,
-                    strokeWidth = 2.2.dp,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-
-        Spacer(Modifier.height(22.dp))
-
-        Text(
-            text = if (isAdmin) "Kelola Venue" else "Venue Settings",
-            color = Color.White,
-            fontFamily = Poppins,
-            fontWeight = FontWeight.Bold,
-            fontSize = 26.sp,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = if (isAdmin) {
-                "Kelola seluruh lokasi olahraga aktif, tinjau pengajuan, dan pantau riwayat moderasi"
-            } else {
-                "Kelola lokasi olahraga bisnis Anda di peta OlahragaKuy"
+        KuySubScreenTopBar(
+            title = if (isAdmin) "Kelola Venue" else "Venue Settings",
+            onBackClick = onBack,
+            containerColor = HomeNavy,
+            showDivider = true,
+            actions = {
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        color = HomeOrange,
+                        strokeWidth = 2.2.dp,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             },
-            color = HomeText.copy(alpha = 0.78f),
-            fontFamily = Poppins,
-            fontSize = 13.5.sp,
         )
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
+        ) {
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                text = if (isAdmin) {
+                    "Kelola seluruh lokasi olahraga aktif, tinjau pengajuan, dan pantau riwayat moderasi"
+                } else {
+                    "Kelola lokasi olahraga bisnis Anda di peta OlahragaKuy"
+                },
+                color = HomeText.copy(alpha = 0.78f),
+                fontFamily = Poppins,
+                fontSize = 13.5.sp,
+            )
 
         if (!errorMessage.isNullOrBlank()) {
             Spacer(Modifier.height(14.dp))
@@ -817,7 +810,8 @@ private fun BusinessVenueSettingsHubContent(
             }
         }
 
-        Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(28.dp))
+        }
     }
 }
 

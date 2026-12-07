@@ -62,8 +62,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.olahragakuy.ui.components.HomeNavTab
-import com.example.olahragakuy.ui.components.KuyBackButton
 import com.example.olahragakuy.ui.components.KuyBottomNavBar
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.HomeText
@@ -96,6 +96,14 @@ fun CustomWorkoutListScreen(
         modifier = modifier,
         containerColor = HomeNavy,
         contentColor = HomeText,
+        topBar = {
+            KuySubScreenTopBar(
+                title = "Kostumisasi Latihan",
+                onBackClick = onBack,
+                containerColor = HomeNavy,
+                showDivider = true,
+            )
+        },
         bottomBar = {
             KuyBottomNavBar(
                 selectedTab = HomeNavTab.TRAINING,
@@ -109,21 +117,8 @@ fun CustomWorkoutListScreen(
                 .fillMaxSize()
                 .padding(insets)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(horizontal = 20.dp, vertical = 16.dp),
         ) {
-            KuyBackButton(onClick = onBack)
-
-            Spacer(modifier = Modifier.height(22.dp))
-
-            Text(
-                text = "Kostumisasi Latihan",
-                color = HomeText,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-            )
-
-            Spacer(modifier = Modifier.height(18.dp))
-
             when {
                 isLoading && workouts.isEmpty() -> {
                     FirestoreStatusCard(
@@ -264,6 +259,25 @@ fun CustomWorkoutDetailScreen(
         modifier = modifier,
         containerColor = HomeNavy,
         contentColor = HomeText,
+        topBar = {
+            KuySubScreenTopBar(
+                title = workout?.name?.takeIf { it.isNotBlank() } ?: "Detail Latihan",
+                onBackClick = onBack,
+                containerColor = HomeNavy,
+                showDivider = true,
+                actions = {
+                    if (workout != null && onDeleteWorkoutClick != null) {
+                        IconButton(onClick = { showDeleteConfirm = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Hapus latihan",
+                                tint = HomeText.copy(alpha = 0.78f),
+                            )
+                        }
+                    }
+                },
+            )
+        },
         bottomBar = {
             if (workout != null) {
                 Box(
@@ -299,28 +313,8 @@ fun CustomWorkoutDetailScreen(
                 .fillMaxSize()
                 .padding(insets)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(horizontal = 20.dp, vertical = 16.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                KuyBackButton(onClick = onBack)
-
-                if (workout != null && onDeleteWorkoutClick != null) {
-                    IconButton(onClick = { showDeleteConfirm = true }) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = "Hapus latihan",
-                            tint = HomeText.copy(alpha = 0.78f),
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(22.dp))
-
             if (workout == null) {
                 FirestoreStatusCard(
                     title = "Latihan Tidak Ditemukan",
@@ -331,15 +325,6 @@ fun CustomWorkoutDetailScreen(
                 )
                 return@Column
             }
-
-            Text(
-                text = workout.name,
-                color = HomeText,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-            )
-
-            Spacer(modifier = Modifier.height(14.dp))
 
             Text(
                 text = "Estimasi Latihan",
@@ -447,6 +432,14 @@ fun CreateCustomWorkoutScreen(
         modifier = modifier,
         containerColor = HomeNavy,
         contentColor = HomeText,
+        topBar = {
+            KuySubScreenTopBar(
+                title = "Tambah Latihan",
+                onBackClick = onBack,
+                containerColor = HomeNavy,
+                showDivider = true,
+            )
+        },
         bottomBar = {
             Box(
                 modifier = Modifier
@@ -501,21 +494,8 @@ fun CreateCustomWorkoutScreen(
                 .fillMaxSize()
                 .padding(insets)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(horizontal = 20.dp, vertical = 16.dp),
         ) {
-            KuyBackButton(onClick = onBack)
-
-            Spacer(modifier = Modifier.height(22.dp))
-
-            Text(
-                text = "Tambah Latihan",
-                color = HomeText,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
             Text(
                 text = "Nama Latihan",
                 color = HomeText,

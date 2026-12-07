@@ -236,4 +236,32 @@ class TagFriendsTest {
         assertEquals(listOf("Teman Baru"), peopleOnly.map { it.name })
         assertEquals(listOf("GymClub"), groupOnly.map { it.name })
     }
+
+    @Test
+    fun formatTaggedFriendsSummary_formatsEmptySinglePairAndMoreThanTwo() {
+        assertEquals("", formatTaggedFriendsSummary(emptyList()))
+        assertEquals("", formatTaggedFriendsSummary(listOf("", "   ")))
+        assertEquals("Evan", formatTaggedFriendsSummary(listOf(" Evan ")))
+        assertEquals("Evan & Farel", formatTaggedFriendsSummary(listOf("Evan", "Farel")))
+        assertEquals(
+            "Evan, Farel & 3 lainnya",
+            formatTaggedFriendsSummary(listOf("Evan", "Farel", "Budi", "Siti", "Raka")),
+        )
+        assertEquals(
+            "Evan, Farel & 1 lainnya",
+            formatTaggedFriendsSummary(listOf(" ", "Evan", "", "Farel", "Budi")),
+        )
+    }
+
+    @Test
+    fun formatPostTopicHashtags_formatsSingleMultipleDeduplicatesAndHandlesBlank() {
+        assertEquals("", formatPostTopicHashtags(""))
+        assertEquals("", formatPostTopicHashtags("   , ; #  "))
+        assertEquals("#Kardio", formatPostTopicHashtags("Kardio"))
+        assertEquals("#Foto Orang  #Kardio", formatPostTopicHashtags("Foto Orang, Kardio"))
+        assertEquals(
+            "#Lari Pagi  #Sehat",
+            formatPostTopicHashtags(" #Lari Pagi , #lari pagi ;  #Sehat "),
+        )
+    }
 }

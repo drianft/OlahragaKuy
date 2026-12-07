@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -80,7 +79,7 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.SubcomposeAsyncImage
 import com.example.olahragakuy.pages.venuefinder.approveVenueClaimRequest
 import com.example.olahragakuy.pages.venuefinder.rejectVenueClaimRequest
-import com.example.olahragakuy.ui.components.KuyBackButton
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -1471,39 +1470,33 @@ fun AdminVenueClaimDetailScreen(
         modifier = modifier
             .fillMaxSize()
             .background(HomeNavy)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
+            .navigationBarsPadding(),
     ) {
-        Spacer(Modifier.height(14.dp))
+        KuySubScreenTopBar(
+            title = "Tinjau Klaim Lokasi",
+            onBackClick = { if (!isProcessing) onBack() },
+            backEnabled = !isProcessing,
+            containerColor = HomeNavy,
+            showDivider = true,
+            actions = {
+                ClaimStatusPill(
+                    label = "Klaim Lokasi",
+                    color = ClaimBadgeCyan,
+                )
+            },
+        )
 
-        KuyBackButton(onClick = { if (!isProcessing) onBack() })
-
-        Spacer(Modifier.height(16.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
         ) {
-            Text(
-                text = "Tinjau Klaim Lokasi",
-                color = Color.White,
-                fontFamily = Poppins,
-                fontWeight = FontWeight.Bold,
-                fontSize = 22.sp,
-                modifier = Modifier.weight(1f),
-            )
-            ClaimStatusPill(
-                label = "Klaim Lokasi",
-                color = ClaimBadgeCyan,
-            )
-        }
+            Spacer(Modifier.height(16.dp))
 
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = "Pastikan bukti kepemilikan valid sebelum mengalihkan lokasi ke Akun Bisnis.",
+            Text(
+                text = "Pastikan bukti kepemilikan valid sebelum mengalihkan lokasi ke Akun Bisnis.",
             color = HomeText.copy(alpha = 0.76f),
             fontFamily = Poppins,
             fontSize = 12.5.sp,
@@ -1729,6 +1722,7 @@ fun AdminVenueClaimDetailScreen(
         }
 
         Spacer(Modifier.height(28.dp))
+        }
     }
 }
 

@@ -35,6 +35,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.theme.KuyError
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 import com.example.olahragakuy.ui.theme.Poppins as KuyPoppins
@@ -211,26 +212,25 @@ fun EditProfileScreen(
 
     Scaffold(
         containerColor = NavyDark,
+        topBar = {
+            KuySubScreenTopBar(
+                title = "Edit Profil",
+                onBackClick = { if (!saving) onBack() },
+                containerColor = NavyDark,
+                showDivider = true,
+                backEnabled = !saving,
+            )
+        },
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .statusBarsPadding()
-                .navigationBarsPadding()
                 .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 16.dp),
+                .padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BackButtonPill(onClick = { if (!saving) onBack() })
-            }
-
-            Spacer(Modifier.height(18.dp))
 
             // Avatar & Edit Foto
             if (!resolvedPhotoUrl.isNullOrBlank()) {

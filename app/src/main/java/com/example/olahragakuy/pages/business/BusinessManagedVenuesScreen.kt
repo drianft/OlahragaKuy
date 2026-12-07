@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -65,7 +64,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.SubcomposeAsyncImage
 import com.example.olahragakuy.pages.venuefinder.softDeleteAdminVenue
-import com.example.olahragakuy.ui.components.KuyBackButton
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -107,25 +106,25 @@ fun BusinessManagedVenuesScreen(
         modifier = modifier
             .fillMaxSize()
             .background(HomeNavy)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp),
+            .navigationBarsPadding(),
     ) {
-        Spacer(Modifier.height(14.dp))
-
-        KuyBackButton(onClick = onBack)
-
-        Spacer(Modifier.height(18.dp))
-
-        Text(
-            text = if (isAdmin) "Atur & Tambah Lokasi" else "Atur Lokasi",
-            color = Color.White,
-            fontFamily = Poppins,
-            fontWeight = FontWeight.Bold,
-            fontSize = 24.sp,
+        KuySubScreenTopBar(
+            title = if (isAdmin) "Atur & Tambah Lokasi" else "Atur Lokasi",
+            onBackClick = onBack,
+            containerColor = HomeNavy,
+            showDivider = true,
         )
-        Text(
-            text = when {
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+        ) {
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                text = when {
                 activeVenues.isEmpty() && isAdmin ->
                     "Tambahkan lokasi olahraga baru agar langsung tampil aktif di peta."
                 activeVenues.isEmpty() ->
@@ -195,6 +194,7 @@ fun BusinessManagedVenuesScreen(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -414,18 +414,25 @@ fun BusinessManagedVenueDetailScreen(
         modifier = modifier
             .fillMaxSize()
             .background(HomeNavy)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
+            .navigationBarsPadding(),
     ) {
-        Spacer(Modifier.height(14.dp))
+        KuySubScreenTopBar(
+            title = "Detail Lokasi",
+            onBackClick = onBack,
+            containerColor = HomeNavy,
+            showDivider = true,
+        )
 
-        KuyBackButton(onClick = onBack)
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
+        ) {
+            Spacer(Modifier.height(16.dp))
 
-        Spacer(Modifier.height(18.dp))
-
-        // Hero Foto Venue dengan overlay gradien, judul, kategori, & ikon edit oranye
+            // Hero Foto Venue dengan overlay gradien, judul, kategori, & ikon edit oranye
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -690,6 +697,7 @@ fun BusinessManagedVenueDetailScreen(
         )
 
         Spacer(Modifier.height(28.dp))
+        }
     }
 }
 

@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -71,7 +70,7 @@ import com.example.olahragakuy.pages.venuefinder.SampleVenueLocationRequests
 import com.example.olahragakuy.pages.venuefinder.VenueLocationRequestUiModel
 import com.example.olahragakuy.pages.venuefinder.approveVenueLocationRequest
 import com.example.olahragakuy.pages.venuefinder.declineVenueLocationRequest
-import com.example.olahragakuy.ui.components.KuyBackButton
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -122,48 +121,42 @@ fun AdminVenueModerationListScreen(
         modifier = modifier
             .fillMaxSize()
             .background(HomeNavy)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp),
+            .navigationBarsPadding(),
     ) {
-        Spacer(Modifier.height(14.dp))
-
-        KuyBackButton(onClick = onBack)
-
-        Spacer(Modifier.height(18.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                text = "Permintaan Lokasi",
-                color = Color.White,
-                fontFamily = Poppins,
-                fontWeight = FontWeight.Bold,
-                fontSize = 24.sp,
-            )
-
-            if (totalPendingCount > 0) {
-                Surface(
-                    shape = CircleShape,
-                    color = ModerationBadgeRed,
-                ) {
-                    Text(
-                        text = if (totalPendingCount > 99) "99+" else totalPendingCount.toString(),
-                        color = Color.White,
-                        fontFamily = Poppins,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
-                    )
+        KuySubScreenTopBar(
+            title = "Permintaan Lokasi",
+            onBackClick = onBack,
+            containerColor = HomeNavy,
+            showDivider = true,
+            actions = {
+                if (totalPendingCount > 0) {
+                    Surface(
+                        shape = CircleShape,
+                        color = ModerationBadgeRed,
+                    ) {
+                        Text(
+                            text = if (totalPendingCount > 99) "99+" else totalPendingCount.toString(),
+                            color = Color.White,
+                            fontFamily = Poppins,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
+                        )
+                    }
                 }
-            }
-        }
+            },
+        )
 
-        Text(
-            text = if (totalPendingCount == 0) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+        ) {
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                text = if (totalPendingCount == 0) {
                 "Tinjau pengajuan lokasi dan klaim kepemilikan dari akun bisnis sebelum tampil di peta."
             } else {
                 "$totalPendingCount permintaan menunggu persetujuan Admin"
@@ -246,6 +239,7 @@ fun AdminVenueModerationListScreen(
                     .fillMaxWidth()
                     .weight(1f),
             )
+        }
         }
     }
 }
@@ -581,26 +575,27 @@ fun AdminVenueModerationDetailScreen(
         modifier = modifier
             .fillMaxSize()
             .background(HomeNavy)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
+            .navigationBarsPadding(),
     ) {
-        Spacer(Modifier.height(14.dp))
-
-        KuyBackButton(onClick = { if (!isProcessing) onBack() })
-
-        Spacer(Modifier.height(16.dp))
-
-        Text(
-            text = if (request.isEditRequest) "Tinjau Pengajuan Edit" else "Tinjau Permintaan",
-            color = Color.White,
-            fontFamily = Poppins,
-            fontWeight = FontWeight.Bold,
-            fontSize = 24.sp,
+        KuySubScreenTopBar(
+            title = if (request.isEditRequest) "Tinjau Pengajuan Edit" else "Tinjau Permintaan",
+            onBackClick = { if (!isProcessing) onBack() },
+            backEnabled = !isProcessing,
+            containerColor = HomeNavy,
+            showDivider = true,
         )
-        Text(
-            text = if (request.isEditRequest) {
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
+        ) {
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                text = if (request.isEditRequest) {
                 "Periksa usulan perubahan data sebelum memperbarui lokasi aktif di peta umum."
             } else {
                 "Periksa kelengkapan informasi lokasi sebelum menayangkan di peta umum."
@@ -980,6 +975,7 @@ fun AdminVenueModerationDetailScreen(
         }
 
         Spacer(Modifier.height(28.dp))
+        }
     }
 }
 

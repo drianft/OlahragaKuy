@@ -11,4 +11,6 @@ data class UserPost(
     val category: String = "",
     val taggedNames: List<String> = emptyList(),
     val taggedFriends: List<FollowingFriend> = emptyList(),
+    val createdAtMillis: Long = 0L,
+    val compactTimeLabel: String = "",
 )

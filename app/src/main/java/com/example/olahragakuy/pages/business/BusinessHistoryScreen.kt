@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -57,7 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.olahragakuy.ui.components.KuyBackButton
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -168,25 +167,25 @@ fun BusinessHistoryScreen(
         modifier = modifier
             .fillMaxSize()
             .background(HomeNavy)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp),
+            .navigationBarsPadding(),
     ) {
-        Spacer(Modifier.height(14.dp))
-
-        KuyBackButton(onClick = onBack)
-
-        Spacer(Modifier.height(18.dp))
-
-        Text(
-            text = if (isAdmin) "History Moderasi" else "History Pengajuan",
-            color = Color.White,
-            fontFamily = Poppins,
-            fontWeight = FontWeight.Bold,
-            fontSize = 24.sp,
+        KuySubScreenTopBar(
+            title = if (isAdmin) "History Moderasi" else "History Pengajuan",
+            onBackClick = onBack,
+            containerColor = HomeNavy,
+            showDivider = true,
         )
-        Text(
-            text = when {
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+        ) {
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                text = when {
                 histories.isEmpty() && isAdmin ->
                     "Seluruh aktivitas moderasi, persetujuan, dan perubahan lokasi tercatat di sini."
                 histories.isEmpty() ->
@@ -349,6 +348,7 @@ fun BusinessHistoryScreen(
                     }
                 }
             }
+        }
         }
     }
 }

@@ -44,6 +44,7 @@ fun OtherUserProfileScreen(
     onTabSelected: (HomeNavTab) -> Unit = {},
     onHomeClick: () -> Unit = {},
     unreadChatCount: Int = 0,
+    onTaggedFriendClick: ((userId: String, displayName: String) -> Unit)? = null,
 ) {
     val isPreview = LocalInspectionMode.current
     val refreshRegistry = LocalKuyRefresh.current
@@ -283,6 +284,7 @@ fun OtherUserProfileScreen(
                 onMessageClick(resolvedUid, resolvedDisplayName)
             },
             onReportPost = { post -> postPendingReport = post },
+            onTaggedFriendClick = onTaggedFriendClick,
             onTabSelected = onTabSelected,
             onHomeClick = onHomeClick,
             unreadChatCount = unreadChatCount,
@@ -380,6 +382,7 @@ internal fun OtherUserProfileContent(
     onMessageClick: () -> Unit = {},
     onPostClick: (UserPost) -> Unit = {},
     onReportPost: ((UserPost) -> Unit)? = null,
+    onTaggedFriendClick: ((userId: String, displayName: String) -> Unit)? = null,
     onTabSelected: (HomeNavTab) -> Unit = {},
     onHomeClick: () -> Unit = {},
     unreadChatCount: Int = 0,
@@ -441,6 +444,7 @@ internal fun OtherUserProfileContent(
                 posts = feedPosts,
                 onPostClick = onPostClick,
                 onReportPost = onReportPost,
+                onTaggedFriendClick = onTaggedFriendClick,
                 modifier = contentModifier,
                 header = header,
             )

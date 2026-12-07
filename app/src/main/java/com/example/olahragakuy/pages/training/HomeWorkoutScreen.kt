@@ -49,8 +49,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.olahragakuy.ui.components.HomeNavTab
-import com.example.olahragakuy.ui.components.KuyBackButton
 import com.example.olahragakuy.ui.components.KuyBottomNavBar
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.HomeText
@@ -100,6 +100,14 @@ fun HomeWorkoutScreen(
         modifier = modifier,
         containerColor = HomeNavy,
         contentColor = HomeText,
+        topBar = {
+            KuySubScreenTopBar(
+                title = "Workout Rumahan",
+                onBackClick = onBack,
+                containerColor = HomeNavy,
+                showDivider = true,
+            )
+        },
         bottomBar = {
             KuyBottomNavBar(
                 selectedTab = HomeNavTab.TRAINING,
@@ -113,21 +121,8 @@ fun HomeWorkoutScreen(
                 .fillMaxSize()
                 .padding(insets)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(horizontal = 20.dp, vertical = 18.dp),
         ) {
-            KuyBackButton(onClick = onBack)
-
-            Spacer(modifier = Modifier.height(22.dp))
-
-            Text(
-                text = "Workout Rumahan",
-                color = HomeText,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-            )
-
-            Spacer(modifier = Modifier.height(20.dp))
-
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

@@ -46,7 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.example.olahragakuy.ui.components.KuyBackButton
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeText
 import com.example.olahragakuy.ui.theme.KuyButton
@@ -108,6 +108,14 @@ fun WorkoutSessionScreen(
         modifier = modifier,
         containerColor = HomeNavy,
         contentColor = HomeText,
+        topBar = {
+            KuySubScreenTopBar(
+                title = exerciseDetail?.name ?: currentStep.exerciseId,
+                onBackClick = { showQuitDialog = true },
+                containerColor = HomeNavy,
+                showDivider = true,
+            )
+        },
     ) { insets ->
         Column(
             modifier = Modifier
@@ -119,21 +127,6 @@ fun WorkoutSessionScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 14.dp),
             ) {
-                KuyBackButton(onClick = { showQuitDialog = true })
-
-                Spacer(modifier = Modifier.height(22.dp))
-
-                Text(
-                    text = exerciseDetail?.name ?: currentStep.exerciseId,
-                    color = HomeText,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()

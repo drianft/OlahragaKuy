@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
@@ -38,7 +39,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,7 +65,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import com.example.olahragakuy.R
+import com.example.olahragakuy.pages.posts.FollowingFriend
+import com.example.olahragakuy.pages.posts.formatCompactPostTimeFromRawLabel
+import com.example.olahragakuy.pages.posts.formatPostTopicHashtags
+import com.example.olahragakuy.pages.posts.formatTaggedFriendsSummary
 import com.example.olahragakuy.ui.components.KuyUserAvatar
+import com.example.olahragakuy.ui.components.PostMetaTagsSection
+import com.example.olahragakuy.ui.components.PostTaggedFriendsBottomSheet
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -82,19 +88,26 @@ private val FeedAvatarPalette = listOf(
     Color(0xFF7FA7E8),
 )
 
-private val MINUTES_AGO_REGEX = Regex("^(\\d+)\\s+menit(?:\\s+yang)?\\s+lalu$", RegexOption.IGNORE_CASE)
-private val HOURS_AGO_REGEX = Regex("^(\\d+)\\s+jam(?:\\s+yang)?\\s+lalu$", RegexOption.IGNORE_CASE)
-private val DAYS_AGO_REGEX = Regex("^(\\d+)\\s+hari(?:\\s+yang)?\\s+lalu$", RegexOption.IGNORE_CASE)
-
-/** Menyingkat label waktu postingan profil ke gaya ringkas ala X bila masih berupa frasa relatif panjang. */
-internal fun toCompactProfilePostTime(rawTime: String): String {
-    val trimmed = rawTime.trim()
-    if (trimmed.isEmpty()) return "Baru"
-    if (trimmed.equals("Baru saja", ignoreCase = true)) return "Baru"
-    MINUTES_AGO_REGEX.matchEntire(trimmed)?.let { return "${it.groupValues[1]}m" }
-    HOURS_AGO_REGEX.matchEntire(trimmed)?.let { return "${it.groupValues[1]}j" }
-    DAYS_AGO_REGEX.matchEntire(trimmed)?.let { return "${it.groupValues[1]}h" }
-    return trimmed
+/** Menyingkat label waktu postingan profil ke gaya ringkas ala X (mendukung epoch millis & format tanggal mentah). */
+internal fun toCompactProfilePostTime(
+    rawTime: String,
+    createdAtMillis: Long = 0L,
+    compactTimeLabel: String = "",
+    nowMillis: Long = System.currentTimeMillis(),
+): String {
+    val explicitCompact = compactTimeLabel.trim()
+    if (explicitCompact.isNotEmpty()) {
+        return formatCompactPostTimeFromRawLabel(
+            rawLabel = explicitCompact,
+            createdAtMillis = 0L,
+            nowMillis = nowMillis,
+        )
+    }
+    return formatCompactPostTimeFromRawLabel(
+        rawLabel = rawTime,
+        createdAtMillis = createdAtMillis,
+        nowMillis = nowMillis,
+    )
 }
 
 @Composable
@@ -111,6 +124,7 @@ internal fun ProfileFeedContent(
     onReportPost: ((UserPost) -> Unit)? = null,
     onCommentPost: ((UserPost) -> Unit)? = null,
     onLikePost: ((UserPost) -> Unit)? = null,
+    onTaggedFriendClick: ((userId: String, displayName: String) -> Unit)? = null,
     header: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -205,6 +219,7 @@ internal fun ProfileFeedContent(
                             infoMessage = "Terima kasih, laporan untuk postingan ini telah dicatat."
                         }
                     },
+                    onTaggedFriendClick = onTaggedFriendClick,
                 )
             }
         }
@@ -297,21 +312,33 @@ private fun ProfilePostXItem(
     onLikeClick: (() -> Unit)? = null,
     onDeleteClick: () -> Unit = {},
     onReportClick: () -> Unit = {},
+    onTaggedFriendClick: ((userId: String, displayName: String) -> Unit)? = null,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    var showTaggedFriendsSheet by remember { mutableStateOf(false) }
     var localLiked by remember(post.documentId) { mutableStateOf(false) }
 
-    val compactTime = remember(post.time) { toCompactProfilePostTime(post.time) }
+    val compactTime = remember(post.time, post.createdAtMillis, post.compactTimeLabel) {
+        toCompactProfilePostTime(
+            rawTime = post.time,
+            createdAtMillis = post.createdAtMillis,
+            compactTimeLabel = post.compactTimeLabel,
+        )
+    }
     val avatarColor = FeedAvatarPalette[displayName.hashCode().mod(FeedAvatarPalette.size)]
-    val subtleMeta = remember(post.taggedNames, post.category) {
-        buildList {
-            if (post.taggedNames.isNotEmpty()) {
-                add("bersama ${post.taggedNames.joinToString()}")
-            }
-            if (post.category.isNotBlank()) {
-                add(post.category)
-            }
-        }.joinToString(" · ")
+    val topicHashtags = remember(post.category) { formatPostTopicHashtags(post.category) }
+    val resolvedTaggedNames = remember(post.taggedFriends, post.taggedNames) {
+        if (post.taggedNames.isNotEmpty()) {
+            post.taggedNames
+        } else {
+            post.taggedFriends.map { it.displayName }
+        }
+    }
+    val taggedSummary = remember(resolvedTaggedNames) {
+        formatTaggedFriendsSummary(resolvedTaggedNames)
+    }
+    val taggedCount = remember(resolvedTaggedNames) {
+        resolvedTaggedNames.count { it.trim().isNotEmpty() }
     }
 
     Column(
@@ -340,19 +367,14 @@ private fun ProfilePostXItem(
 
             Spacer(Modifier.width(12.dp))
 
-            // Kolom Kanan: Header 1 baris, metadata ringan, caption, media, action bar kompak
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
+            // Kolom Kanan: Header 1 baris presisi, Caption rapat, Opsi A (Topik & Tag Teman), Media, Action Bar
+            Column(modifier = Modifier.weight(1f)) {
+                // 1. Header 1 baris sejajar baseline (Display Name, @username, · waktu = 14.sp + ⋮ ramping)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    Row(modifier = Modifier.weight(1f)) {
                         Text(
                             text = buildAnnotatedString {
                                 withStyle(
@@ -371,13 +393,17 @@ private fun ProfilePostXItem(
                                         color = FeedMetaMutedColor,
                                         fontWeight = FontWeight.Normal,
                                         fontFamily = Poppins,
-                                        fontSize = 13.sp,
+                                        fontSize = 14.sp,
                                     ),
                                 ) {
                                     append(handleText)
                                 }
                             },
-                            modifier = Modifier.weight(1f, fill = false),
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .alignByBaseline(),
+                            fontSize = 14.sp,
+                            lineHeight = 18.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -386,17 +412,29 @@ private fun ProfilePostXItem(
                                 text = " · $compactTime",
                                 color = FeedMetaMutedColor,
                                 fontFamily = Poppins,
-                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Normal,
+                                fontSize = 14.sp,
+                                lineHeight = 18.sp,
                                 maxLines = 1,
                                 softWrap = false,
+                                modifier = Modifier.alignByBaseline(),
                             )
                         }
                     }
 
+                    Spacer(modifier = Modifier.width(4.dp))
+
                     Box {
-                        IconButton(
-                            onClick = { menuExpanded = true },
-                            modifier = Modifier.size(30.dp),
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = "Opsi postingan",
+                                    onClick = { menuExpanded = true },
+                                ),
+                            contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = Icons.Default.MoreVert,
@@ -477,18 +515,9 @@ private fun ProfilePostXItem(
                     }
                 }
 
-                if (subtleMeta.isNotEmpty()) {
-                    Text(
-                        text = subtleMeta,
-                        color = FeedMetaMutedColor,
-                        fontFamily = Poppins,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-
+                // 2. Caption menempel rapat langsung di bawah Header
                 if (post.caption.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = post.caption,
                         color = HomeText,
@@ -498,7 +527,20 @@ private fun ProfilePostXItem(
                     )
                 }
 
+                // 3. Opsi A: Topik (#...) & Tag Teman kompak di bawah Caption
+                if (topicHashtags.isNotEmpty() || taggedSummary.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(5.dp))
+                    PostMetaTagsSection(
+                        topicHashtags = topicHashtags,
+                        taggedSummary = taggedSummary,
+                        taggedCount = taggedCount,
+                        onTaggedClick = { showTaggedFriendsSheet = true },
+                    )
+                }
+
+                // 4. Media / Foto Postingan
                 if (!post.imageUrl.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
                     val mediaShape = RoundedCornerShape(12.dp)
                     SubcomposeAsyncImage(
                         model = post.imageUrl,
@@ -506,7 +548,6 @@ private fun ProfilePostXItem(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 4.dp)
                             .heightIn(min = 180.dp, max = 360.dp)
                             .clip(mediaShape)
                             .border(0.8.dp, HomeBlue, mediaShape),
@@ -540,11 +581,11 @@ private fun ProfilePostXItem(
                     )
                 }
 
+                // 5. Action Bar kompak ala X (tanpa baris "disukai oleh")
+                Spacer(modifier = Modifier.height(6.dp))
                 val mutedActionTint = HomeText.copy(alpha = 0.7f)
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
@@ -578,6 +619,15 @@ private fun ProfilePostXItem(
             color = FeedDividerColor,
         )
     }
+
+    if (showTaggedFriendsSheet && taggedSummary.isNotEmpty()) {
+        PostTaggedFriendsBottomSheet(
+            taggedFriends = post.taggedFriends,
+            taggedNames = post.taggedNames,
+            onDismiss = { showTaggedFriendsSheet = false },
+            onFriendClick = onTaggedFriendClick,
+        )
+    }
 }
 
 @Composable
@@ -603,7 +653,7 @@ private fun ProfilePostActionButton(
     }
 }
 
-@Preview(name = "Feed Profil Gaya X", showBackground = true, widthDp = 393, heightDp = 420)
+@Preview(name = "Feed Profil Gaya X (Opsi A)", showBackground = true, widthDp = 393, heightDp = 540)
 @Composable
 private fun ProfileFeedContentXStylePreview() {
     OlahragaKuyTheme {
@@ -613,13 +663,27 @@ private fun ProfileFeedContentXStylePreview() {
             posts = listOf(
                 UserPost(
                     id = 1,
+                    caption = "Olahraga bareng pagi ini seru banget, semua semangat sampai selesai!",
+                    time = "Dec 4, 2026 11:14 PM",
+                    category = "Foto Orang, Kardio",
+                    taggedNames = listOf("Evan", "Farel", "Nadia", "Bima"),
+                    taggedFriends = listOf(
+                        FollowingFriend("u-evan", "Evan", username = "evan_run"),
+                        FollowingFriend("u-farel", "Farel", username = "farel.fit"),
+                        FollowingFriend("u-nadia", "Nadia", username = "nadia_k"),
+                        FollowingFriend("u-bima", "Bima", username = "bima_gym"),
+                    ),
+                ),
+                UserPost(
+                    id = 2,
                     caption = "Lari ringan 3 km pagi ini sebelum berangkat kerja. Pelan-pelan tapi rutin!",
                     time = "2 jam lalu",
                     category = "Lari",
                     taggedNames = listOf("Nadia"),
+                    taggedFriends = listOf(FollowingFriend("u-nadia", "Nadia", username = "nadia_k")),
                 ),
                 UserPost(
-                    id = 2,
+                    id = 3,
                     caption = "Stretching 15 menit sore hari biar badan tetap segar.",
                     time = "3 hari lalu",
                 ),
@@ -627,6 +691,7 @@ private fun ProfileFeedContentXStylePreview() {
             onPostClick = {},
             onDeletePost = {},
             onEditPost = { _, _ -> },
+            onTaggedFriendClick = { _, _ -> },
             modifier = Modifier.fillMaxSize(),
             header = {},
         )

@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -100,7 +99,7 @@ import com.example.olahragakuy.pages.venuefinder.isVenueDescriptionWithinLimit
 import com.example.olahragakuy.pages.venuefinder.normalizeOperatingHours
 import com.example.olahragakuy.pages.venuefinder.parseOperatingHoursRange
 import com.example.olahragakuy.pages.venuefinder.updateAdminVenueDirect
-import com.example.olahragakuy.ui.components.KuyBackButton
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -152,25 +151,25 @@ fun BusinessSubmissionListScreen(
         modifier = modifier
             .fillMaxSize()
             .background(HomeNavy)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp),
+            .navigationBarsPadding(),
     ) {
-        Spacer(Modifier.height(14.dp))
-
-        KuyBackButton(onClick = onBack)
-
-        Spacer(Modifier.height(18.dp))
-
-        Text(
-            text = "Pengajuan Lokasi",
-            color = Color.White,
-            fontFamily = Poppins,
-            fontWeight = FontWeight.Bold,
-            fontSize = 24.sp,
+        KuySubScreenTopBar(
+            title = "Pengajuan Lokasi",
+            onBackClick = onBack,
+            containerColor = HomeNavy,
+            showDivider = true,
         )
-        Text(
-            text = if (selectedTab == 0) {
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+        ) {
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                text = if (selectedTab == 0) {
                 if (submissions.isEmpty()) {
                     "Ajukan lokasi olahraga baru untuk ditinjau Admin."
                 } else {
@@ -266,6 +265,7 @@ fun BusinessSubmissionListScreen(
                     .fillMaxWidth()
                     .weight(1f),
             )
+        }
         }
     }
 }
@@ -829,30 +829,28 @@ fun BusinessVenueFormScreen(
         modifier = modifier
             .fillMaxSize()
             .background(HomeNavy)
-            .statusBarsPadding()
             .navigationBarsPadding()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
+            .imePadding(),
     ) {
-        Spacer(Modifier.height(14.dp))
-
-        KuyBackButton(
-            onClick = { if (!isSubmitting) onBack() },
-            enabled = !isSubmitting,
+        KuySubScreenTopBar(
+            title = if (isEditMode) "Edit Lokasi" else "Tambah Lokasi",
+            onBackClick = { if (!isSubmitting) onBack() },
+            backEnabled = !isSubmitting,
+            containerColor = HomeNavy,
+            showDivider = true,
         )
 
-        Spacer(Modifier.height(18.dp))
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
+        ) {
+            Spacer(Modifier.height(16.dp))
 
-        Text(
-            text = if (isEditMode) "Edit Lokasi" else "Tambah Lokasi",
-            color = Color.White,
-            fontFamily = Poppins,
-            fontWeight = FontWeight.Bold,
-            fontSize = 24.sp,
-        )
-        Text(
-            text = when {
+            Text(
+                text = when {
                 isAdmin && isEditMode ->
                     "Perbarui detail lokasi olahraga. Perubahan akan langsung aktif di peta."
                 isAdmin ->
@@ -1540,6 +1538,7 @@ fun BusinessVenueFormScreen(
         }
 
         Spacer(Modifier.height(28.dp))
+        }
     }
 }
 
@@ -1824,47 +1823,40 @@ fun BusinessSubmissionDetailScreen(
         modifier = modifier
             .fillMaxSize()
             .background(HomeNavy)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
+            .navigationBarsPadding(),
     ) {
-        Spacer(Modifier.height(14.dp))
+        KuySubScreenTopBar(
+            title = if (isActiveVenueEdit) "Detail Pengajuan Edit" else "Detail Pengajuan",
+            onBackClick = onBack,
+            containerColor = HomeNavy,
+            showDivider = true,
+            actions = {
+                SubmissionStatusPill(
+                    label = when {
+                        isActiveVenueEdit && isRejected -> "Edit Ditolak"
+                        isActiveVenueEdit -> "Pengajuan Edit"
+                        isRejected -> "Ditolak Admin"
+                        else -> "Menunggu ACC"
+                    },
+                    accentColor = when {
+                        isRejected -> RejectedStatusRed
+                        isActiveVenueEdit -> HomeOrange
+                        else -> PendingStatusAmber
+                    },
+                )
+            },
+        )
 
-        KuyBackButton(onClick = onBack)
-
-        Spacer(Modifier.height(18.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
         ) {
-            Text(
-                text = if (isActiveVenueEdit) "Detail Pengajuan Edit" else "Detail Pengajuan",
-                color = Color.White,
-                fontFamily = Poppins,
-                fontWeight = FontWeight.Bold,
-                fontSize = 22.sp,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(8.dp))
-            SubmissionStatusPill(
-                label = when {
-                    isActiveVenueEdit && isRejected -> "Edit Ditolak"
-                    isActiveVenueEdit -> "Pengajuan Edit"
-                    isRejected -> "Ditolak Admin"
-                    else -> "Menunggu ACC"
-                },
-                accentColor = when {
-                    isRejected -> RejectedStatusRed
-                    isActiveVenueEdit -> HomeOrange
-                    else -> PendingStatusAmber
-                },
-            )
-        }
+            Spacer(Modifier.height(6.dp))
 
-        if (isActiveVenueEdit) {
+            if (isActiveVenueEdit) {
             Spacer(Modifier.height(12.dp))
             Surface(
                 shape = RoundedCornerShape(14.dp),
@@ -2171,6 +2163,7 @@ fun BusinessSubmissionDetailScreen(
         }
 
         Spacer(Modifier.height(28.dp))
+        }
     }
 }
 

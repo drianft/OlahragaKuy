@@ -68,6 +68,7 @@ fun ProfileScreen(
         onSuccess: () -> Unit,
         onError: (String) -> Unit,
     ) -> Unit)? = null,
+    onTaggedFriendClick: ((userId: String, displayName: String) -> Unit)? = null,
 ) {
     val isPreview = LocalInspectionMode.current
 
@@ -245,6 +246,7 @@ fun ProfileScreen(
                         onDeletePost = onDeletePost,
                         onEditPost = onEditPost,
                         onOpenEditPost = onOpenEditPost,
+                        onTaggedFriendClick = onTaggedFriendClick,
                         modifier = contentModifier,
                         header = header,
                     )

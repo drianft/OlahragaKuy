@@ -1,5 +1,7 @@
 package com.example.olahragakuy.pages.profile.user
 
+import com.example.olahragakuy.pages.posts.formatCompactPostTime
+import com.example.olahragakuy.pages.posts.formatCompactPostTimeFromRawLabel
 import com.example.olahragakuy.pages.posts.taggedFriendNamesFrom
 import com.example.olahragakuy.pages.posts.taggedFriendsFrom
 
@@ -184,6 +186,7 @@ internal fun parseAndSortUserPosts(
     formatTime: (Long) -> String = { millis ->
         DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(millis)
     },
+    nowMillis: Long = System.currentTimeMillis(),
 ): List<UserPost> {
     data class TimedPost(val createdAtMillis: Long, val post: UserPost)
     return records
@@ -199,6 +202,11 @@ internal fun parseAndSortUserPosts(
             val taggedNames = taggedFriendNamesFrom(data["taggedFriends"])
             val taggedFriends = taggedFriendsFrom(data["taggedFriends"])
             val formattedTime = if (createdAtMillis > 0L) formatTime(createdAtMillis) else "Baru saja"
+            val compactTime = if (createdAtMillis > 0L) {
+                formatCompactPostTime(timestampMillis = createdAtMillis, nowMillis = nowMillis)
+            } else {
+                formatCompactPostTimeFromRawLabel(rawLabel = formattedTime, nowMillis = nowMillis)
+            }
             TimedPost(
                 createdAtMillis = createdAtMillis,
                 post = UserPost(
@@ -210,6 +218,8 @@ internal fun parseAndSortUserPosts(
                     category = category,
                     taggedNames = taggedNames,
                     taggedFriends = taggedFriends,
+                    createdAtMillis = createdAtMillis,
+                    compactTimeLabel = compactTime,
                 ),
             )
         }

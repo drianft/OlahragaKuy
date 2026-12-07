@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -67,7 +66,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.olahragakuy.pages.venuefinder.approveBusinessNameChangeRequest
 import com.example.olahragakuy.pages.venuefinder.observePendingBusinessNameRequests
 import com.example.olahragakuy.pages.venuefinder.rejectBusinessNameChangeRequest
-import com.example.olahragakuy.ui.components.KuyBackButton
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -192,48 +191,42 @@ fun AdminBusinessNameModerationScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(HomeNavy)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp),
+            .navigationBarsPadding(),
     ) {
-        Spacer(Modifier.height(14.dp))
-
-        KuyBackButton(onClick = onBack)
-
-        Spacer(Modifier.height(18.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                text = "Ubah Nama Bisnis",
-                color = Color.White,
-                fontFamily = Poppins,
-                fontWeight = FontWeight.Bold,
-                fontSize = 24.sp,
-            )
-
-            if (requests.isNotEmpty()) {
-                Surface(
-                    shape = CircleShape,
-                    color = NameModBadgeRed,
-                ) {
-                    Text(
-                        text = if (requests.size > 99) "99+" else requests.size.toString(),
-                        color = Color.White,
-                        fontFamily = Poppins,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
-                    )
+        KuySubScreenTopBar(
+            title = "Ubah Nama Bisnis",
+            onBackClick = onBack,
+            containerColor = HomeNavy,
+            showDivider = true,
+            actions = {
+                if (requests.isNotEmpty()) {
+                    Surface(
+                        shape = CircleShape,
+                        color = NameModBadgeRed,
+                    ) {
+                        Text(
+                            text = if (requests.size > 99) "99+" else requests.size.toString(),
+                            color = Color.White,
+                            fontFamily = Poppins,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
+                        )
+                    }
                 }
-            }
-        }
+            },
+        )
 
-        Text(
-            text = if (requests.isEmpty()) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+        ) {
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                text = if (requests.isEmpty()) {
                 "Tinjau permintaan perubahan nama akun bisnis sebelum disinkronkan ke profil & venue."
             } else {
                 "${requests.size} pengajuan ubah nama bisnis menunggu persetujuan Admin"
@@ -331,6 +324,7 @@ fun AdminBusinessNameModerationScreen(
                     }
                 }
             }
+        }
         }
     }
 }

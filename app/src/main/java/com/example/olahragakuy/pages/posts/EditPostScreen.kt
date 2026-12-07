@@ -8,14 +8,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -48,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import com.example.olahragakuy.R
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.components.KuySuccessPopupOverlay
 import com.example.olahragakuy.ui.components.KuyUserAvatar
 import com.example.olahragakuy.ui.components.PostActionCard
@@ -516,42 +515,28 @@ private fun EditPostTopBar(
     onBack: () -> Unit,
     onSaveClick: () -> Unit,
 ) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Button(
-            onClick = onBack,
-            enabled = !isSaving,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFF488ACC),
-                contentColor = HomeText,
-            ),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-            shape = RoundedCornerShape(24.dp),
-        ) {
-            Text("↶", fontSize = 20.sp)
-            Text(" Edit Postingan", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        }
-        Spacer(Modifier.weight(1f))
-        Button(
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFF54CC0C),
-                contentColor = HomeText,
-                disabledContainerColor = Color(0xFF54CC0C).copy(alpha = 0.45f),
-                disabledContentColor = HomeText.copy(alpha = 0.65f),
-            ),
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 0.dp),
-            shape = RoundedCornerShape(24.dp),
-            enabled = canSave,
-            onClick = onSaveClick,
-        ) {
-            Text(if (isSaving) "Menyimpan..." else "Simpan")
-        }
-    }
+    KuySubScreenTopBar(
+        title = "Edit Postingan",
+        onBackClick = onBack,
+        backEnabled = !isSaving,
+        showDivider = true,
+        actions = {
+            Button(
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF54CC0C),
+                    contentColor = HomeText,
+                    disabledContainerColor = Color(0xFF54CC0C).copy(alpha = 0.45f),
+                    disabledContentColor = HomeText.copy(alpha = 0.65f),
+                ),
+                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 0.dp),
+                shape = RoundedCornerShape(24.dp),
+                enabled = canSave,
+                onClick = onSaveClick,
+            ) {
+                Text(if (isSaving) "Menyimpan..." else "Simpan")
+            }
+        },
+    )
 }
 
 @Composable

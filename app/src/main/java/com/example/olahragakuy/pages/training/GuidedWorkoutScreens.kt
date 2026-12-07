@@ -49,8 +49,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.olahragakuy.ui.components.HomeNavTab
-import com.example.olahragakuy.ui.components.KuyBackButton
 import com.example.olahragakuy.ui.components.KuyBottomNavBar
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.HomeText
@@ -90,6 +90,14 @@ fun GuidedWorkoutDaysScreen(
         modifier = modifier,
         containerColor = HomeNavy,
         contentColor = HomeText,
+        topBar = {
+            KuySubScreenTopBar(
+                title = "Latihan Terarah",
+                onBackClick = onBack,
+                containerColor = HomeNavy,
+                showDivider = true,
+            )
+        },
         bottomBar = {
             KuyBottomNavBar(
                 selectedTab = HomeNavTab.TRAINING,
@@ -103,21 +111,8 @@ fun GuidedWorkoutDaysScreen(
                 .fillMaxSize()
                 .padding(insets)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(horizontal = 20.dp, vertical = 16.dp),
         ) {
-            KuyBackButton(onClick = onBack)
-
-            Spacer(modifier = Modifier.height(22.dp))
-
-            Text(
-                text = "Latihan Terarah",
-                color = HomeText,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-            )
-
-            Spacer(modifier = Modifier.height(4.dp))
-
             Text(
                 text = "Selesaikan latihan sebelumnya untuk membuka latihan berikutnya",
                 color = HomeText.copy(alpha = 0.72f),
@@ -367,6 +362,14 @@ fun GuidedWorkoutDetailScreen(
         modifier = modifier,
         containerColor = HomeNavy,
         contentColor = HomeText,
+        topBar = {
+            KuySubScreenTopBar(
+                title = dayPlan?.title?.takeIf { it.isNotBlank() } ?: "Hari $dayNumber",
+                onBackClick = onBack,
+                containerColor = HomeNavy,
+                showDivider = true,
+            )
+        },
         bottomBar = {
             if (dayPlan != null) {
                 Box(
@@ -408,12 +411,8 @@ fun GuidedWorkoutDetailScreen(
                 .fillMaxSize()
                 .padding(insets)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(horizontal = 20.dp, vertical = 16.dp),
         ) {
-            KuyBackButton(onClick = onBack)
-
-            Spacer(modifier = Modifier.height(22.dp))
-
             if (dayPlan == null) {
                 FirestoreStatusCard(
                     title = "Data Hari $dayNumber Belum Tersedia",
@@ -425,24 +424,15 @@ fun GuidedWorkoutDetailScreen(
                 return@Column
             }
 
-            Text(
-                text = dayPlan.title,
-                color = HomeText,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-            )
-
             if (dayPlan.description.isNotBlank()) {
-                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = dayPlan.description,
                     color = HomeText.copy(alpha = 0.72f),
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
                 )
+                Spacer(modifier = Modifier.height(14.dp))
             }
-
-            Spacer(modifier = Modifier.height(14.dp))
 
             Text(
                 text = "Estimasi Latihan",
@@ -602,6 +592,14 @@ fun ExerciseDetailScreen(
         modifier = modifier,
         containerColor = HomeNavy,
         contentColor = HomeText,
+        topBar = {
+            KuySubScreenTopBar(
+                title = detail?.name?.takeIf { it.isNotBlank() } ?: "Panduan Gerakan",
+                onBackClick = onBack,
+                containerColor = HomeNavy,
+                showDivider = true,
+            )
+        },
     ) { insets ->
         Column(
             modifier = Modifier
@@ -613,10 +611,6 @@ fun ExerciseDetailScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 14.dp),
             ) {
-                KuyBackButton(onClick = onBack)
-
-                Spacer(modifier = Modifier.height(22.dp))
-
                 if (detail == null) {
                     FirestoreStatusCard(
                         title = "Panduan Gerakan Belum Tersedia",
@@ -627,17 +621,6 @@ fun ExerciseDetailScreen(
                     )
                     return@Column
                 }
-
-                Text(
-                    text = detail.name,
-                    color = HomeText,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
 
                 Box(
                     modifier = Modifier

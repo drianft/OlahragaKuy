@@ -74,6 +74,7 @@ fun AdminProfileScreen(
         onSuccess: () -> Unit,
         onError: (String) -> Unit,
     ) -> Unit)? = null,
+    onTaggedFriendClick: ((userId: String, displayName: String) -> Unit)? = null,
 ) {
     val isPreview = LocalInspectionMode.current
     var activeSubScreen by rememberSaveable { mutableStateOf(AdminProfileSubScreen.PROFILE) }
@@ -233,6 +234,7 @@ fun AdminProfileScreen(
                 showBackButton = false,
                 unreadChatCount = unreadChatCount,
                 onProfileSavedWithResult = onProfileSavedWithResult,
+                onTaggedFriendClick = onTaggedFriendClick,
             )
         }
     }

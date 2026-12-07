@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
@@ -59,8 +58,8 @@ import com.example.olahragakuy.pages.profile.admin.ReportSubmittedFeedback
 import com.example.olahragakuy.pages.profile.user.deleteUserPostFromFirestore
 import com.example.olahragakuy.ui.components.HomeNavTab
 import com.example.olahragakuy.ui.components.HomePostCard
-import com.example.olahragakuy.ui.components.KuyBackButton
 import com.example.olahragakuy.ui.components.KuyBottomNavBar
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.components.KuyUserAvatar
 import com.example.olahragakuy.ui.components.ReportPostDialog
 import com.example.olahragakuy.ui.theme.HomeBlue
@@ -439,29 +438,17 @@ fun NotificationScreen(
         contentColor = HomeText,
         topBar = {
             if (selectedPostId == null) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
-                ) {
-                    KuyBackButton(
-                        text = "Notifikasi",
-                        onClick = onBack,
-                    )
-                }
+                KuySubScreenTopBar(
+                    title = "Notifikasi",
+                    onBackClick = onBack,
+                    showDivider = true,
+                )
             } else {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
-                ) {
-                    KuyBackButton(
-                        text = "Notifikasi",
-                        onClick = { selectedPostId = null },
-                    )
-                }
+                KuySubScreenTopBar(
+                    title = "Detail Postingan",
+                    onBackClick = { selectedPostId = null },
+                    showDivider = true,
+                )
             }
         },
         bottomBar = {
@@ -562,6 +549,7 @@ fun NotificationScreen(
                             onAction = { notice = it },
                             onCommentClick = { activeCommentPostId = post.id },
                             onAuthorClick = { onUserProfileClick(post.authorId, post.authorName) },
+                            onTaggedFriendClick = onUserProfileClick,
                         )
                     }
                 }

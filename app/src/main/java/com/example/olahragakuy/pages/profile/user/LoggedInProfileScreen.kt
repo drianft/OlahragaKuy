@@ -39,6 +39,7 @@ fun LoggedInProfileScreen(
     onOpenVenueSettings: () -> Unit = {},
     onRoleChanged: ((String) -> Unit)? = null,
     unreadChatCount: Int = 0,
+    onTaggedFriendClick: ((userId: String, displayName: String) -> Unit)? = null,
 ) {
     val isPreview = LocalInspectionMode.current
     val refreshRegistry = LocalKuyRefresh.current
@@ -316,6 +317,7 @@ fun LoggedInProfileScreen(
                     photoUrl = photoUrl,
                     unreadChatCount = unreadChatCount,
                     onProfileSavedWithResult = handleProfileSavedWithResult,
+                    onTaggedFriendClick = onTaggedFriendClick,
                 )
             } else {
                 ProfileScreen(
@@ -348,6 +350,7 @@ fun LoggedInProfileScreen(
                     showBackButton = false,
                     unreadChatCount = unreadChatCount,
                     onProfileSavedWithResult = handleProfileSavedWithResult,
+                    onTaggedFriendClick = onTaggedFriendClick,
                 )
             }
         }

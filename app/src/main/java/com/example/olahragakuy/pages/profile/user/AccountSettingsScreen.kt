@@ -35,6 +35,7 @@ import com.example.olahragakuy.pages.business.BusinessRoleSwitchDialog
 import com.example.olahragakuy.pages.business.isAdminRole
 import com.example.olahragakuy.pages.business.isBusinessRole
 import com.example.olahragakuy.pages.business.observeMyBusinessNameRequests
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.google.firebase.auth.FirebaseAuth
 
 @Composable
@@ -136,24 +137,23 @@ fun AccountSettingsScreen(
     }
 
     Scaffold(
-        containerColor = NavyDark
+        containerColor = NavyDark,
+        topBar = {
+            KuySubScreenTopBar(
+                title = "Pengaturan Akun",
+                onBackClick = onBack,
+                containerColor = NavyDark,
+                showDivider = true,
+            )
+        },
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = 24.dp, vertical = 16.dp),
+                .padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Tombol Kembali
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                BackButtonPill(onClick = onBack)
-            }
-
-            Spacer(Modifier.height(24.dp))
 
             Column(
                 modifier = Modifier

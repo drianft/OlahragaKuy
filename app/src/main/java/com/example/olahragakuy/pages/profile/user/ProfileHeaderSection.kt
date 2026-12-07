@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Menu
@@ -45,6 +44,7 @@ import com.example.olahragakuy.R
 import com.example.olahragakuy.pages.business.BusinessAccountBadge
 import com.example.olahragakuy.pages.business.BusinessVenueSummary
 import com.example.olahragakuy.pages.business.BusinessVenueSummaryCard
+import com.example.olahragakuy.ui.components.KuyBackIconButton
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 
@@ -261,15 +261,12 @@ private fun TopBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (showBackButton) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.Reply,
+            KuyBackIconButton(
+                onClick = onBack,
                 contentDescription = "Kembali",
                 tint = TextWhite,
-                modifier = Modifier
-                    .size(28.dp)
-                    .clickable(onClick = onBack),
             )
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(4.dp))
         }
         Text(
             text = title,
