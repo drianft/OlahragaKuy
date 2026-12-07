@@ -36,6 +36,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.olahragakuy.pages.profile.user.LiveUserProfileCache
 import com.example.olahragakuy.pages.profile.user.formatUsernameHandle
 import com.example.olahragakuy.pages.profile.user.normalizeUsername
 import com.example.olahragakuy.pages.profile.user.resolveSafeUsernameFallback
@@ -305,8 +308,28 @@ fun SearchPostScreen(
 
     val currentUser = remember(isPreview) { if (isPreview) null else currentUserOrNull() }
     val openProfile = onOpenAccountProfile ?: onUserProfileClick
+    val liveProfiles by LiveUserProfileCache.profiles.collectAsState()
 
-    val effectivePosts = posts.map { it.withLocalState() }
+    val postProfileUids = remember(posts) {
+        buildList {
+            posts.forEach { post ->
+                if (post.authorId.isNotBlank()) add(post.authorId)
+                post.taggedFriends.forEach { friend ->
+                    if (friend.uid.isNotBlank()) add(friend.uid)
+                }
+            }
+        }.distinct()
+    }
+
+    LaunchedEffect(isPreview, postProfileUids) {
+        if (!isPreview && postProfileUids.isNotEmpty()) {
+            LiveUserProfileCache.ensureLoaded(postProfileUids)
+        }
+    }
+
+    val effectivePosts = posts.map {
+        hydratePostWithLiveProfiles(it.withLocalState(), liveProfiles)
+    }
     val suggestions = remember(effectivePosts, query) {
         suggestPostQueries(effectivePosts, query)
     }

@@ -420,6 +420,8 @@ internal fun OtherUserProfileContent(
                 bio = bio,
                 photoUrl = photoUrl,
                 showBackButton = true,
+                // Top inset status bar sudah diterapkan oleh Scaffold padding di contentModifier.
+                applyTopBarStatusBarsPadding = false,
                 selectedTab = selectedTab,
                 onTabSelected = { selectedTab = it },
                 onBack = onBack,

@@ -343,6 +343,7 @@ fun HomePostCard(
                     name = displayName,
                     size = 40.dp,
                     fontSize = 16.sp,
+                    photoUrl = post.authorPhotoUrl.ifBlank { null },
                     backgroundColor = avatarColor,
                 )
             }

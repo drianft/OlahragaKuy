@@ -16,9 +16,137 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
 import java.security.SecureRandom
 import java.text.DateFormat
+import java.util.Locale
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 private const val MAX_AUTO_USERNAME_ATTEMPTS = 8
+private const val POST_PROFILE_SYNC_BATCH_SIZE = 400
 private val autoUsernameRandom = SecureRandom()
+
+/** Ringkasan profil penulis terkini untuk live hydration di feed, komentar, notifikasi, dan chat. */
+data class LiveAuthorProfile(
+    val uid: String,
+    val displayName: String,
+    val username: String = "",
+    val photoUrl: String = "",
+)
+
+/**
+ * Cache in-memory reaktif profil pengguna (`users/{uid}`) berbasis [StateFlow] agar perubahan
+ * Display Name, `@username`, dan foto profil langsung ter-refleksi di seluruh layar tanpa restart.
+ */
+object LiveUserProfileCache {
+    private val lock = Any()
+    private val inFlightUids = mutableSetOf<String>()
+    private val _profiles = MutableStateFlow<Map<String, LiveAuthorProfile>>(emptyMap())
+
+    val profiles: StateFlow<Map<String, LiveAuthorProfile>> = _profiles.asStateFlow()
+
+    private fun isValidCacheUid(uid: String): Boolean {
+        val clean = uid.trim()
+        if (clean.isEmpty()) return false
+        if (clean.any { it.isWhitespace() } || '/' in clean) return false
+        val lower = clean.lowercase(Locale.ROOT)
+        if (lower == "me") return false
+        if (lower.startsWith("author_") || lower.startsWith("user_")) return false
+        return true
+    }
+
+    fun put(profile: LiveAuthorProfile) {
+        val cleanUid = profile.uid.trim()
+        if (cleanUid.isEmpty()) return
+        val normalized = profile.copy(
+            uid = cleanUid,
+            displayName = profile.displayName.trim(),
+            username = profile.username.trim(),
+            photoUrl = profile.photoUrl.trim(),
+        )
+        synchronized(lock) {
+            _profiles.value = _profiles.value + (cleanUid to normalized)
+        }
+    }
+
+    fun ensureLoaded(
+        uids: Collection<String>,
+        db: FirebaseFirestore = FirebaseFirestore.getInstance(),
+        forceRefresh: Boolean = false,
+    ) {
+        val targetUids = uids.asSequence()
+            .map { it.trim() }
+            .filter(::isValidCacheUid)
+            .distinct()
+            .toList()
+        if (targetUids.isEmpty()) return
+
+        val toFetch = synchronized(lock) {
+            val current = _profiles.value
+            targetUids.filter { uid ->
+                val alreadyCached = !forceRefresh && uid in current
+                if (alreadyCached || uid in inFlightUids) {
+                    false
+                } else {
+                    inFlightUids += uid
+                    true
+                }
+            }
+        }
+        if (toFetch.isEmpty()) return
+
+        toFetch.forEach { uid ->
+            val started = runCatching {
+                db.collection("users")
+                    .document(uid)
+                    .get()
+                    .addOnSuccessListener { doc ->
+                        if (doc != null && doc.exists()) {
+                            val resolvedDisplayName = doc.getString("displayName")
+                                ?.let(::normalizeDisplayName)
+                                ?.takeIf { it.isNotEmpty() }
+                                ?: doc.getString("name")
+                                    ?.let(::normalizeDisplayName)
+                                    ?.takeIf { it.isNotEmpty() }
+                                ?: ""
+                            val resolvedUsername = doc.getString("usernameLower")
+                                ?.trim()
+                                ?.takeIf { it.isNotEmpty() }
+                                ?: doc.getString("username")?.trim().orEmpty()
+                            val resolvedPhotoUrl = doc.getString("photoUrl")
+                                ?.trim()
+                                ?.takeIf { it.isNotEmpty() }
+                                ?: doc.getString("avatarUrl")?.trim().orEmpty()
+                            put(
+                                LiveAuthorProfile(
+                                    uid = uid,
+                                    displayName = resolvedDisplayName,
+                                    username = resolvedUsername,
+                                    photoUrl = resolvedPhotoUrl,
+                                ),
+                            )
+                        }
+                    }
+                    .addOnCompleteListener {
+                        synchronized(lock) {
+                            inFlightUids.remove(uid)
+                        }
+                    }
+            }
+            if (started.isFailure) {
+                synchronized(lock) {
+                    inFlightUids.remove(uid)
+                }
+            }
+        }
+    }
+
+    fun clear() {
+        synchronized(lock) {
+            inFlightUids.clear()
+            _profiles.value = emptyMap()
+        }
+    }
+}
 
 internal data class UserProfileSummary(
     val username: String,
@@ -518,10 +646,28 @@ internal fun saveUserProfileWithUsernameTransaction(
             fallbackDisplayName = normalizedDisplayName,
         ) + ("updatedAt" to FieldValue.serverTimestamp())
         transaction.set(userRef, payload, SetOptions.merge())
+
+        userSnap.getString("photoUrl")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: userSnap.getString("avatarUrl")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: user.photoUrl?.toString()?.trim().orEmpty()
     }
-        .addOnSuccessListener {
+        .addOnSuccessListener { resolvedPhotoUrl ->
+            LiveUserProfileCache.put(
+                LiveAuthorProfile(
+                    uid = user.uid,
+                    displayName = normalizedDisplayName,
+                    username = normalizedUsername,
+                    photoUrl = resolvedPhotoUrl,
+                ),
+            )
             user.updateProfile(
                 UserProfileChangeRequest.Builder().setDisplayName(normalizedDisplayName).build(),
+            )
+            syncAuthoredPostsProfileBestEffort(
+                db = db,
+                authorUid = user.uid,
+                displayName = normalizedDisplayName,
+                username = normalizedUsername,
             )
             onSuccess(normalizedDisplayName, normalizedUsername)
         }
@@ -540,6 +686,42 @@ internal fun saveUserProfileWithUsernameTransaction(
                 },
             )
         }
+}
+
+private fun syncAuthoredPostsProfileBestEffort(
+    db: FirebaseFirestore,
+    authorUid: String,
+    displayName: String,
+    username: String,
+) {
+    val cleanUid = authorUid.trim()
+    if (cleanUid.isEmpty()) return
+    runCatching {
+        db.collection("posts")
+            .whereEqualTo("authorId", cleanUid)
+            .get()
+            .addOnSuccessListener { snapshot ->
+                val docs = snapshot?.documents.orEmpty()
+                if (docs.isEmpty()) return@addOnSuccessListener
+                val updates = mapOf<String, Any>(
+                    "authorDisplayName" to displayName,
+                    "authorName" to displayName,
+                    "authorUsername" to username,
+                )
+                docs.chunked(POST_PROFILE_SYNC_BATCH_SIZE).forEach { chunk ->
+                    val batch = db.batch()
+                    chunk.forEach { doc ->
+                        batch.update(doc.reference, updates)
+                    }
+                    batch.commit().addOnFailureListener {
+                        // Best-effort: abaikan kegagalan agar tidak menggagalkan simpan profil.
+                    }
+                }
+            }
+            .addOnFailureListener {
+                // Best-effort: abaikan kegagalan agar tidak menggagalkan simpan profil.
+            }
+    }
 }
 
 /**

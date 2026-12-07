@@ -155,16 +155,26 @@ fun CreatePostScreen(onBack: () -> Unit, onPosted: () -> Unit) {
                         if (isPreview) return@CreatePostTopBar
                         menyimpan = true
                         notice = null
+                        val auth = FirebaseAuth.getInstance()
+                        val activeUid = auth.currentUser?.uid.orEmpty()
+                        val safeTaggedFriends = taggedFriends.filter { friend ->
+                            activeUid.isBlank() ||
+                                shouldSendOrShowSocialNotification(
+                                    type = NotificationType.TAG,
+                                    actorId = activeUid,
+                                    recipientUid = friend.uid,
+                                )
+                        }
                         submitNewPost(
                             context = context,
-                            auth = FirebaseAuth.getInstance(),
+                            auth = auth,
                             db = FirebaseFirestore.getInstance(),
                             authorName = authorDisplayName,
                             authorUsername = authorUsername,
                             caption = draft.trim(),
                             category = category,
                             photoUri = selectedPhoto,
-                            taggedFriends = taggedFriends,
+                            taggedFriends = safeTaggedFriends,
                             onWaitingUpload = {
                                 notice = "Upload tertunda. Akan dicoba lagi saat koneksi tersedia."
                             },

@@ -32,9 +32,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.GroupAdd
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +55,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -69,20 +78,26 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.util.Log
 import com.example.olahragakuy.R
+import com.example.olahragakuy.pages.profile.user.LiveAuthorProfile
+import com.example.olahragakuy.pages.profile.user.LiveUserProfileCache
+import com.example.olahragakuy.pages.profile.user.formatUsernameHandle
 import com.example.olahragakuy.pages.venuefinder.VenueChatBridge
 import com.example.olahragakuy.ui.components.HomeNavTab
 import com.example.olahragakuy.ui.components.KuyBackIconButton
 import com.example.olahragakuy.ui.components.KuyBottomNavBar
-import com.example.olahragakuy.ui.components.KuyPostSearchBar
 import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.components.KuyUserAvatar
 import com.example.olahragakuy.ui.theme.HomeBlue
@@ -91,6 +106,7 @@ import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.HomeText
 import com.example.olahragakuy.ui.theme.KuyButton
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
+import com.example.olahragakuy.ui.theme.Poppins
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -133,12 +149,19 @@ data class ChatRoomUiModel(
     val avatarColorHex: Long = 0xFF5B7CFAL,
     val participantIds: List<String> = emptyList(),
     val participantNames: List<String> = emptyList(),
+    val otherUserId: String = "",
+    val username: String = "",
+    val photoUrl: String = "",
 )
 
 private val IncomingBubbleBlue = Color(0xFF4C8EDA)
 private val OutgoingBubbleOrange = Color(0xFFC44D00)
-private val UnselectedTabBg = Color(0xFFEAEAEA)
 private val InputBarNavy = Color(0xFF0B1F35)
+private val ChatSearchPillBg = Color(0xFF13263B)
+private val ChatSearchPillBorder = Color.White.copy(alpha = 0.12f)
+private val ChatMutedText = Color(0xFF8FA6C0)
+private val ChatHairlineDivider = Color.White.copy(alpha = 0.08f)
+private val ChatUnreadBadgeRed = Color(0xFFEF4444)
 
 private val DefaultChatRooms = listOf(
     ChatRoomUiModel(
@@ -150,6 +173,8 @@ private val DefaultChatRooms = listOf(
         dateLabel = "4/11",
         avatarColorHex = 0xFF6B8FF7L,
         participantNames = listOf("KenanganTerindah"),
+        otherUserId = "u_kenangan",
+        username = "kenangan.lari",
     ),
     ChatRoomUiModel(
         id = "dm_monster",
@@ -160,6 +185,8 @@ private val DefaultChatRooms = listOf(
         dateLabel = "4/11",
         avatarColorHex = 0xFF59C39CL,
         participantNames = listOf("Monster Basket"),
+        otherUserId = "u_monster",
+        username = "monster_basket",
     ),
     ChatRoomUiModel(
         id = "group_gymclub",
@@ -528,7 +555,8 @@ fun ensureDirectChatRoom(
     targetName: String,
 ): ChatRoomUiModel {
     val cleanTargetName = targetName.trim().ifEmpty { "Teman" }
-    val dmId = directChatRoomId(currentUserId, targetUid)
+    val cleanTargetUid = targetUid.trim()
+    val dmId = directChatRoomId(currentUserId, cleanTargetUid)
     val existing = LocalChatRooms.firstOrNull { !it.isGroup && it.id == dmId }
     if (existing != null) return existing
     val created = ChatRoomUiModel(
@@ -539,11 +567,188 @@ fun ensureDirectChatRoom(
         lastMessage = "Ketuk untuk mulai chat dengan $cleanTargetName",
         dateLabel = "",
         avatarColorHex = 0xFF5B7CFAL,
-        participantIds = sanitizeChatParticipantIds(listOf(currentUserId, targetUid)),
+        participantIds = sanitizeChatParticipantIds(listOf(currentUserId, cleanTargetUid)),
         participantNames = listOf(currentUserName, cleanTargetName).filter { it.isNotBlank() }.distinct(),
+        otherUserId = cleanTargetUid.takeIf(::isValidChatUserUid).orEmpty(),
     )
     LocalChatRooms.add(0, created)
     return created
+}
+
+private fun extractOtherUidFromDirectRoomId(roomId: String, currentUserId: String): String {
+    val cleanId = roomId.trim()
+    if (!cleanId.startsWith("dm_")) return ""
+    val body = cleanId.removePrefix("dm_")
+    val cleanCurrent = currentUserId.trim()
+    if (cleanCurrent.isNotEmpty()) {
+        val candidate = when {
+            body.startsWith("${cleanCurrent}_") -> body.removePrefix("${cleanCurrent}_").trim()
+            body.endsWith("_$cleanCurrent") -> body.removeSuffix("_$cleanCurrent").trim()
+            else -> ""
+        }
+        if (isValidChatUserUid(candidate) && candidate != cleanCurrent) {
+            return candidate
+        }
+    }
+    return ""
+}
+
+private fun isDirectRoomIdForUser(roomId: String, currentUserId: String): Boolean {
+    val cleanCurrent = currentUserId.trim()
+    if (!isValidChatUserUid(cleanCurrent)) return false
+    return extractOtherUidFromDirectRoomId(roomId, cleanCurrent).isNotEmpty()
+}
+
+/**
+ * Mengekstrak UID lawan bicara pada ruang DM (`!room.isGroup`) dari `otherUserId`, `participantIds`,
+ * atau format ID kanonis `dm_{uidA}_{uidB}`. Mengembalikan `""` untuk grup atau bila tidak valid.
+ */
+fun extractOtherDirectParticipantUid(
+    room: ChatRoomUiModel,
+    currentUserId: String,
+): String {
+    if (room.isGroup) return ""
+    val cleanCurrent = currentUserId.trim()
+    val explicitOther = room.otherUserId.trim()
+    if (isValidChatUserUid(explicitOther) && explicitOther != cleanCurrent) {
+        return explicitOther
+    }
+    val fromParticipants = room.participantIds
+        .asSequence()
+        .map { it.trim() }
+        .firstOrNull { isValidChatUserUid(it) && it != cleanCurrent }
+    if (fromParticipants != null) {
+        return fromParticipants
+    }
+    return extractOtherUidFromDirectRoomId(room.id, cleanCurrent)
+}
+
+/**
+ * Menghidrasi nama, `@username`, foto profil, dan `otherUserId` ruang DM dari cache profil live.
+ */
+fun hydrateChatRoomWithLiveProfiles(
+    room: ChatRoomUiModel,
+    currentUserId: String,
+    profiles: Map<String, LiveAuthorProfile>,
+): ChatRoomUiModel {
+    if (room.isGroup) return room
+    val otherUid = extractOtherDirectParticipantUid(room, currentUserId)
+    val live = otherUid.takeIf { it.isNotEmpty() }?.let { profiles[it] }
+    if (live == null) {
+        return if (otherUid.isNotEmpty() && room.otherUserId != otherUid) {
+            room.copy(otherUserId = otherUid)
+        } else {
+            room
+        }
+    }
+    val liveDisplayName = live.displayName.trim().takeIf { it.isNotEmpty() }
+    val liveUsername = live.username.trim().takeIf { it.isNotEmpty() }
+    val livePhotoUrl = live.photoUrl.trim().takeIf { it.isNotEmpty() }
+    return room.copy(
+        name = liveDisplayName ?: room.name,
+        otherUserId = otherUid,
+        username = liveUsername ?: room.username,
+        photoUrl = livePhotoUrl ?: room.photoUrl,
+    )
+}
+
+private fun hasRealChatMessage(room: ChatRoomUiModel): Boolean {
+    val msg = room.lastMessage.trim()
+    return msg.isNotEmpty() && !msg.startsWith("Ketuk untuk mulai chat", ignoreCase = true)
+}
+
+private fun shouldPreferDirectRoom(
+    candidate: ChatRoomUiModel,
+    currentBest: ChatRoomUiModel,
+    currentUserId: String,
+    otherUid: String,
+): Boolean {
+    val candidateHasReal = hasRealChatMessage(candidate)
+    val bestHasReal = hasRealChatMessage(currentBest)
+    if (candidateHasReal != bestHasReal) {
+        return candidateHasReal
+    }
+    if (otherUid.isNotEmpty() && currentUserId.isNotBlank()) {
+        val canonicalId = directChatRoomId(currentUserId, otherUid)
+        val candidateCanonical = candidate.id == canonicalId
+        val bestCanonical = currentBest.id == canonicalId
+        if (candidateCanonical != bestCanonical) {
+            return candidateCanonical
+        }
+    }
+    return false
+}
+
+/**
+ * Menghilangkan duplikat ruang chat:
+ * - Grup (`isGroup == true`): deduplikasi berdasarkan `room.id`.
+ * - DM (`isGroup == false`): deduplikasi berdasarkan identitas lawan bicara (`otherUid` valid,
+ *   atau fallback `name.trim().lowercase()`). Bila ada >1 DM untuk lawan bicara yang sama,
+ *   prioritaskan room yang punya pesan nyata -> room ber-ID kanonis -> urutan lebih awal.
+ */
+fun deduplicateChatRooms(
+    rooms: List<ChatRoomUiModel>,
+    currentUserId: String,
+): List<ChatRoomUiModel> {
+    val cleanCurrent = currentUserId.trim()
+    val uidsByLowerName = LinkedHashMap<String, MutableSet<String>>()
+    rooms.forEach { room ->
+        if (!room.isGroup) {
+            val otherUid = extractOtherDirectParticipantUid(room, cleanCurrent)
+            val lowerName = room.name.trim().lowercase(Locale.ROOT)
+            if (otherUid.isNotEmpty() && lowerName.isNotEmpty()) {
+                uidsByLowerName.getOrPut(lowerName) { linkedSetOf() }.add(otherUid)
+            }
+        }
+    }
+
+    val deduplicated = LinkedHashMap<String, ChatRoomUiModel>()
+    rooms.forEach { rawRoom ->
+        if (rawRoom.isGroup) {
+            val key = "group:${rawRoom.id.trim()}"
+            if (key !in deduplicated) {
+                deduplicated[key] = rawRoom
+            }
+            return@forEach
+        }
+
+        val extractedOtherUid = extractOtherDirectParticipantUid(rawRoom, cleanCurrent)
+        val lowerName = rawRoom.name.trim().lowercase(Locale.ROOT)
+        val resolvedOtherUid = extractedOtherUid.ifEmpty {
+            uidsByLowerName[lowerName]?.singleOrNull().orEmpty()
+        }
+        val room = if (resolvedOtherUid.isNotEmpty() && rawRoom.otherUserId != resolvedOtherUid) {
+            rawRoom.copy(otherUserId = resolvedOtherUid)
+        } else {
+            rawRoom
+        }
+        val key = if (resolvedOtherUid.isNotEmpty()) {
+            "dm_uid:$resolvedOtherUid"
+        } else {
+            "dm_name:${lowerName.ifEmpty { room.id.trim() }}"
+        }
+
+        val existing = deduplicated[key]
+        if (existing == null) {
+            deduplicated[key] = room
+        } else {
+            val preferCandidate = shouldPreferDirectRoom(
+                candidate = room,
+                currentBest = existing,
+                currentUserId = cleanCurrent,
+                otherUid = resolvedOtherUid,
+            )
+            val winner = if (preferCandidate) room else existing
+            val loser = if (preferCandidate) existing else room
+            deduplicated[key] = winner.copy(
+                otherUserId = winner.otherUserId.ifBlank { loser.otherUserId },
+                username = winner.username.ifBlank { loser.username },
+                photoUrl = winner.photoUrl.ifBlank { loser.photoUrl },
+            )
+        }
+    }
+
+    return deduplicated.values.toList()
 }
 
 /** Menentukan judul ruang obrolan dari sudut pandang akun yang sedang login. */
@@ -571,13 +776,15 @@ fun mergeChatRoomsWithFollowing(
     val result = existingRooms.toMutableList()
     val palette = listOf(0xFF5B7CFAL, 0xFF4FC3A1L, 0xFFF2B84BL, 0xFF7FA7E8L)
     followingFriends.forEachIndexed { index, friend ->
-        val dmId = directChatRoomId(currentUserId, friend.uid)
+        val cleanFriendUid = friend.uid.trim()
+        val dmId = directChatRoomId(currentUserId, cleanFriendUid)
         val alreadyExists = result.any { room ->
-            !room.isGroup && (
-                room.id == dmId ||
-                    room.name.equals(friend.displayName, ignoreCase = true) ||
-                    friend.uid in room.participantIds
-            )
+            if (room.isGroup) return@any false
+            val roomOtherUid = extractOtherDirectParticipantUid(room, currentUserId)
+            room.id == dmId ||
+                (cleanFriendUid.isNotEmpty() && roomOtherUid == cleanFriendUid) ||
+                (cleanFriendUid.isNotEmpty() && cleanFriendUid in room.participantIds) ||
+                room.name.trim().equals(friend.displayName.trim(), ignoreCase = true)
         }
         if (!alreadyExists) {
             result.add(
@@ -589,8 +796,11 @@ fun mergeChatRoomsWithFollowing(
                     lastMessage = "Ketuk untuk mulai chat dengan ${friend.displayName}",
                     dateLabel = "",
                     avatarColorHex = palette[index % palette.size],
-                    participantIds = listOf(currentUserId, friend.uid).distinct(),
+                    participantIds = sanitizeChatParticipantIds(listOf(currentUserId, cleanFriendUid)),
                     participantNames = listOf(currentUserName, friend.displayName).distinct(),
+                    otherUserId = cleanFriendUid.takeIf(::isValidChatUserUid).orEmpty(),
+                    username = friend.username.trim(),
+                    photoUrl = friend.photoUrl.orEmpty().trim(),
                 ),
             )
         }
@@ -605,10 +815,15 @@ fun filterChatRooms(
     query: String,
 ): List<ChatRoomUiModel> {
     val q = query.trim().lowercase()
+    val qWithoutAt = q.removePrefix("@")
     return rooms.filter { room ->
         val matchesTab = if (tab == ChatTab.KOMUNITAS) room.isGroup else !room.isGroup
         val matchesQuery = q.isEmpty() ||
             room.name.lowercase().contains(q) ||
+            (room.username.isNotBlank() && (
+                room.username.lowercase().contains(qWithoutAt) ||
+                    "@${room.username.lowercase()}".contains(q)
+                )) ||
             room.lastMessage.lowercase().contains(q) ||
             room.statusOrMembers.lowercase().contains(q)
         matchesTab && matchesQuery
@@ -776,10 +991,9 @@ fun ChatScreen(
                                     .orEmpty()
                                     .mapNotNull { it as? String }
 
-                                // Tampilkan room jika pengguna termasuk partisipan atau jika room publik/komunitas
-                                val isParticipant = memberIds.isEmpty() ||
-                                    currentUserId in memberIds ||
-                                    memberNames.any { it.equals(currentUserName, ignoreCase = true) }
+                                // Hanya tampilkan room di mana akun aktif benar-benar menjadi peserta
+                                val isParticipant = (isValidChatUserUid(currentUserId) && currentUserId in memberIds) ||
+                                    (!isGroup && isDirectRoomIdForUser(doc.id, currentUserId))
                                 if (!isParticipant) return@mapNotNull null
 
                                 val displayName = resolveChatRoomDisplayName(
@@ -799,7 +1013,7 @@ fun ChatScreen(
                                 }
                                 val lastMsg = (data["lastMessage"] as? String).orEmpty()
                                 val dateStr = (data["dateLabel"] as? String).orEmpty()
-                                ChatRoomUiModel(
+                                val parsedRoom = ChatRoomUiModel(
                                     id = doc.id,
                                     name = displayName,
                                     isGroup = isGroup,
@@ -810,6 +1024,13 @@ fun ChatScreen(
                                     participantIds = memberIds,
                                     participantNames = memberNames,
                                 )
+                                if (isGroup) {
+                                    parsedRoom
+                                } else {
+                                    parsedRoom.copy(
+                                        otherUserId = extractOtherDirectParticipantUid(parsedRoom, currentUserId),
+                                    )
+                                }
                             }
                         }
                     }
@@ -817,6 +1038,50 @@ fun ChatScreen(
                 Log.e(TAG_CHAT_SCREEN, "Exception saat pasang listener daftar chat: ${e.message}", e)
             }
             onDispose { registration?.remove() }
+        }
+    }
+
+    val liveProfiles by LiveUserProfileCache.profiles.collectAsState()
+
+    val hydratedFollowingFriends = remember(followingFriends, liveProfiles) {
+        followingFriends.map { friend ->
+            val live = friend.uid.trim().takeIf { it.isNotEmpty() }?.let { liveProfiles[it] }
+            if (live == null) {
+                friend
+            } else {
+                friend.copy(
+                    displayName = live.displayName.trim().ifEmpty { friend.displayName },
+                    username = live.username.trim().ifEmpty { friend.username },
+                    photoUrl = live.photoUrl.trim().takeIf { it.isNotEmpty() } ?: friend.photoUrl,
+                )
+            }
+        }
+    }
+
+    val profileUidsToLoad = remember(
+        remoteRooms,
+        LocalChatRooms.toList(),
+        pendingVenueRoom,
+        initialDirectRoom,
+        followingFriends,
+        currentUserId,
+    ) {
+        buildList {
+            (remoteRooms + LocalChatRooms.toList() + listOfNotNull(pendingVenueRoom, initialDirectRoom))
+                .forEach { room ->
+                    val otherUid = extractOtherDirectParticipantUid(room, currentUserId)
+                    if (otherUid.isNotEmpty()) add(otherUid)
+                }
+            followingFriends.forEach { friend ->
+                val uid = friend.uid.trim()
+                if (isValidChatUserUid(uid)) add(uid)
+            }
+        }.distinct()
+    }
+
+    LaunchedEffect(isPreview, profileUidsToLoad) {
+        if (!isPreview && profileUidsToLoad.isNotEmpty()) {
+            LiveUserProfileCache.ensureLoaded(profileUidsToLoad)
         }
     }
 
@@ -828,7 +1093,8 @@ fun ChatScreen(
         isPreview,
         LocalChatRooms.toList(),
         remoteRooms,
-        followingFriends,
+        hydratedFollowingFriends,
+        liveProfiles,
         currentUserId,
         currentUserName,
         initialDirectRoom,
@@ -837,24 +1103,29 @@ fun ChatScreen(
         if (isPreview) {
             DefaultChatRooms
         } else {
-            val combined = (
+            val combinedHydrated = (
                 remoteRooms +
                     LocalChatRooms.toList() +
                     listOfNotNull(pendingVenueRoom, initialDirectRoom)
-                ).distinctBy { it.id }
-            mergeChatRoomsWithFollowing(
-                existingRooms = combined,
-                followingFriends = followingFriends,
+                ).map { hydrateChatRoomWithLiveProfiles(it, currentUserId, liveProfiles) }
+            val withFollowing = mergeChatRoomsWithFollowing(
+                existingRooms = combinedHydrated,
+                followingFriends = hydratedFollowingFriends,
                 currentUserId = currentUserId,
                 currentUserName = currentUserName,
+            )
+            deduplicateChatRooms(
+                rooms = withFollowing,
+                currentUserId = currentUserId,
             )
         }
     }
 
-    val activeRoom = remember(allRooms, selectedRoomId, initialDirectRoom, pendingVenueRoom) {
-        allRooms.firstOrNull { it.id == selectedRoomId }
+    val activeRoom = remember(allRooms, selectedRoomId, initialDirectRoom, pendingVenueRoom, liveProfiles, currentUserId) {
+        val found = allRooms.firstOrNull { it.id == selectedRoomId }
             ?: pendingVenueRoom?.takeIf { it.id == selectedRoomId }
             ?: initialDirectRoom?.takeIf { it.id == selectedRoomId }
+        found?.let { hydrateChatRoomWithLiveProfiles(it, currentUserId, liveProfiles) }
     }
 
     val shouldReturnDirectlyOnBack = exitOnDetailBack || returnDirectlyOnBack
@@ -887,7 +1158,7 @@ fun ChatScreen(
         ChatListContent(
             rooms = filterChatRooms(allRooms, selectedTab, searchQuery),
             unreadCountsByRoom = if (isPreview) emptyMap() else RealtimeBadgeStore.unreadChatCountsByRoom,
-            followingFriends = followingFriends,
+            followingFriends = hydratedFollowingFriends,
             selectedTab = selectedTab,
             onTabChange = { selectedTab = it },
             searchQuery = searchQuery,
@@ -896,7 +1167,11 @@ fun ChatScreen(
             onStartChatWithFriend = { friend ->
                 val dmId = directChatRoomId(currentUserId, friend.uid)
                 val existing = allRooms.firstOrNull {
-                    !it.isGroup && (it.id == dmId || it.name.equals(friend.displayName, ignoreCase = true))
+                    !it.isGroup && (
+                        it.id == dmId ||
+                            extractOtherDirectParticipantUid(it, currentUserId) == friend.uid.trim() ||
+                            it.name.equals(friend.displayName, ignoreCase = true)
+                        )
                 }
                 if (existing != null) {
                     selectedRoomId = existing.id
@@ -908,8 +1183,11 @@ fun ChatScreen(
                         statusOrMembers = "Akun diikuti",
                         lastMessage = "Ketuk untuk mulai chat dengan ${friend.displayName}",
                         dateLabel = "",
-                        participantIds = listOf(currentUserId, friend.uid).distinct(),
+                        participantIds = sanitizeChatParticipantIds(listOf(currentUserId, friend.uid)),
                         participantNames = listOf(currentUserName, friend.displayName).distinct(),
+                        otherUserId = friend.uid.trim().takeIf(::isValidChatUserUid).orEmpty(),
+                        username = friend.username.trim(),
+                        photoUrl = friend.photoUrl.orEmpty().trim(),
                     )
                     LocalChatRooms.add(0, newRoom)
                     selectedRoomId = newRoom.id
@@ -991,7 +1269,7 @@ private fun ChatListContent(
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
     onRoomClick: (ChatRoomUiModel) -> Unit,
-    onStartChatWithFriend: (FollowingFriend) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onStartChatWithFriend: (FollowingFriend) -> Unit,
     onCreateGroupClick: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1014,13 +1292,15 @@ private fun ChatListContent(
                 Box(
                     Modifier
                         .fillMaxWidth()
+                        .background(HomeNavy)
                         .statusBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     Text(
                         text = "Pesan",
-                        color = HomeText,
+                        color = Color.White,
+                        fontFamily = Poppins,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -1040,106 +1320,74 @@ private fun ChatListContent(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .background(HomeNavy)
                 .padding(insets),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Bagian atas: Search bar + tombol tab Orang / Komunitas
-            Column(
+            // Search bar pill gelap ramping ala X DM
+            ChatSearchPillField(
+                query = searchQuery,
+                onQueryChange = onSearchQueryChange,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(HomeBlue)
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                KuyPostSearchBar(
-                    query = searchQuery,
-                    onQueryChange = onSearchQueryChange,
-                    onSearch = {},
-                    placeholder = "Cari orang / komunitas",
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    ChatTabButton(
-                        text = ChatTab.ORANG.label,
-                        selected = selectedTab == ChatTab.ORANG,
-                        onClick = { onTabChange(ChatTab.ORANG) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    ChatTabButton(
-                        text = ChatTab.KOMUNITAS.label,
-                        selected = selectedTab == ChatTab.KOMUNITAS,
-                        onClick = { onTabChange(ChatTab.KOMUNITAS) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            )
 
-            // Bagian bawah: Daftar percakapan / komunitas
-            Column(
+            // Tab underline minimalis Orang | Komunitas
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(HomeNavy),
+            ) {
+                ChatUnderlineTab(
+                    text = ChatTab.ORANG.label,
+                    selected = selectedTab == ChatTab.ORANG,
+                    onClick = { onTabChange(ChatTab.ORANG) },
+                    modifier = Modifier.weight(1f),
+                )
+                ChatUnderlineTab(
+                    text = ChatTab.KOMUNITAS.label,
+                    selected = selectedTab == ChatTab.KOMUNITAS,
+                    onClick = { onTabChange(ChatTab.KOMUNITAS) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            HorizontalDivider(
+                thickness = 0.6.dp,
+                color = ChatHairlineDivider,
+            )
+
+            // Daftar percakapan / komunitas di atas kanvas gelap bersih
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .background(HomeBlue)
-                    .padding(vertical = 8.dp),
+                    .background(HomeNavy),
+                contentPadding = PaddingValues(bottom = 16.dp),
             ) {
                 if (selectedTab == ChatTab.KOMUNITAS) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Grup bersama teman (${followingFriends.size} diikuti)",
-                            color = HomeText.copy(alpha = 0.8f),
-                            fontSize = 11.sp,
-                        )
-                        Surface(
+                    item(key = "create_group_action") {
+                        CreateGroupActionRow(
+                            friendsCount = followingFriends.size,
                             onClick = onCreateGroupClick,
-                            shape = RoundedCornerShape(16.dp),
-                            color = KuyButton,
-                            contentColor = HomeText,
-                        ) {
-                            Text(
-                                text = "+ Buat Grup",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            )
-                        }
+                        )
                     }
                 }
 
                 if (rooms.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(24.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = if (selectedTab == ChatTab.KOMUNITAS) {
-                                "Belum ada grup komunitas.\nTekan + Buat Grup untuk membuat grup bersama temanmu."
-                            } else {
-                                "Belum ada akun teman yang ditemukan di Firebase."
-                            },
-                            color = HomeText.copy(alpha = 0.8f),
-                            fontSize = 12.sp,
-                            textAlign = TextAlign.Center,
+                    item(key = "chat_empty_state") {
+                        ChatListEmptyState(
+                            selectedTab = selectedTab,
+                            hasQuery = searchQuery.isNotBlank(),
+                            query = searchQuery,
                         )
                     }
                 } else {
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
-                        items(rooms, key = { it.id }) { room ->
-                            ChatRoomRow(
-                                room = room,
-                                unreadCount = unreadCountsByRoom[room.id] ?: 0,
-                                onClick = { onRoomClick(room) },
-                            )
-                        }
+                    items(rooms, key = { it.id }) { room ->
+                        ChatRoomRow(
+                            room = room,
+                            unreadCount = unreadCountsByRoom[room.id] ?: 0,
+                            onClick = { onRoomClick(room) },
+                        )
                     }
                 }
             }
@@ -1148,27 +1396,226 @@ private fun ChatListContent(
 }
 
 @Composable
-private fun ChatTabButton(
+private fun ChatSearchPillField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .height(42.dp)
+            .clip(CircleShape)
+            .background(ChatSearchPillBg)
+            .border(0.8.dp, ChatSearchPillBorder, CircleShape)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Search,
+            contentDescription = null,
+            tint = ChatMutedText,
+            modifier = Modifier.size(18.dp),
+        )
+        BasicTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            singleLine = true,
+            textStyle = TextStyle(
+                color = Color.White,
+                fontFamily = Poppins,
+                fontSize = 13.5.sp,
+            ),
+            cursorBrush = SolidColor(HomeOrange),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            modifier = Modifier.weight(1f),
+            decorationBox = { innerTextField ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = "Cari orang atau komunitas",
+                            color = ChatMutedText,
+                            fontFamily = Poppins,
+                            fontSize = 13.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    innerTextField()
+                }
+            },
+        )
+        if (query.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = "Hapus pencarian",
+                        onClick = { onQueryChange("") },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Hapus pencarian",
+                    tint = ChatMutedText,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatUnderlineTab(
     text: String,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier.height(34.dp),
-        shape = RoundedCornerShape(20.dp),
-        color = if (selected) KuyButton else UnselectedTabBg,
-        contentColor = if (selected) HomeText else KuyButton,
-        border = BorderStroke(1.dp, KuyButton),
+    Column(
+        modifier = modifier
+            .clickable(role = Role.Tab, onClick = onClick)
+            .padding(top = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = text,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
+        Text(
+            text = text,
+            color = if (selected) Color.White else ChatMutedText,
+            fontFamily = Poppins,
+            fontSize = 14.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Box(
+            modifier = Modifier
+                .width(56.dp)
+                .height(2.5.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(if (selected) HomeOrange else Color.Transparent),
+        )
+    }
+}
+
+@Composable
+private fun CreateGroupActionRow(
+    friendsCount: Int,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(HomeNavy),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(CircleShape)
+                    .background(HomeOrange.copy(alpha = 0.14f))
+                    .border(0.8.dp, HomeOrange.copy(alpha = 0.35f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.GroupAdd,
+                    contentDescription = null,
+                    tint = HomeOrange,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "Buat Grup Baru",
+                    color = Color.White,
+                    fontFamily = Poppins,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (friendsCount > 0) {
+                        "$friendsCount teman siap diajak bergabung"
+                    } else {
+                        "Ajak teman olahragamu dalam satu grup"
+                    },
+                    color = ChatMutedText,
+                    fontFamily = Poppins,
+                    fontSize = 12.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = ChatMutedText,
+                modifier = Modifier.size(22.dp),
             )
         }
+        HorizontalDivider(
+            thickness = 0.6.dp,
+            color = ChatHairlineDivider,
+        )
+    }
+}
+
+@Composable
+private fun ChatListEmptyState(
+    selectedTab: ChatTab,
+    hasQuery: Boolean,
+    query: String,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 32.dp, vertical = 64.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            imageVector = if (hasQuery) Icons.Rounded.SearchOff else Icons.Rounded.ChatBubbleOutline,
+            contentDescription = null,
+            tint = ChatMutedText.copy(alpha = 0.7f),
+            modifier = Modifier.size(42.dp),
+        )
+        Text(
+            text = when {
+                hasQuery -> "Tidak ditemukan"
+                selectedTab == ChatTab.KOMUNITAS -> "Belum ada grup komunitas"
+                else -> "Belum ada percakapan"
+            },
+            color = Color.White,
+            fontFamily = Poppins,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 15.sp,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = when {
+                hasQuery -> "Tidak ada obrolan yang cocok dengan \"${query.trim()}\"."
+                selectedTab == ChatTab.KOMUNITAS -> "Ketuk Buat Grup Baru di atas untuk mulai berolahraga bersama temanmu."
+                else -> "Mulai obrolan dengan teman yang kamu ikuti untuk olahraga bareng."
+            },
+            color = ChatMutedText,
+            fontFamily = Poppins,
+            fontSize = 13.sp,
+            lineHeight = 19.sp,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -1179,67 +1626,123 @@ private fun ChatRoomRow(
     onClick: () -> Unit,
 ) {
     val badgeText = formatBadgeCount(unreadCount)
-    Row(
+    val hasUnread = badgeText != null
+    val handleText = if (!room.isGroup && room.username.isNotBlank()) {
+        formatUsernameHandle(room.username, room.name)
+    } else {
+        ""
+    }
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .background(HomeNavy),
     ) {
-        KuyUserAvatar(
-            name = room.name,
-            size = 46.dp,
-            fontSize = 18.sp,
-            backgroundColor = Color(room.avatarColorHex),
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = room.name,
-                color = HomeText,
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = room.lastMessage,
-                color = HomeText.copy(alpha = if (badgeText != null) 1f else 0.85f),
-                fontWeight = if (badgeText != null) FontWeight.SemiBold else FontWeight.Normal,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Column(
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = room.dateLabel,
-                color = HomeText.copy(alpha = 0.85f),
-                fontSize = 10.sp,
+            KuyUserAvatar(
+                name = room.name,
+                size = 46.dp,
+                fontSize = 18.sp,
+                photoUrl = if (room.isGroup) null else room.photoUrl.ifBlank { null },
+                backgroundColor = Color(room.avatarColorHex),
             )
-            if (badgeText != null) {
-                Box(
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color(0xFFE53935))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                    contentAlignment = Alignment.Center,
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = badgeText,
-                        color = Color.White,
-                        fontSize = 10.sp,
-                        lineHeight = 11.sp,
-                        fontWeight = FontWeight.Bold,
+                        text = buildAnnotatedString {
+                            withStyle(
+                                SpanStyle(
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                ),
+                            ) {
+                                append(room.name)
+                            }
+                            if (handleText.isNotEmpty()) {
+                                withStyle(
+                                    SpanStyle(
+                                        color = ChatMutedText,
+                                        fontWeight = FontWeight.Normal,
+                                        fontSize = 13.sp,
+                                    ),
+                                ) {
+                                    append(" ")
+                                    append(handleText)
+                                }
+                            }
+                        },
+                        fontFamily = Poppins,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
+                    if (room.dateLabel.isNotBlank()) {
+                        Text(
+                            text = room.dateLabel,
+                            color = if (hasUnread) HomeOrange else ChatMutedText,
+                            fontFamily = Poppins,
+                            fontWeight = if (hasUnread) FontWeight.SemiBold else FontWeight.Normal,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = room.lastMessage,
+                        color = if (hasUnread) Color(0xFFE9EDF5) else ChatMutedText,
+                        fontFamily = Poppins,
+                        fontWeight = if (hasUnread) FontWeight.Medium else FontWeight.Normal,
+                        fontSize = 13.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (badgeText != null) {
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
+                                .clip(CircleShape)
+                                .background(ChatUnreadBadgeRed)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = badgeText,
+                                color = Color.White,
+                                fontFamily = Poppins,
+                                fontSize = 10.sp,
+                                lineHeight = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
         }
+        HorizontalDivider(
+            thickness = 0.6.dp,
+            color = ChatHairlineDivider,
+        )
     }
 }
 
@@ -1444,6 +1947,7 @@ private fun ChatDetailContent(
                     name = room.name,
                     size = 42.dp,
                     fontSize = 17.sp,
+                    photoUrl = if (room.isGroup) null else room.photoUrl.ifBlank { null },
                     backgroundColor = Color(room.avatarColorHex),
                 )
                 Column(modifier = Modifier.weight(1f)) {

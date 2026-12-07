@@ -8,6 +8,7 @@ import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.example.olahragakuy.pages.profile.user.DISPLAY_NAME_MAX_LENGTH
+import com.example.olahragakuy.pages.profile.user.LiveAuthorProfile
 import com.example.olahragakuy.pages.profile.user.ensureUserProfile
 import com.example.olahragakuy.pages.profile.user.isValidUsernameFormat
 import com.example.olahragakuy.pages.profile.user.normalizeDisplayName
@@ -87,7 +88,92 @@ data class PostUiModel(
         rawDisplayName = authorName,
     ),
     val compactTimeLabel: String = time,
+    val authorPhotoUrl: String = "",
 )
+
+/**
+ * Menimpa informasi penulis & teman yang ditandai pada [post] dengan profil live terkini
+ * dari [profiles] (tanpa menimpa field yang kosong/blank).
+ */
+fun hydratePostWithLiveProfiles(
+    post: PostUiModel,
+    profiles: Map<String, LiveAuthorProfile>,
+): PostUiModel {
+    if (profiles.isEmpty()) return post
+
+    val authorLive = post.authorId.trim().takeIf { it.isNotEmpty() }?.let { profiles[it] }
+    val liveDisplayName = authorLive?.displayName?.trim()?.takeIf { it.isNotEmpty() }
+    val liveUsername = authorLive?.username?.trim()?.takeIf { it.isNotEmpty() }
+    val livePhotoUrl = authorLive?.photoUrl?.trim()?.takeIf { it.isNotEmpty() }
+
+    val updatedTaggedFriends = if (post.taggedFriends.isNotEmpty()) {
+        post.taggedFriends.map { friend ->
+            val friendLive = friend.uid.trim().takeIf { it.isNotEmpty() }?.let { profiles[it] }
+            if (friendLive == null) {
+                friend
+            } else {
+                val nextDisplayName = friendLive.displayName.trim().ifEmpty { friend.displayName }
+                val nextUsername = friendLive.username.trim().ifEmpty { friend.username }
+                val nextPhotoUrl = friendLive.photoUrl.trim().takeIf { it.isNotEmpty() } ?: friend.photoUrl
+                friend.copy(
+                    displayName = nextDisplayName,
+                    username = nextUsername,
+                    photoUrl = nextPhotoUrl,
+                )
+            }
+        }
+    } else {
+        post.taggedFriends
+    }
+
+    val taggedNamesChanged = post.taggedFriends.zip(updatedTaggedFriends).any { (old, updated) ->
+        old.displayName != updated.displayName
+    }
+    val updatedTaggedNames = if (taggedNamesChanged) {
+        if (post.taggedNames.size == updatedTaggedFriends.size || post.taggedNames.isEmpty()) {
+            updatedTaggedFriends.map { it.displayName }
+        } else {
+            val renamedByOld = post.taggedFriends.zip(updatedTaggedFriends)
+                .filter { (old, updated) -> old.displayName != updated.displayName }
+                .associate { (old, updated) -> old.displayName to updated.displayName }
+            post.taggedNames.map { renamedByOld[it] ?: it }
+        }
+    } else {
+        post.taggedNames
+    }
+
+    return post.copy(
+        authorName = liveDisplayName ?: post.authorName,
+        authorDisplayName = liveDisplayName ?: post.authorDisplayName,
+        authorUsername = liveUsername ?: post.authorUsername,
+        authorPhotoUrl = livePhotoUrl ?: post.authorPhotoUrl,
+        taggedFriends = updatedTaggedFriends,
+        taggedNames = updatedTaggedNames,
+    )
+}
+
+/**
+ * Guard pusat untuk mencegah self-notification pada interaksi sosial
+ * (`LIKE`, `COMMENT`, `TAG`), sambil tetap mengizinkan notifikasi sistem
+ * (`WARNING`, `REPORT_SENT`).
+ */
+fun shouldSendOrShowSocialNotification(
+    type: NotificationType,
+    actorId: String,
+    recipientUid: String,
+): Boolean = when (type) {
+    NotificationType.LIKE,
+    NotificationType.COMMENT,
+    NotificationType.TAG,
+    -> {
+        val cleanActor = actorId.trim()
+        val cleanRecipient = recipientUid.trim()
+        !(cleanActor.isNotEmpty() && cleanRecipient.isNotEmpty() && cleanActor == cleanRecipient)
+    }
+    NotificationType.WARNING,
+    NotificationType.REPORT_SENT,
+    -> true
+}
 
 /**
  * Memformat timestamp postingan menjadi label waktu ringkas ala X bahasa Indonesia:
@@ -345,6 +431,7 @@ fun parsePostUiModel(
         authorDisplayName = authorDisplayName,
         authorUsername = authorUsername,
         compactTimeLabel = compactTime.ifBlank { formattedTime.ifBlank { "Baru" } },
+        authorPhotoUrl = (data["authorPhotoUrl"] as? String)?.trim().orEmpty(),
     )
 }
 
@@ -520,6 +607,9 @@ fun sendPostNotification(
     deterministicId: String? = null,
 ) {
     if (recipientUid.isBlank() || postId.isBlank()) return
+    if (!shouldSendOrShowSocialNotification(type = type, actorId = actorId, recipientUid = recipientUid)) {
+        return
+    }
     val localId = deterministicId ?: "${type.code.lowercase()}_${postId}_${System.currentTimeMillis()}"
     LocalNotifications.removeAll { it.id == localId }
     LocalNotifications.add(
@@ -567,6 +657,13 @@ fun togglePostLike(
     val postRef = db.collection("posts").document(effectivePost.id)
     val alreadyLiked = user.uid in effectivePost.likedByIds
     val likeDocId = "like_${effectivePost.id}_${user.uid}"
+    val recipientUid = effectivePost.authorId.trim()
+    val canNotifyOwner = recipientUid.isNotEmpty() &&
+        shouldSendOrShowSocialNotification(
+            type = NotificationType.LIKE,
+            actorId = user.uid,
+            recipientUid = recipientUid,
+        )
 
     // Optimistic update agar UI dan halaman Notifikasi langsung ter-update
     if (alreadyLiked) {
@@ -576,18 +673,20 @@ fun togglePostLike(
     } else {
         LocalLikedByIds[effectivePost.id] = (effectivePost.likedByIds + user.uid).distinct()
         LocalLikedByNames[effectivePost.id] = (effectivePost.likedByNames + actorName).distinct()
-        LocalNotifications.removeAll { it.id == likeDocId }
-        LocalNotifications.add(
-            0,
-            NotificationUiModel(
-                id = likeDocId,
-                actorId = user.uid,
-                actorName = actorName,
-                type = NotificationType.LIKE,
-                postId = effectivePost.id,
-                createdAtMillis = System.currentTimeMillis(),
-            ),
-        )
+        if (canNotifyOwner) {
+            LocalNotifications.removeAll { it.id == likeDocId }
+            LocalNotifications.add(
+                0,
+                NotificationUiModel(
+                    id = likeDocId,
+                    actorId = user.uid,
+                    actorName = actorName,
+                    type = NotificationType.LIKE,
+                    postId = effectivePost.id,
+                    createdAtMillis = System.currentTimeMillis(),
+                ),
+            )
+        }
     }
 
     val updates = if (alreadyLiked) {
@@ -604,23 +703,24 @@ fun togglePostLike(
         )
     }
 
-    val recipientUid = effectivePost.authorId.ifBlank { user.uid }
-    if (alreadyLiked) {
-        db.collection("users")
-            .document(recipientUid)
-            .collection("notifications")
-            .document(likeDocId)
-            .delete()
-    } else {
-        sendPostNotification(
-            db = db,
-            recipientUid = recipientUid,
-            actorId = user.uid,
-            actorName = actorName,
-            postId = effectivePost.id,
-            type = NotificationType.LIKE,
-            deterministicId = likeDocId,
-        )
+    if (canNotifyOwner) {
+        if (alreadyLiked) {
+            db.collection("users")
+                .document(recipientUid)
+                .collection("notifications")
+                .document(likeDocId)
+                .delete()
+        } else {
+            sendPostNotification(
+                db = db,
+                recipientUid = recipientUid,
+                actorId = user.uid,
+                actorName = actorName,
+                postId = effectivePost.id,
+                type = NotificationType.LIKE,
+                deterministicId = likeDocId,
+            )
+        }
     }
 
     postRef.update(updates)

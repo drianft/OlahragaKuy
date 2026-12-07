@@ -219,15 +219,17 @@ fun submitEditedPost(
         val actorId = target.authorId.ifBlank { auth.currentUser?.uid.orEmpty() }
         if (actorId.isNotBlank() && tagsChanged) {
             newlyAddedTaggedFriends(target.taggedFriends, editedTaggedFriends).forEach { friend ->
-                sendPostNotification(
-                    db = db,
-                    recipientUid = friend.uid,
-                    actorId = actorId,
-                    actorName = target.authorName,
-                    postId = cleanId,
-                    type = NotificationType.TAG,
-                    deterministicId = "tag_${cleanId}_${friend.uid}",
-                )
+                if (shouldSendOrShowSocialNotification(NotificationType.TAG, actorId, friend.uid)) {
+                    sendPostNotification(
+                        db = db,
+                        recipientUid = friend.uid,
+                        actorId = actorId,
+                        actorName = target.authorName,
+                        postId = cleanId,
+                        type = NotificationType.TAG,
+                        deterministicId = "tag_${cleanId}_${friend.uid}",
+                    )
+                }
             }
         }
         onSuccess()

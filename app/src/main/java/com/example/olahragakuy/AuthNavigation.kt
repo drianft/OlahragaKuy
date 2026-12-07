@@ -636,6 +636,7 @@ fun AuthNavigation(
         composable("latihan") {
             val activeUid = currentUserUid ?: auth.currentUser?.uid
             val streakSummary = TrainingStreakStore.summaryFor(activeUid)
+            val unreadNotifCount = RealtimeBadgeStore.unreadNotificationTotalFor(activeUid)
             val unreadChatCount = RealtimeBadgeStore.unreadChatTotalFor(activeUid)
             TrainingHomeScreen(
                 streakDaysCount = streakSummary.currentStreakDays,
@@ -658,6 +659,11 @@ fun AuthNavigation(
                     }
                 },
                 unreadChatCount = unreadChatCount,
+                unreadNotificationCount = unreadNotifCount,
+                onProfileClick = navigateToOwnProfile,
+                onNotificationClick = {
+                    navController.navigate("notifications") { launchSingleTop = true }
+                },
             )
         }
         composable("workout_rumahan") {

@@ -44,7 +44,7 @@ import com.example.olahragakuy.R
 import com.example.olahragakuy.pages.business.BusinessAccountBadge
 import com.example.olahragakuy.pages.business.BusinessVenueSummary
 import com.example.olahragakuy.pages.business.BusinessVenueSummaryCard
-import com.example.olahragakuy.ui.components.KuyBackIconButton
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 
@@ -54,7 +54,6 @@ private val ProfileHandleMutedColor = Color(0xFF9EB3C8)
 @Composable
 internal fun ProfileHeaderSection(
     username: String,
-    displayName: String = username,
     postsCount: Int,
     followers: Int,
     following: Int,
@@ -65,6 +64,8 @@ internal fun ProfileHeaderSection(
     onMenu: () -> Unit,
     onEditProfile: () -> Unit,
     onShareProfile: () -> Unit,
+    modifier: Modifier = Modifier,
+    displayName: String = username,
     photoUrl: String? = null,
     showBackButton: Boolean = false,
     showMenu: Boolean = true,
@@ -82,6 +83,7 @@ internal fun ProfileHeaderSection(
     businessSummary: BusinessVenueSummary? = null,
     isLoadingBusinessSummary: Boolean = false,
     onOpenVenueSettings: (() -> Unit)? = null,
+    applyTopBarStatusBarsPadding: Boolean = false,
 ) {
     val resolvedDisplayName = normalizeDisplayName(displayName)
         .ifEmpty { normalizeDisplayName(username).ifEmpty { "Pengguna" } }
@@ -91,161 +93,187 @@ internal fun ProfileHeaderSection(
     )
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .background(HomeNavy)
-            .padding(horizontal = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .background(HomeNavy),
     ) {
-        TopBar(
-            title = resolvedDisplayName,
-            showBackButton = showBackButton,
-            onBack = onBack,
-            onMenu = onMenu,
-            showMenu = showMenu,
-            showAdminDashboard = showAdminDashboard,
-            onAdminDashboardClick = onAdminDashboardClick,
-            showAdminBusinessNameButton = showAdminBusinessNameButton,
-            pendingBusinessNameRequestCount = pendingBusinessNameRequestCount,
-            onOpenAdminBusinessNameRequests = onOpenAdminBusinessNameRequests,
-        )
-        Spacer(Modifier.height(16.dp))
-
-        ProfileAvatar(size = 140.dp, photoUrl = photoUrl)
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = resolvedHandle,
-            color = ProfileHandleMutedColor,
-            fontFamily = Poppins,
-            fontWeight = FontWeight.Medium,
-            fontSize = 16.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-
-        if (isBusinessAccount) {
-            Spacer(Modifier.height(8.dp))
-            BusinessAccountBadge(businessName = businessName)
+        if (showBackButton) {
+            KuySubScreenTopBar(
+                title = resolvedDisplayName,
+                onBackClick = onBack,
+                containerColor = Color.Transparent,
+                showDivider = false,
+                applyStatusBarsPadding = applyTopBarStatusBarsPadding,
+                actions = {
+                    ProfileTopBarActions(
+                        onMenu = onMenu,
+                        showMenu = showMenu,
+                        showAdminDashboard = showAdminDashboard,
+                        onAdminDashboardClick = onAdminDashboardClick,
+                        showAdminBusinessNameButton = showAdminBusinessNameButton,
+                        pendingBusinessNameRequestCount = pendingBusinessNameRequestCount,
+                        onOpenAdminBusinessNameRequests = onOpenAdminBusinessNameRequests,
+                    )
+                },
+            )
         }
 
-        Spacer(Modifier.height(24.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            StatItem(postsCount.toString(), "Postingan")
-            StatItem(followers.toString(), "Pengikut")
-            StatItem(following.toString(), "Mengikuti")
-        }
-
-        Spacer(Modifier.height(24.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            val primaryShape = RoundedCornerShape(18.dp)
-            Button(
-                onClick = onEditProfile,
-                enabled = primaryActionEnabled,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(52.dp)
-                    .then(
-                        if (primaryActionSelected) {
-                            Modifier.border(2.dp, OrangeBright, primaryShape)
-                        } else {
-                            Modifier
-                        },
-                    ),
-                shape = primaryShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (primaryActionSelected) BlueTab else OrangeDark,
-                    disabledContainerColor = OrangeDark.copy(alpha = 0.6f),
-                ),
-            ) {
-                Text(
-                    text = primaryActionLabel,
-                    color = Color.White,
-                    fontFamily = Poppins,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp,
+            if (showBackButton) {
+                Spacer(Modifier.height(12.dp))
+            } else {
+                TopBar(
+                    title = resolvedDisplayName,
+                    onMenu = onMenu,
+                    showMenu = showMenu,
+                    showAdminDashboard = showAdminDashboard,
+                    onAdminDashboardClick = onAdminDashboardClick,
+                    showAdminBusinessNameButton = showAdminBusinessNameButton,
+                    pendingBusinessNameRequestCount = pendingBusinessNameRequestCount,
+                    onOpenAdminBusinessNameRequests = onOpenAdminBusinessNameRequests,
                 )
+                Spacer(Modifier.height(16.dp))
             }
-            Button(
-                onClick = onShareProfile,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(52.dp)
-                    .border(2.dp, OrangeBright, RoundedCornerShape(18.dp)),
-                shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = GrayLight),
-            ) {
-                Text(
-                    text = secondaryActionLabel,
-                    color = OrangeBright,
-                    fontFamily = Poppins,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp,
-                )
-            }
-        }
 
-        Spacer(Modifier.height(18.dp))
-        if (bio.isNotBlank()) {
+            ProfileAvatar(size = 140.dp, photoUrl = photoUrl)
+            Spacer(Modifier.height(10.dp))
             Text(
-                text = bio,
-                color = TextWhite,
+                text = resolvedHandle,
+                color = ProfileHandleMutedColor,
                 fontFamily = Poppins,
-                fontSize = 14.sp,
-                textAlign = TextAlign.Center,
+                fontWeight = FontWeight.Medium,
+                fontSize = 16.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(16.dp))
-        }
 
-        if (isBusinessAccount) {
-            BusinessVenueSummaryCard(
-                summary = businessSummary ?: BusinessVenueSummary(),
-                isLoading = isLoadingBusinessSummary,
-                onOpenVenueSettings = { onOpenVenueSettings?.invoke() },
-            )
-            Spacer(Modifier.height(16.dp))
-        }
+            if (isBusinessAccount) {
+                Spacer(Modifier.height(8.dp))
+                BusinessAccountBadge(businessName = businessName)
+            }
 
-        // Tab Bar (Feed | Grid | Ditandai)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            ProfileTab(
-                icon = Icons.Default.Image,
-                selected = selectedTab == ProfileContentTab.FEED,
-                modifier = Modifier.weight(1f),
-                onClick = { onTabSelected(ProfileContentTab.FEED) },
-            )
-            ProfileTab(
-                icon = Icons.Default.GridView,
-                selected = selectedTab == ProfileContentTab.GRID,
-                modifier = Modifier.weight(1f),
-                onClick = { onTabSelected(ProfileContentTab.GRID) },
-            )
-            ProfileTab(
-                icon = Icons.Default.PersonPin,
-                selected = selectedTab == ProfileContentTab.TAGGED,
-                modifier = Modifier.weight(1f),
-                onClick = { onTabSelected(ProfileContentTab.TAGGED) },
-            )
+            Spacer(Modifier.height(24.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                StatItem(postsCount.toString(), "Postingan")
+                StatItem(followers.toString(), "Pengikut")
+                StatItem(following.toString(), "Mengikuti")
+            }
+
+            Spacer(Modifier.height(24.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                val primaryShape = RoundedCornerShape(18.dp)
+                Button(
+                    onClick = onEditProfile,
+                    enabled = primaryActionEnabled,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp)
+                        .then(
+                            if (primaryActionSelected) {
+                                Modifier.border(2.dp, OrangeBright, primaryShape)
+                            } else {
+                                Modifier
+                            },
+                        ),
+                    shape = primaryShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (primaryActionSelected) BlueTab else OrangeDark,
+                        disabledContainerColor = OrangeDark.copy(alpha = 0.6f),
+                    ),
+                ) {
+                    Text(
+                        text = primaryActionLabel,
+                        color = Color.White,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp,
+                    )
+                }
+                Button(
+                    onClick = onShareProfile,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp)
+                        .border(2.dp, OrangeBright, RoundedCornerShape(18.dp)),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = GrayLight),
+                ) {
+                    Text(
+                        text = secondaryActionLabel,
+                        color = OrangeBright,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
+            if (bio.isNotBlank()) {
+                Text(
+                    text = bio,
+                    color = TextWhite,
+                    fontFamily = Poppins,
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(16.dp))
+            }
+
+            if (isBusinessAccount) {
+                BusinessVenueSummaryCard(
+                    summary = businessSummary ?: BusinessVenueSummary(),
+                    isLoading = isLoadingBusinessSummary,
+                    onOpenVenueSettings = { onOpenVenueSettings?.invoke() },
+                )
+                Spacer(Modifier.height(16.dp))
+            }
+
+            // Tab Bar (Feed | Grid | Ditandai)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                ProfileTab(
+                    icon = Icons.Default.Image,
+                    selected = selectedTab == ProfileContentTab.FEED,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onTabSelected(ProfileContentTab.FEED) },
+                )
+                ProfileTab(
+                    icon = Icons.Default.GridView,
+                    selected = selectedTab == ProfileContentTab.GRID,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onTabSelected(ProfileContentTab.GRID) },
+                )
+                ProfileTab(
+                    icon = Icons.Default.PersonPin,
+                    selected = selectedTab == ProfileContentTab.TAGGED,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onTabSelected(ProfileContentTab.TAGGED) },
+                )
+            }
+            Spacer(Modifier.height(18.dp))
         }
-        Spacer(Modifier.height(18.dp))
     }
 }
 
 @Composable
 private fun TopBar(
     title: String,
-    showBackButton: Boolean = false,
-    onBack: () -> Unit,
     onMenu: () -> Unit,
     showMenu: Boolean = true,
     showAdminDashboard: Boolean = false,
@@ -260,14 +288,6 @@ private fun TopBar(
             .padding(top = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (showBackButton) {
-            KuyBackIconButton(
-                onClick = onBack,
-                contentDescription = "Kembali",
-                tint = TextWhite,
-            )
-            Spacer(Modifier.width(4.dp))
-        }
         Text(
             text = title,
             color = Color.White,
@@ -278,73 +298,94 @@ private fun TopBar(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (showAdminBusinessNameButton && onOpenAdminBusinessNameRequests != null) {
-            Box(
-                modifier = Modifier
-                    .clickable(onClick = onOpenAdminBusinessNameRequests)
-                    .padding(2.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Storefront,
-                    contentDescription = "Permintaan Ubah Nama Bisnis",
-                    tint = TextWhite,
-                    modifier = Modifier.size(28.dp),
-                )
-                if (pendingBusinessNameRequestCount > 0) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .offset(x = 6.dp, y = (-5).dp)
-                            .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
-                            .clip(CircleShape)
-                            .background(AdminBadgeRed)
-                            .padding(horizontal = 4.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = if (pendingBusinessNameRequestCount > 99) {
-                                "99+"
-                            } else {
-                                pendingBusinessNameRequestCount.toString()
-                            },
-                            color = Color.White,
-                            fontFamily = Poppins,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 9.5.sp,
-                            lineHeight = 11.sp,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
+        ProfileTopBarActions(
+            onMenu = onMenu,
+            showMenu = showMenu,
+            showAdminDashboard = showAdminDashboard,
+            onAdminDashboardClick = onAdminDashboardClick,
+            showAdminBusinessNameButton = showAdminBusinessNameButton,
+            pendingBusinessNameRequestCount = pendingBusinessNameRequestCount,
+            onOpenAdminBusinessNameRequests = onOpenAdminBusinessNameRequests,
+        )
+    }
+}
+
+@Composable
+private fun ProfileTopBarActions(
+    onMenu: () -> Unit,
+    showMenu: Boolean = true,
+    showAdminDashboard: Boolean = false,
+    onAdminDashboardClick: () -> Unit = {},
+    showAdminBusinessNameButton: Boolean = false,
+    pendingBusinessNameRequestCount: Int = 0,
+    onOpenAdminBusinessNameRequests: (() -> Unit)? = null,
+) {
+    if (showAdminBusinessNameButton && onOpenAdminBusinessNameRequests != null) {
+        Box(
+            modifier = Modifier
+                .clickable(onClick = onOpenAdminBusinessNameRequests)
+                .padding(2.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Storefront,
+                contentDescription = "Permintaan Ubah Nama Bisnis",
+                tint = TextWhite,
+                modifier = Modifier.size(28.dp),
+            )
+            if (pendingBusinessNameRequestCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 6.dp, y = (-5).dp)
+                        .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
+                        .clip(CircleShape)
+                        .background(AdminBadgeRed)
+                        .padding(horizontal = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (pendingBusinessNameRequestCount > 99) {
+                            "99+"
+                        } else {
+                            pendingBusinessNameRequestCount.toString()
+                        },
+                        color = Color.White,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 9.5.sp,
+                        lineHeight = 11.sp,
+                        textAlign = TextAlign.Center,
+                    )
                 }
             }
-            if (showAdminDashboard || showMenu) {
-                Spacer(Modifier.width(12.dp))
-            }
         }
-        if (showAdminDashboard) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_admin_dashboard_report),
-                contentDescription = "Dashboard Laporan",
-                tint = TextWhite,
-                modifier = Modifier
-                    .size(32.dp)
-                    .clickable(onClick = onAdminDashboardClick),
-            )
-            if (showMenu) {
-                Spacer(Modifier.width(14.dp))
-            }
+        if (showAdminDashboard || showMenu) {
+            Spacer(Modifier.width(12.dp))
         }
+    }
+    if (showAdminDashboard) {
+        Icon(
+            painter = painterResource(id = R.drawable.ic_admin_dashboard_report),
+            contentDescription = "Dashboard Laporan",
+            tint = TextWhite,
+            modifier = Modifier
+                .size(32.dp)
+                .clickable(onClick = onAdminDashboardClick),
+        )
         if (showMenu) {
-            Icon(
-                imageVector = Icons.Default.Menu,
-                contentDescription = "Menu",
-                tint = TextWhite,
-                modifier = Modifier
-                    .size(36.dp)
-                    .clickable(onClick = onMenu),
-            )
+            Spacer(Modifier.width(14.dp))
         }
+    }
+    if (showMenu) {
+        Icon(
+            imageVector = Icons.Default.Menu,
+            contentDescription = "Menu",
+            tint = TextWhite,
+            modifier = Modifier
+                .size(36.dp)
+                .clickable(onClick = onMenu),
+        )
     }
 }
 

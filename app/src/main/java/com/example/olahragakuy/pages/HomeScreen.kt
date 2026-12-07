@@ -39,6 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -68,6 +69,7 @@ import com.example.olahragakuy.pages.posts.LocalReportedPostIds
 import com.example.olahragakuy.pages.posts.PostUiModel
 import com.example.olahragakuy.pages.posts.RealtimeBadgeStore
 import com.example.olahragakuy.pages.posts.currentUserOrNull
+import com.example.olahragakuy.pages.posts.hydratePostWithLiveProfiles
 import com.example.olahragakuy.pages.posts.isOwnPost
 import com.example.olahragakuy.pages.posts.resolveDisplayName
 import com.example.olahragakuy.pages.posts.submitPostReport
@@ -77,6 +79,8 @@ import com.example.olahragakuy.pages.posts.togglePostLike
 import com.example.olahragakuy.pages.posts.withLocalState
 import com.example.olahragakuy.pages.profile.admin.ReportSubmittedDialog
 import com.example.olahragakuy.pages.profile.admin.ReportSubmittedFeedback
+import com.example.olahragakuy.pages.profile.user.LiveAuthorProfile
+import com.example.olahragakuy.pages.profile.user.LiveUserProfileCache
 import com.example.olahragakuy.pages.profile.user.deleteUserPostFromFirestore
 import com.example.olahragakuy.ui.components.HomeNavTab
 import com.example.olahragakuy.ui.components.HomePostCard
@@ -196,6 +200,8 @@ fun HomeScreen(
         feedScrollState.reset()
     }
 
+    val liveProfiles by LiveUserProfileCache.profiles.collectAsState()
+
     DisposableEffect(isPreview, currentUser?.uid) {
         var profileListener: ListenerRegistration? = null
         val uid = currentUser?.uid
@@ -213,11 +219,25 @@ fun HomeScreen(
                             if (resolvedName != null) {
                                 currentUserDisplayName = resolvedName
                             }
+                            val resolvedUsername = listOf("usernameLower", "username")
+                                .firstNotNullOfOrNull { key ->
+                                    doc.getString(key)?.trim()?.takeIf { it.isNotEmpty() }
+                                }
+                                .orEmpty()
                             val resolvedPhoto = listOf("photoUrl", "avatarUrl")
                                 .firstNotNullOfOrNull { key ->
                                     doc.getString(key)?.trim()?.takeIf { it.isNotEmpty() }
                                 }
-                            currentUserAvatarUrl = resolvedPhoto ?: currentUser.photoUrl?.toString()
+                            val effectiveAvatarUrl = resolvedPhoto ?: currentUser.photoUrl?.toString()
+                            currentUserAvatarUrl = effectiveAvatarUrl
+                            LiveUserProfileCache.put(
+                                LiveAuthorProfile(
+                                    uid = uid,
+                                    displayName = resolvedName ?: currentUserDisplayName,
+                                    username = resolvedUsername,
+                                    photoUrl = effectiveAvatarUrl.orEmpty(),
+                                ),
+                            )
                         }
                     }
             } catch (_: Exception) {
@@ -225,6 +245,23 @@ fun HomeScreen(
             }
         }
         onDispose { profileListener?.remove() }
+    }
+
+    val postProfileUids = remember(posts) {
+        buildList {
+            posts.forEach { post ->
+                if (post.authorId.isNotBlank()) add(post.authorId)
+                post.taggedFriends.forEach { friend ->
+                    if (friend.uid.isNotBlank()) add(friend.uid)
+                }
+            }
+        }.distinct()
+    }
+
+    LaunchedEffect(isPreview, postProfileUids) {
+        if (!isPreview && postProfileUids.isNotEmpty()) {
+            LiveUserProfileCache.ensureLoaded(postProfileUids)
+        }
     }
 
     DisposableEffect(isPreview, retry) {
@@ -366,7 +403,7 @@ fun HomeScreen(
                         )
                     }
                     else -> items(visiblePosts, key = { "post:${it.id}" }) { rawPost ->
-                        val post = rawPost.withLocalState()
+                        val post = hydratePostWithLiveProfiles(rawPost.withLocalState(), liveProfiles)
                         val ownPost = isOwnPost(post, currentUser?.uid)
                         val alreadyReported = post.id in LocalReportedPostIds
                         HomePostCard(

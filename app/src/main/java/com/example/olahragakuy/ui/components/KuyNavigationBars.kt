@@ -251,6 +251,7 @@ fun KuyHomeTopBar(
     streakCount: Int = 0,
     unreadNotificationCount: Int = 0,
     isScrolledOverFeed: Boolean = false,
+    showStreak: Boolean = true,
     onProfileClick: () -> Unit = {},
     onStreakClick: () -> Unit = {},
     onNotificationClick: () -> Unit = {},
@@ -318,40 +319,42 @@ fun KuyHomeTopBar(
                 contentScale = ContentScale.Fit,
             )
 
-            // Kanan: Mini Pill Streak + Ikon Notifikasi.
+            // Kanan: Mini Pill Streak (opsional) + Ikon Notifikasi.
             Row(
                 modifier = Modifier.align(Alignment.CenterEnd),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Surface(
-                    onClick = onStreakClick,
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (streakActive) HomeBlue.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.06f),
-                    border = BorderStroke(
-                        width = 0.8.dp,
-                        color = if (streakActive) HomeOrange.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.14f),
-                    ),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                if (showStreak) {
+                    Surface(
+                        onClick = onStreakClick,
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (streakActive) HomeBlue.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.06f),
+                        border = BorderStroke(
+                            width = 0.8.dp,
+                            color = if (streakActive) HomeOrange.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.14f),
+                        ),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.LocalFireDepartment,
-                            contentDescription = "Streak $safeStreakCount hari",
-                            tint = if (streakActive) HomeOrange else MutedNavIconColor,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = safeStreakCount.toString(),
-                            color = if (streakActive) Color.White else MutedNavIconColor,
-                            fontFamily = Poppins,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.LocalFireDepartment,
+                                contentDescription = "Streak $safeStreakCount hari",
+                                tint = if (streakActive) HomeOrange else MutedNavIconColor,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = safeStreakCount.toString(),
+                                color = if (streakActive) Color.White else MutedNavIconColor,
+                                fontFamily = Poppins,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
 
@@ -571,6 +574,18 @@ private fun KuyHomeTopBarZeroStreakPreview() {
             userDisplayName = "Siti",
             streakCount = 0,
             unreadNotificationCount = 0,
+        )
+    }
+}
+
+@Preview(name = "Top Bar Training (Tanpa Streak)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun KuyHomeTopBarWithoutStreakPreview() {
+    OlahragaKuyTheme {
+        KuyHomeTopBar(
+            userDisplayName = "Budi Siregar",
+            unreadNotificationCount = 4,
+            showStreak = false,
         )
     }
 }

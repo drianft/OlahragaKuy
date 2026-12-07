@@ -26,7 +26,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
@@ -52,12 +51,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.olahragakuy.R
 import com.example.olahragakuy.pages.profile.user.DISPLAY_NAME_MAX_LENGTH
+import com.example.olahragakuy.pages.profile.user.LiveAuthorProfile
+import com.example.olahragakuy.pages.profile.user.LiveUserProfileCache
 import com.example.olahragakuy.pages.profile.user.formatUsernameHandle
 import com.example.olahragakuy.pages.profile.user.isValidUsernameFormat
 import com.example.olahragakuy.pages.profile.user.normalizeDisplayName
 import com.example.olahragakuy.pages.profile.user.normalizeUsername
 import com.example.olahragakuy.pages.profile.user.resolveSafeUsernameFallback
 import com.example.olahragakuy.ui.components.KuyBackIconButton
+import com.example.olahragakuy.ui.components.KuyUserAvatar
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -78,7 +80,34 @@ data class CommentData(
         rawUsername = null,
         rawDisplayName = name,
     ),
+    val authorPhotoUrl: String = "",
 )
+
+/**
+ * Menimpa identitas pengomentar dengan profil live terkini dari [profiles]
+ * tanpa mengganti field yang kosong/blank.
+ */
+fun hydrateCommentWithLiveProfiles(
+    comment: CommentData,
+    profiles: Map<String, LiveAuthorProfile>,
+): CommentData {
+    if (profiles.isEmpty()) return comment
+    val live = comment.authorId.trim().takeIf { it.isNotEmpty() }?.let { profiles[it] } ?: return comment
+    val liveDisplayName = live.displayName.trim().takeIf { it.isNotEmpty() }
+    val liveUsername = live.username.trim().takeIf { it.isNotEmpty() }
+    val livePhotoUrl = live.photoUrl.trim().takeIf { it.isNotEmpty() }
+    val resolvedName = liveDisplayName ?: comment.name
+    val resolvedDisplayName = liveDisplayName ?: comment.authorDisplayName
+    val resolvedAvatarText = liveDisplayName?.take(1)?.uppercase()?.ifEmpty { comment.avatarText }
+        ?: comment.avatarText
+    return comment.copy(
+        name = resolvedName,
+        authorDisplayName = resolvedDisplayName,
+        authorUsername = liveUsername ?: comment.authorUsername,
+        authorPhotoUrl = livePhotoUrl ?: comment.authorPhotoUrl,
+        avatarText = resolvedAvatarText,
+    )
+}
 
 private val AvatarColors = listOf(
     Color(0xFFFFD54F),
@@ -205,12 +234,25 @@ fun CommentOverlay(
                             avatarText = authorDisplayName.take(1).uppercase(),
                             authorDisplayName = authorDisplayName,
                             authorUsername = authorUsername,
+                            authorPhotoUrl = doc.getString("authorPhotoUrl")?.trim().orEmpty(),
                         )
                     }
                     firestoreComments = list
                 }
             }
         onDispose { listener.remove() }
+    }
+
+    val liveProfiles by LiveUserProfileCache.profiles.collectAsState()
+    val commentAuthorIds = remember(firestoreComments) {
+        firestoreComments
+            .mapNotNull { it.authorId.trim().takeIf { id -> id.isNotEmpty() } }
+            .distinct()
+    }
+    LaunchedEffect(isPreview, commentAuthorIds) {
+        if (!isPreview && commentAuthorIds.isNotEmpty()) {
+            LiveUserProfileCache.ensureLoaded(commentAuthorIds)
+        }
     }
 
     var expandedThreads by rememberSaveable(postId) { mutableStateOf(emptyList<String>()) }
@@ -279,15 +321,23 @@ fun CommentOverlay(
                 .commit()
                 .addOnSuccessListener {
                     postRef.get().addOnSuccessListener { postSnap ->
-                        val recipientUid = postSnap.getString("authorId").orEmpty().ifBlank { user.uid }
-                        sendPostNotification(
-                            db = db,
-                            recipientUid = recipientUid,
-                            actorId = user.uid,
-                            actorName = safeDisplayName,
-                            postId = postId,
-                            type = NotificationType.COMMENT,
-                        )
+                        val postAuthorId = postSnap.getString("authorId")?.trim().orEmpty()
+                        if (postAuthorId.isNotBlank() &&
+                            shouldSendOrShowSocialNotification(
+                                type = NotificationType.COMMENT,
+                                actorId = user.uid,
+                                recipientUid = postAuthorId,
+                            )
+                        ) {
+                            sendPostNotification(
+                                db = db,
+                                recipientUid = postAuthorId,
+                                actorId = user.uid,
+                                actorName = safeDisplayName,
+                                postId = postId,
+                                type = NotificationType.COMMENT,
+                            )
+                        }
                     }
                     newCommentText = ""
                     replyTarget = null
@@ -387,7 +437,7 @@ fun CommentOverlay(
                             }
                         }
                         itemsIndexed(displayComments, key = { _, item -> item.first.id }) { _, row ->
-                            val comment = row.first
+                            val comment = hydrateCommentWithLiveProfiles(row.first, liveProfiles)
                             CommentItem(
                                 comment = comment,
                                 isReply = row.second,
@@ -597,16 +647,16 @@ private fun CommentContent(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Box(
-            Modifier.size(if (isReply) 30.dp else 38.dp)
-                .clip(CircleShape).background(comment.avatarColor),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(comment.avatarText, color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-        }
+        val headerDisplayName = comment.authorDisplayName.ifBlank { comment.name }
+        val headerHandle = formatUsernameHandle(comment.authorUsername, headerDisplayName)
+        KuyUserAvatar(
+            name = headerDisplayName.ifBlank { comment.avatarText },
+            size = if (isReply) 30.dp else 38.dp,
+            fontSize = if (isReply) 12.sp else 14.sp,
+            photoUrl = comment.authorPhotoUrl.ifBlank { null },
+            backgroundColor = comment.avatarColor,
+        )
         Column(Modifier.weight(1f)) {
-            val headerDisplayName = comment.authorDisplayName.ifBlank { comment.name }
-            val headerHandle = formatUsernameHandle(comment.authorUsername, headerDisplayName)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
