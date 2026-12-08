@@ -72,6 +72,7 @@ import com.example.olahragakuy.pages.posts.formatTaggedFriendsSummary
 import com.example.olahragakuy.ui.components.KuyUserAvatar
 import com.example.olahragakuy.ui.components.PostMetaTagsSection
 import com.example.olahragakuy.ui.components.PostTaggedFriendsBottomSheet
+import com.example.olahragakuy.ui.components.resolvePostCaptionTypography
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -515,15 +516,16 @@ private fun ProfilePostXItem(
                     }
                 }
 
-                // 2. Caption menempel rapat langsung di bawah Header
+                // 2. Caption menempel rapat langsung di bawah Header (Adaptive Typography)
                 if (post.caption.isNotBlank()) {
+                    val captionSpec = resolvePostCaptionTypography(post.caption, post.imageUrl)
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = post.caption,
                         color = HomeText,
                         fontFamily = Poppins,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
+                        fontSize = captionSpec.fontSizeSp.sp,
+                        lineHeight = captionSpec.lineHeightSp.sp,
                     )
                 }
 

@@ -226,4 +226,152 @@ class RealtimeBadgeTrackerTest {
         assertEquals(chatNotificationIdForRoom("dm_a_b"), chatNotificationIdForRoom("dm_a_b"))
         assertEquals(socialNotificationIdFor("notif_1"), socialNotificationIdFor("notif_1"))
     }
+
+    @Test
+    fun markAllChatRoomsReadClearsMultipleUnreadRoomsAndTotalBadge() {
+        RealtimeBadgeStore.bindUser(userId = "me_uid")
+
+        RealtimeBadgeStore.updateRoomMessages(
+            userId = "me_uid",
+            roomId = "room_1",
+            messages = listOf(
+                BadgeChatMessageMeta(id = "m1", senderId = "friend_1", createdAtMillis = 10_000L),
+            ),
+            nowMillis = 10_500L,
+        )
+        RealtimeBadgeStore.updateRoomMessages(
+            userId = "me_uid",
+            roomId = "room_2",
+            messages = listOf(
+                BadgeChatMessageMeta(id = "m2", senderId = "friend_2", createdAtMillis = 11_000L),
+                BadgeChatMessageMeta(id = "m3", senderId = "friend_2", createdAtMillis = 12_000L),
+            ),
+            nowMillis = 12_500L,
+        )
+        assertEquals(3, RealtimeBadgeStore.unreadChatTotalFor("me_uid"))
+        assertEquals(mapOf("room_1" to 1, "room_2" to 2), RealtimeBadgeStore.unreadChatCountsByRoom)
+
+        RealtimeBadgeStore.markAllChatRoomsRead(
+            userId = "me_uid",
+            roomIds = listOf("room_1", "room_2"),
+            nowMillis = 15_000L,
+        )
+
+        assertEquals(0, RealtimeBadgeStore.unreadChatTotalFor("me_uid"))
+        assertEquals(0, RealtimeBadgeStore.unreadCountForRoom("me_uid", "room_1"))
+        assertEquals(0, RealtimeBadgeStore.unreadCountForRoom("me_uid", "room_2"))
+        assertEquals(emptyMap<String, Int>(), RealtimeBadgeStore.unreadChatCountsByRoom)
+    }
+
+    @Test
+    fun markAllChatRoomsReadUnionsParamAndTrackedRoomsAndIgnoresBlankInputs() {
+        RealtimeBadgeStore.bindUser(userId = "me_uid")
+
+        RealtimeBadgeStore.updateRoomMessages(
+            userId = "me_uid",
+            roomId = "tracked_unread_room",
+            messages = listOf(
+                BadgeChatMessageMeta(id = "m1", senderId = "friend_1", createdAtMillis = 10_000L),
+            ),
+            nowMillis = 10_100L,
+        )
+        assertEquals(1, RealtimeBadgeStore.unreadChatTotalFor("me_uid"))
+
+        // User blank diabaikan tanpa mengubah state
+        RealtimeBadgeStore.markAllChatRoomsRead(
+            userId = "   ",
+            roomIds = listOf("tracked_unread_room"),
+            nowMillis = 20_000L,
+        )
+        assertEquals(1, RealtimeBadgeStore.unreadChatTotalFor("me_uid"))
+
+        // Gabungan room dari parameter + room unread yang sudah terlacak, abaikan room blank
+        RealtimeBadgeStore.markAllChatRoomsRead(
+            userId = "me_uid",
+            roomIds = listOf("", "   ", "extra_room_from_param"),
+            nowMillis = 20_000L,
+        )
+        assertEquals(0, RealtimeBadgeStore.unreadChatTotalFor("me_uid"))
+        assertEquals(0, RealtimeBadgeStore.unreadCountForRoom("me_uid", "tracked_unread_room"))
+        assertEquals(20_000L, RealtimeBadgeStore.lastReadMillisForRoom("me_uid", "tracked_unread_room"))
+        assertEquals(20_000L, RealtimeBadgeStore.lastReadMillisForRoom("me_uid", "extra_room_from_param"))
+    }
+
+    @Test
+    fun markAllChatRoomsReadNeverMovesReadTimestampBackward() {
+        RealtimeBadgeStore.bindUser(
+            userId = "me_uid",
+            persistedChatReadMap = mapOf("room_already_newer" to 50_000L),
+        )
+
+        RealtimeBadgeStore.updateRoomMessages(
+            userId = "me_uid",
+            roomId = "room_msg_newer_than_now",
+            messages = listOf(
+                BadgeChatMessageMeta(id = "m1", senderId = "friend_1", createdAtMillis = 45_000L),
+            ),
+            nowMillis = 45_500L,
+        )
+
+        RealtimeBadgeStore.markAllChatRoomsRead(
+            userId = "me_uid",
+            roomIds = listOf("room_already_newer", "room_msg_newer_than_now"),
+            nowMillis = 30_000L,
+        )
+
+        assertEquals(50_000L, RealtimeBadgeStore.lastReadMillisForRoom("me_uid", "room_already_newer"))
+        assertEquals(45_000L, RealtimeBadgeStore.lastReadMillisForRoom("me_uid", "room_msg_newer_than_now"))
+        assertEquals(0, RealtimeBadgeStore.unreadChatTotalFor("me_uid"))
+    }
+
+    @Test
+    fun markAllChatRoomsReadKeepsOlderMessagesReadAndCountsNewIncomingMessageAsUnread() {
+        RealtimeBadgeStore.bindUser(userId = "me_uid")
+
+        val markTime = 25_000L
+        RealtimeBadgeStore.updateRoomMessages(
+            userId = "me_uid",
+            roomId = "room_live",
+            messages = listOf(
+                BadgeChatMessageMeta(id = "m1", senderId = "friend_1", createdAtMillis = 20_000L),
+                BadgeChatMessageMeta(id = "m2", senderId = "friend_1", createdAtMillis = markTime),
+            ),
+            nowMillis = markTime,
+        )
+        assertEquals(2, RealtimeBadgeStore.unreadCountForRoom("me_uid", "room_live"))
+
+        RealtimeBadgeStore.markAllChatRoomsRead(
+            userId = "me_uid",
+            roomIds = listOf("room_live"),
+            nowMillis = markTime,
+        )
+        assertEquals(0, RealtimeBadgeStore.unreadCountForRoom("me_uid", "room_live"))
+        assertEquals(0, RealtimeBadgeStore.unreadChatTotalFor("me_uid"))
+
+        // Pesan dengan timestamp <= markTime tetap terbaca (0)
+        RealtimeBadgeStore.updateRoomMessages(
+            userId = "me_uid",
+            roomId = "room_live",
+            messages = listOf(
+                BadgeChatMessageMeta(id = "m1", senderId = "friend_1", createdAtMillis = 20_000L),
+                BadgeChatMessageMeta(id = "m2", senderId = "friend_1", createdAtMillis = markTime),
+            ),
+            nowMillis = markTime + 500L,
+        )
+        assertEquals(0, RealtimeBadgeStore.unreadCountForRoom("me_uid", "room_live"))
+
+        // Pesan baru dari lawan bicara dengan timestamp > markTime kembali terhitung unread (1)
+        RealtimeBadgeStore.updateRoomMessages(
+            userId = "me_uid",
+            roomId = "room_live",
+            messages = listOf(
+                BadgeChatMessageMeta(id = "m1", senderId = "friend_1", createdAtMillis = 20_000L),
+                BadgeChatMessageMeta(id = "m2", senderId = "friend_1", createdAtMillis = markTime),
+                BadgeChatMessageMeta(id = "m3", senderId = "friend_1", createdAtMillis = markTime + 1_000L),
+            ),
+            nowMillis = markTime + 1_100L,
+        )
+        assertEquals(1, RealtimeBadgeStore.unreadCountForRoom("me_uid", "room_live"))
+        assertEquals(1, RealtimeBadgeStore.unreadChatTotalFor("me_uid"))
+    }
 }

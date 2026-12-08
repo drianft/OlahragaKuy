@@ -368,6 +368,71 @@ object RealtimeBadgeStore {
         }
     }
 
+    /**
+     * Menandai seluruh ruang chat yang tergabung (parameter [roomIds], room dengan badge unread,
+     * serta room yang terlacak pada store) sebagai sudah dibaca secara lokal (0 write Firestore).
+     */
+    fun markAllChatRoomsRead(
+        userId: String?,
+        roomIds: Collection<String> = emptyList(),
+        nowMillis: Long = System.currentTimeMillis(),
+        context: Context? = null,
+    ) {
+        val cleanUid = userId?.trim().orEmpty()
+        if (cleanUid.isEmpty() || activeUserId != cleanUid) return
+
+        val targetRoomIds = linkedSetOf<String>()
+        roomIds.forEach { rawId ->
+            val cleanId = rawId.trim()
+            if (cleanId.isNotEmpty()) targetRoomIds += cleanId
+        }
+        unreadChatCountsByRoom.keys.forEach { rawId ->
+            val cleanId = rawId.trim()
+            if (cleanId.isNotEmpty()) targetRoomIds += cleanId
+        }
+        roomMessagesByRoom.keys.forEach { rawId ->
+            val cleanId = rawId.trim()
+            if (cleanId.isNotEmpty()) targetRoomIds += cleanId
+        }
+        chatReadMillisByRoom.keys.forEach { rawId ->
+            val cleanId = rawId.trim()
+            if (cleanId.isNotEmpty()) targetRoomIds += cleanId
+        }
+
+        val safeNowMillis = nowMillis.coerceAtLeast(0L)
+        if (targetRoomIds.isNotEmpty()) {
+            val updatedMap = chatReadMillisByRoom.toMutableMap()
+            var changed = false
+            targetRoomIds.forEach { cleanRoomId ->
+                val previous = updatedMap[cleanRoomId] ?: 0L
+                val cachedLatest = roomMessagesByRoom[cleanRoomId]
+                    ?.maxOfOrNull { it.createdAtMillis }
+                    ?.coerceAtLeast(0L)
+                    ?: 0L
+                val targetMillis = maxOf(previous, safeNowMillis, cachedLatest)
+                if (targetMillis > previous) {
+                    updatedMap[cleanRoomId] = targetMillis
+                    changed = true
+                }
+            }
+            if (changed) {
+                chatReadMillisByRoom = updatedMap
+                if (context != null) {
+                    RealtimeBadgePrefs.saveChatReadMap(context, cleanUid, chatReadMillisByRoom)
+                }
+            }
+            if (context != null) {
+                targetRoomIds.forEach { cleanRoomId ->
+                    RealtimeSystemNotifier.cancelChatNotification(context, cleanRoomId)
+                }
+            }
+        }
+
+        unreadChatCountsByRoom = emptyMap()
+        unreadChatCount = 0
+        recomputeChatBadgesLocked(cleanUid)
+    }
+
     fun unreadCountForRoom(userId: String?, roomId: String): Int {
         val cleanUid = userId?.trim().orEmpty()
         if (cleanUid.isEmpty() || activeUserId != cleanUid) return 0

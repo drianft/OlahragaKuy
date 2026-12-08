@@ -80,6 +80,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -261,6 +262,39 @@ private val PostAvatarPalette = listOf(
     Color(0xFFF2B84B),
     Color(0xFF7FA7E8),
 )
+
+const val SHORT_TEXT_POST_MAX_LENGTH = 120
+
+data class PostCaptionTypographySpec(
+    val fontSizeSp: Float,
+    val lineHeightSp: Float,
+    val isEmphasizedTextOnly: Boolean,
+)
+
+fun isShortTextOnlyPost(caption: String, imageUrl: String?): Boolean {
+    if (!imageUrl.isNullOrBlank()) return false
+    val trimmed = caption.trim()
+    return trimmed.isNotEmpty() && trimmed.length <= SHORT_TEXT_POST_MAX_LENGTH
+}
+
+fun resolvePostCaptionTypography(
+    caption: String,
+    imageUrl: String?,
+): PostCaptionTypographySpec {
+    return if (isShortTextOnlyPost(caption = caption, imageUrl = imageUrl)) {
+        PostCaptionTypographySpec(
+            fontSizeSp = 15.5f,
+            lineHeightSp = 22f,
+            isEmphasizedTextOnly = true,
+        )
+    } else {
+        PostCaptionTypographySpec(
+            fontSizeSp = 14f,
+            lineHeightSp = 20f,
+            isEmphasizedTextOnly = false,
+        )
+    }
+}
 
 @Composable
 fun HomePostCard(
@@ -539,15 +573,16 @@ fun HomePostCard(
                     }
                 }
 
-                // 2. Caption menempel rapat langsung di bawah Header
+                // 2. Caption menempel rapat langsung di bawah Header (Adaptive Typography)
                 if (post.caption.isNotBlank()) {
+                    val captionSpec = resolvePostCaptionTypography(post.caption, post.imageUrl)
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = post.caption,
                         color = HomeText,
                         fontFamily = Poppins,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
+                        fontSize = captionSpec.fontSizeSp.sp,
+                        lineHeight = captionSpec.lineHeightSp.sp,
                     )
                 }
 
@@ -563,7 +598,7 @@ fun HomePostCard(
                 }
 
                 // 4. Media / Foto Postingan (Rounded 12.dp + border 0.8.dp HomeBlue + max 360.dp)
-                if (post.imageUrl != null) {
+                if (!post.imageUrl.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(8.dp))
                     val mediaShape = RoundedCornerShape(12.dp)
                     val mediaModifier = Modifier
@@ -1381,7 +1416,7 @@ fun ReportPostDialog(
     )
 }
 
-@Preview(name = "HomePostCard Gaya X (Opsi A)", showBackground = true, widthDp = 393, heightDp = 540)
+@Preview(name = "HomePostCard Gaya X (Opsi A)", showBackground = true, widthDp = 393, heightDp = 900)
 @Composable
 private fun HomePostCardXStylePreview() {
     OlahragaKuyTheme {
@@ -1390,7 +1425,7 @@ private fun HomePostCardXStylePreview() {
                 .fillMaxWidth()
                 .background(HomeNavy),
         ) {
-            // 1. Contoh post dengan 1 teman ditandai + 1 topik
+            // 1. Contoh post text-only singkat (Adaptive Typography 15.5.sp / 22.sp)
             HomePostCard(
                 post = PostUiModel(
                     id = "preview-x-1",
@@ -1415,7 +1450,7 @@ private fun HomePostCardXStylePreview() {
                 onShareClick = {},
                 onTaggedFriendClick = { _, _ -> },
             )
-            // 2. Contoh post dengan >= 3 teman ditandai + multi topik
+            // 2. Contoh post bergambar (caption standar 14.sp / 20.sp + media)
             HomePostCard(
                 post = PostUiModel(
                     id = "preview-x-2",
@@ -1426,6 +1461,7 @@ private fun HomePostCardXStylePreview() {
                     time = "4 Des",
                     compactTimeLabel = "4 Des",
                     caption = "Olahraga bareng pagi ini seru banget, semua semangat sampai akhir sesi!",
+                    imageUrl = "preview://local-photo",
                     category = "Foto Orang, Kardio",
                     taggedNames = listOf("Evan", "Farel", "Nadia", "Bima", "Dina"),
                     taggedFriends = listOf(
@@ -1439,12 +1475,13 @@ private fun HomePostCardXStylePreview() {
                     commentsCount = 5L,
                     sharesCount = 2L,
                 ),
+                preparedImage = ColorPainter(HomeBlue),
                 onAction = {},
                 onCommentClick = {},
                 onLikeClick = {},
                 onTaggedFriendClick = { _, _ -> },
             )
-            // 3. Contoh post tanpa topik & tanpa tag teman (tidak ada spacer kosong)
+            // 3. Contoh post text-only panjang (> 120 karakter, kembali ke 14.sp / 20.sp)
             HomePostCard(
                 post = PostUiModel(
                     id = "preview-x-3",
@@ -1454,7 +1491,7 @@ private fun HomePostCardXStylePreview() {
                     authorUsername = "nadia_fit",
                     time = "2 jam yang lalu",
                     compactTimeLabel = "2j",
-                    caption = "Stretching ringan 15 menit setelah kerja, badan langsung lebih lega.",
+                    caption = "Hari ini mulai kebiasaan baru: pemanasan 10 menit, jalan cepat 25 menit, lalu pendinginan dan stretching ringan supaya otot tetap nyaman sepanjang minggu.",
                     likesCount = 4L,
                     commentsCount = 1L,
                 ),

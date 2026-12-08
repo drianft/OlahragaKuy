@@ -971,6 +971,7 @@ fun AuthNavigation(
         composable("search_posts") {
             val activeUid = currentUserUid ?: auth.currentUser?.uid
             val unreadChatCount = RealtimeBadgeStore.unreadChatTotalFor(activeUid)
+            val unreadNotifCount = RealtimeBadgeStore.unreadNotificationTotalFor(activeUid)
             SearchPostScreen(
                 onBack = {
                     if (!navController.popBackStack()) {
@@ -982,6 +983,14 @@ fun AuthNavigation(
                 onTabSelected = navigateToTab,
                 showBackButton = false,
                 unreadChatCount = unreadChatCount,
+                unreadNotificationCount = unreadNotifCount,
+                onProfileClick = navigateToOwnProfile,
+                onNotificationClick = {
+                    navController.navigate("notifications") { launchSingleTop = true }
+                },
+                onCreatePost = {
+                    navController.navigate("create_post") { launchSingleTop = true }
+                },
             )
         }
         composable(
@@ -1036,6 +1045,7 @@ fun AuthNavigation(
                 showBackButton = !openedFromBottomNav,
                 unreadChatCount = unreadChatCount,
                 onSelectTab = navigateToTab,
+                onProfileClick = navigateToOwnProfile,
             )
         }
         composable(

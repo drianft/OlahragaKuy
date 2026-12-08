@@ -1,6 +1,7 @@
 package com.example.olahragakuy.pages.posts
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,19 +18,21 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,7 +49,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.Role
@@ -66,6 +72,7 @@ import com.example.olahragakuy.ui.components.HomeNavTab
 import com.example.olahragakuy.ui.components.HomePostCard
 import com.example.olahragakuy.ui.components.KuyBackIconButton
 import com.example.olahragakuy.ui.components.KuyBottomNavBar
+import com.example.olahragakuy.ui.components.KuyHomeTopBar
 import com.example.olahragakuy.ui.components.KuyUserAvatar
 import com.example.olahragakuy.ui.components.LocalKuyRefresh
 import com.example.olahragakuy.ui.components.addRefreshableSnapshotListener
@@ -80,6 +87,8 @@ import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 
 private val SuggestionCardColor = Color(0xFF0E2238)
+private val SearchPillBgColor = Color(0xFF13263B)
+private val SearchPillBorderColor = Color.White.copy(alpha = 0.12f)
 private val MutedSearchTextColor = Color(0xFF9EB0C7)
 private val SearchDividerColor = Color.White.copy(alpha = 0.10f)
 private val AccountAvatarPalette = listOf(
@@ -90,8 +99,23 @@ private val AccountAvatarPalette = listOf(
 )
 
 enum class SearchSubTab(val label: String) {
-    POSTINGAN("Postingan"),
+    SEMUA("Semua"),
+    TEKS("Teks"),
+    FOTO("Foto"),
     AKUN("Akun"),
+}
+
+/**
+ * Menyaring daftar postingan berdasarkan tab filter Search (`Semua`, `Teks`, `Foto`, `Akun`).
+ */
+fun filterSearchPostsByTab(
+    posts: List<PostUiModel>,
+    tab: SearchSubTab,
+): List<PostUiModel> = when (tab) {
+    SearchSubTab.SEMUA -> posts
+    SearchSubTab.TEKS -> posts.filter { it.imageUrl.isNullOrBlank() }
+    SearchSubTab.FOTO -> posts.filter { !it.imageUrl.isNullOrBlank() }
+    SearchSubTab.AKUN -> emptyList()
 }
 
 /** Item akun ringkas untuk hasil pencarian pada sub-tab `Akun`. */
@@ -170,7 +194,7 @@ private val PreviewSearchPosts = listOf(
         authorUsername = "sayur_olahraga",
         time = "3 jam lalu",
         compactTimeLabel = "3j",
-        caption = "Ayo mulai konsumsi sayur supaya harimu makin sehat",
+        caption = "Ayo mulai konsumsi sayur supaya harimu makin sehat!",
         category = "Makanan Sehat",
         searchKeywords = listOf("makanan sehat", "sayur", "sehat", "sayur_olahraga", "@sayur_olahraga"),
         likesCount = 57L,
@@ -184,9 +208,10 @@ private val PreviewSearchPosts = listOf(
         authorUsername = "manusia.biasa",
         time = "4 jam lalu",
         compactTimeLabel = "4j",
-        caption = "Hari pertama minum susu bulking , semoga konsisten",
-        category = "Makanan Sehat, Bulking",
-        searchKeywords = listOf("makanan sehat", "bulking", "susu", "manusia.biasa"),
+        caption = "Selesai jogging pagi 4 km bareng komunitas, segar banget rasanya.",
+        imageUrl = "preview://local-photo",
+        category = "Lari, Kardio",
+        searchKeywords = listOf("lari", "kardio", "jogging", "manusia.biasa"),
         likesCount = 24L,
         commentsCount = 2L,
         sharesCount = 1L,
@@ -212,9 +237,10 @@ private val PreviewSearchAccounts = listOf(
 )
 
 /**
- * Halaman Pencarian (Tab ke-2 pada Bottom Navbar):
- * - Memisahkan hasil pencarian ke 2 sub-tab: `Postingan` dan `Akun`.
- * - Menampilkan `KuyBottomNavBar` secara *pinned* dengan tab `SEARCH` aktif.
+ * Halaman Pencarian (Tab ke-2 pada Bottom Navbar) bergaya Explore X:
+ * - Top Bar seragam via [KuyHomeTopBar] (Avatar Profil kiri, pill pencarian tengah, Notifikasi kanan).
+ * - 4 tab filter *underline* minimalis: `Semua`, `Teks`, `Foto`, `Akun`.
+ * - FAB `+` Oranye untuk membuat postingan baru.
  */
 @Composable
 fun SearchPostScreen(
@@ -226,8 +252,12 @@ fun SearchPostScreen(
     onTabSelected: (HomeNavTab) -> Unit = {},
     showBackButton: Boolean = false,
     unreadChatCount: Int = 0,
+    unreadNotificationCount: Int = 0,
+    onProfileClick: () -> Unit = {},
+    onNotificationClick: () -> Unit = {},
+    onCreatePost: () -> Unit = {},
     onOpenAccountProfile: ((userId: String, displayName: String) -> Unit)? = null,
-    initialSubTab: SearchSubTab = SearchSubTab.POSTINGAN,
+    initialSubTab: SearchSubTab = SearchSubTab.SEMUA,
 ) {
     val refreshRegistry = LocalKuyRefresh.current
     val isPreview = LocalInspectionMode.current
@@ -307,11 +337,13 @@ fun SearchPostScreen(
     }
 
     val currentUser = remember(isPreview) { if (isPreview) null else currentUserOrNull() }
+    val activeUid = currentUser?.uid.orEmpty()
     val openProfile = onOpenAccountProfile ?: onUserProfileClick
     val liveProfiles by LiveUserProfileCache.profiles.collectAsState()
 
-    val postProfileUids = remember(posts) {
+    val profileUidsToLoad = remember(posts, activeUid) {
         buildList {
+            if (activeUid.isNotBlank()) add(activeUid)
             posts.forEach { post ->
                 if (post.authorId.isNotBlank()) add(post.authorId)
                 post.taggedFriends.forEach { friend ->
@@ -321,10 +353,25 @@ fun SearchPostScreen(
         }.distinct()
     }
 
-    LaunchedEffect(isPreview, postProfileUids) {
-        if (!isPreview && postProfileUids.isNotEmpty()) {
-            LiveUserProfileCache.ensureLoaded(postProfileUids)
+    LaunchedEffect(isPreview, profileUidsToLoad) {
+        if (!isPreview && profileUidsToLoad.isNotEmpty()) {
+            LiveUserProfileCache.ensureLoaded(profileUidsToLoad)
         }
+    }
+
+    val currentUserLiveProfile = liveProfiles[activeUid]
+    val currentUserDisplayName = if (isPreview) {
+        "Budi Siregar"
+    } else {
+        currentUserLiveProfile?.displayName?.trim()?.takeIf { it.isNotEmpty() }
+            ?: currentUser?.displayName?.trim()?.takeIf { it.isNotEmpty() }
+            ?: currentUser.resolveDisplayName("")
+    }
+    val currentUserPhotoUrl = if (isPreview) {
+        null
+    } else {
+        currentUserLiveProfile?.photoUrl?.trim()?.takeIf { it.isNotEmpty() }
+            ?: currentUser?.photoUrl?.toString()?.trim()?.takeIf { it.isNotEmpty() }
     }
 
     val effectivePosts = posts.map {
@@ -333,8 +380,9 @@ fun SearchPostScreen(
     val suggestions = remember(effectivePosts, query) {
         suggestPostQueries(effectivePosts, query)
     }
-    val filteredPosts = remember(effectivePosts, query) {
-        effectivePosts.filter { matchesPostQuery(it, query) }
+    val filteredPosts = remember(effectivePosts, query, selectedSubTab) {
+        val matchedByQuery = effectivePosts.filter { matchesPostQuery(it, query) }
+        filterSearchPostsByTab(matchedByQuery, selectedSubTab)
     }
     val filteredAccounts = remember(accounts, query) {
         filterSearchAccounts(accounts, query)
@@ -354,19 +402,19 @@ fun SearchPostScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(HomeNavy)
-                    .statusBarsPadding(),
+                    .background(HomeNavy),
             ) {
                 if (showBackButton) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 8.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+                            .statusBarsPadding()
+                            .padding(start = 8.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         KuyBackIconButton(onClick = onBack)
-                        SearchTabInputField(
+                        SearchTopBarPillInput(
                             query = query,
                             onQueryChange = { newValue ->
                                 query = newValue
@@ -375,36 +423,33 @@ fun SearchPostScreen(
                                 }
                             },
                             onSearch = { runSearch(query) },
-                            placeholder = if (selectedSubTab == SearchSubTab.AKUN) {
-                                "Cari nama atau @username..."
-                            } else {
-                                "Cari postingan, topik, atau @username..."
-                            },
                             modifier = Modifier.weight(1f),
                         )
                     }
                 } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp),
-                    ) {
-                        SearchTabInputField(
-                            query = query,
-                            onQueryChange = { newValue ->
-                                query = newValue
-                                if (newValue.isNotBlank()) {
-                                    showResults = true
-                                }
-                            },
-                            onSearch = { runSearch(query) },
-                            placeholder = if (selectedSubTab == SearchSubTab.AKUN) {
-                                "Cari nama atau @username..."
-                            } else {
-                                "Cari postingan, topik, atau @username..."
-                            },
-                        )
-                    }
+                    KuyHomeTopBar(
+                        userAvatarUrl = currentUserPhotoUrl,
+                        userDisplayName = currentUserDisplayName,
+                        unreadNotificationCount = unreadNotificationCount,
+                        showStreak = false,
+                        showBottomDivider = false,
+                        expandCenterContent = true,
+                        onProfileClick = onProfileClick,
+                        onNotificationClick = onNotificationClick,
+                        centerContent = {
+                            SearchTopBarPillInput(
+                                query = query,
+                                onQueryChange = { newValue ->
+                                    query = newValue
+                                    if (newValue.isNotBlank()) {
+                                        showResults = true
+                                    }
+                                },
+                                onSearch = { runSearch(query) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        },
+                    )
                 }
 
                 SearchSubTabRow(
@@ -412,6 +457,25 @@ fun SearchPostScreen(
                     onSelectSubTab = { selectedSubTab = it },
                 )
                 HorizontalDivider(thickness = 0.8.dp, color = SearchDividerColor)
+            }
+        },
+        floatingActionButton = {
+            if (!showBackButton) {
+                FloatingActionButton(
+                    onClick = onCreatePost,
+                    shape = CircleShape,
+                    containerColor = HomeOrange,
+                    contentColor = Color.White,
+                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp),
+                    modifier = Modifier.size(56.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "Buat Postingan",
+                        tint = Color.White,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
             }
         },
         bottomBar = {
@@ -423,21 +487,20 @@ fun SearchPostScreen(
         },
     ) { insets ->
         when (selectedSubTab) {
-            SearchSubTab.POSTINGAN -> {
+            SearchSubTab.SEMUA, SearchSubTab.TEKS, SearchSubTab.FOTO -> {
                 val showSuggestionBox = !showResults && query.isBlank() && suggestions.isNotEmpty()
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(insets),
-                    contentPadding = PaddingValues(top = 10.dp, bottom = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(top = 6.dp, bottom = 88.dp),
                 ) {
                     if (showSuggestionBox) {
                         item(key = "search_suggestions") {
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                                    .padding(horizontal = 16.dp, vertical = 6.dp),
                                 shape = RoundedCornerShape(16.dp),
                                 color = SuggestionCardColor,
                                 contentColor = HomeText,
@@ -501,13 +564,27 @@ fun SearchPostScreen(
                             }
                         }
                         filteredPosts.isEmpty() -> item(key = "posts_empty") {
-                            SearchEmptyState(
-                                message = if (query.isBlank()) {
+                            val trimmedQuery = query.trim()
+                            val emptyMessage = when (selectedSubTab) {
+                                SearchSubTab.TEKS -> if (trimmedQuery.isEmpty()) {
+                                    "Belum ada postingan teks untuk ditampilkan."
+                                } else {
+                                    "Tidak ada postingan teks yang cocok dengan \"$trimmedQuery\"."
+                                }
+                                SearchSubTab.FOTO -> if (trimmedQuery.isEmpty()) {
+                                    "Belum ada postingan foto untuk ditampilkan."
+                                } else {
+                                    "Tidak ada postingan foto yang cocok dengan \"$trimmedQuery\"."
+                                }
+                                else -> if (trimmedQuery.isEmpty()) {
                                     "Belum ada postingan untuk ditampilkan."
                                 } else {
-                                    "Tidak ada postingan yang cocok dengan \"${query.trim()}\"."
-                                },
-                                showReset = query.isNotBlank(),
+                                    "Tidak ada postingan yang cocok dengan \"$trimmedQuery\"."
+                                }
+                            }
+                            SearchEmptyState(
+                                message = emptyMessage,
+                                showReset = trimmedQuery.isNotEmpty(),
                                 onReset = {
                                     query = ""
                                     showResults = false
@@ -518,6 +595,11 @@ fun SearchPostScreen(
                             HomePostCard(
                                 post = post,
                                 isLiked = currentUser?.uid != null && currentUser.uid in post.likedByIds,
+                                preparedImage = if (isPreview && !post.imageUrl.isNullOrBlank()) {
+                                    ColorPainter(HomeBlue)
+                                } else {
+                                    null
+                                },
                                 onLikeClick = {
                                     togglePostLike(
                                         post = post,
@@ -540,7 +622,7 @@ fun SearchPostScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(insets),
-                    contentPadding = PaddingValues(top = 6.dp, bottom = 16.dp),
+                    contentPadding = PaddingValues(top = 6.dp, bottom = 88.dp),
                 ) {
                     when {
                         accountsLoading -> item(key = "accounts_loading") {
@@ -622,68 +704,78 @@ fun SearchPostScreen(
 }
 
 @Composable
-private fun SearchTabInputField(
+private fun SearchTopBarPillInput(
     query: String,
     onQueryChange: (String) -> Unit,
     onSearch: () -> Unit,
-    placeholder: String,
     modifier: Modifier = Modifier,
 ) {
-    OutlinedTextField(
-        value = query,
-        onValueChange = onQueryChange,
-        modifier = modifier.fillMaxWidth(),
-        singleLine = true,
-        shape = RoundedCornerShape(14.dp),
-        textStyle = TextStyle(
-            color = HomeText,
-            fontFamily = Poppins,
-            fontSize = 13.sp,
-        ),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-        placeholder = {
-            Text(
-                text = placeholder,
-                color = MutedSearchTextColor,
+    Row(
+        modifier = modifier
+            .height(38.dp)
+            .clip(CircleShape)
+            .background(SearchPillBgColor)
+            .border(0.8.dp, SearchPillBorderColor, CircleShape)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Search,
+            contentDescription = "Cari",
+            tint = MutedSearchTextColor,
+            modifier = Modifier.size(18.dp),
+        )
+        BasicTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            singleLine = true,
+            textStyle = TextStyle(
+                color = HomeText,
                 fontFamily = Poppins,
                 fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-        leadingIcon = {
-            Icon(
-                imageVector = Icons.Outlined.Search,
-                contentDescription = "Cari",
-                tint = MutedSearchTextColor,
-                modifier = Modifier.size(20.dp),
-            )
-        },
-        trailingIcon = if (query.isNotEmpty()) {
-            {
-                IconButton(onClick = { onQueryChange("") }) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = "Hapus pencarian",
-                        tint = MutedSearchTextColor,
-                        modifier = Modifier.size(18.dp),
-                    )
+            ),
+            cursorBrush = SolidColor(HomeOrange),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+            modifier = Modifier.weight(1f),
+            decorationBox = { innerTextField ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = "Cari di OlahragaKuy",
+                            color = MutedSearchTextColor,
+                            fontFamily = Poppins,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    innerTextField()
                 }
+            },
+        )
+        if (query.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = "Hapus pencarian",
+                        onClick = { onQueryChange("") },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Hapus pencarian",
+                    tint = MutedSearchTextColor,
+                    modifier = Modifier.size(16.dp),
+                )
             }
-        } else {
-            null
-        },
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = HomeBlue.copy(alpha = 0.35f),
-            unfocusedContainerColor = HomeBlue.copy(alpha = 0.25f),
-            focusedBorderColor = HomeOrange,
-            unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
-            cursorColor = HomeOrange,
-            focusedTextColor = HomeText,
-            unfocusedTextColor = HomeText,
-        ),
-    )
+        }
+    }
 }
 
 @Composable
@@ -703,7 +795,7 @@ private fun SearchSubTabRow(
                 modifier = Modifier
                     .weight(1f)
                     .clickable(role = Role.Tab) { onSelectSubTab(tab) }
-                    .padding(top = 10.dp),
+                    .padding(top = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
@@ -711,7 +803,7 @@ private fun SearchSubTabRow(
                     color = if (selected) Color.White else MutedSearchTextColor,
                     fontFamily = Poppins,
                     fontSize = 13.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1,
                 )
                 Spacer(modifier = Modifier.height(8.dp))
@@ -719,10 +811,8 @@ private fun SearchSubTabRow(
                     modifier = Modifier
                         .fillMaxWidth(0.55f)
                         .height(2.5.dp)
-                        .background(
-                            color = if (selected) HomeOrange else Color.Transparent,
-                            shape = RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp),
-                        ),
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (selected) HomeOrange else Color.Transparent),
                 )
             }
         }
@@ -812,25 +902,30 @@ private fun SearchEmptyState(
     }
 }
 
-@Preview(name = "Search Tab - Postingan", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Search Ala X - Semua", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
-private fun SearchPostinganTabPreview() {
+private fun SearchSemuaTabPreview() {
     OlahragaKuyTheme {
         SearchPostScreen(
             onBack = {},
-            initialSubTab = SearchSubTab.POSTINGAN,
+            initialShowResults = true,
+            initialSubTab = SearchSubTab.SEMUA,
+            unreadNotificationCount = 3,
+            unreadChatCount = 2,
         )
     }
 }
 
-@Preview(name = "Search Tab - Akun", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Search Ala X - Akun", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun SearchAkunTabPreview() {
     OlahragaKuyTheme {
         SearchPostScreen(
             onBack = {},
             initialQuery = "Budi",
+            initialShowResults = true,
             initialSubTab = SearchSubTab.AKUN,
+            unreadNotificationCount = 1,
             unreadChatCount = 2,
         )
     }

@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.HorizontalDivider
@@ -77,6 +78,14 @@ import com.example.olahragakuy.ui.theme.Poppins
 private val UnreadBadgeRed = Color(0xFFEF4444)
 private val MutedNavIconColor = Color(0xFF8EA4BD)
 private val NavDividerColor = Color.White.copy(alpha = 0.12f)
+private val TopBarOpticalEdgeInset = 16.dp
+private val TopBarTouchTargetSize = 40.dp
+private val TopBarAvatarSize = 30.dp
+private val TopBarNotifIconSize = 24.dp
+private val TopBarAvatarStartInset =
+    TopBarOpticalEdgeInset - (TopBarTouchTargetSize - TopBarAvatarSize) / 2
+private val TopBarDefaultNotifEndInset =
+    TopBarOpticalEdgeInset - (TopBarTouchTargetSize - TopBarNotifIconSize) / 2
 
 /** Tinggi konten Bottom Navigation Bar (di luar inset `navigationBarsPadding`). */
 val KuyBottomNavHeight = 54.dp
@@ -252,6 +261,10 @@ fun KuyHomeTopBar(
     unreadNotificationCount: Int = 0,
     isScrolledOverFeed: Boolean = false,
     showStreak: Boolean = true,
+    showBottomDivider: Boolean = true,
+    expandCenterContent: Boolean = false,
+    centerContent: (@Composable () -> Unit)? = null,
+    trailingContent: (@Composable RowScope.() -> Unit)? = null,
     onProfileClick: () -> Unit = {},
     onStreakClick: () -> Unit = {},
     onNotificationClick: () -> Unit = {},
@@ -262,6 +275,11 @@ fun KuyHomeTopBar(
     val safeStreakCount = streakCount.coerceAtLeast(0)
     val streakActive = safeStreakCount >= 1
     val notifBadgeText = formatBadgeCount(unreadNotificationCount)
+    val trailingEndInset = if (trailingContent == null) {
+        TopBarDefaultNotifEndInset
+    } else {
+        TopBarOpticalEdgeInset
+    }
     val frostedProgress by animateFloatAsState(
         targetValue = if (isScrolledOverFeed) 1f else 0f,
         animationSpec = tween(durationMillis = 200),
@@ -285,113 +303,216 @@ fun KuyHomeTopBar(
             .background(topBarBrush)
             .statusBarsPadding(),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(KuyHomeTopBarHeight)
-                .padding(horizontal = 16.dp),
-        ) {
-            // Kiri: Avatar profil user bulat (30.dp) menuju halaman Profil sendiri.
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = onProfileClick)
-                    .semantics { contentDescription = "Profil" },
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                KuyUserAvatar(
-                    name = userDisplayName.trim().ifEmpty { "P" },
-                    size = 30.dp,
-                    fontSize = 13.sp,
-                    photoUrl = userAvatarUrl,
-                )
-            }
-
-            // Tengah (exact center): Logo grafis OlahragaKuy.
-            Image(
-                painter = painterResource(R.drawable.logo_olahragakuy_1),
-                contentDescription = "OlahragaKUY",
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .height(32.dp),
-                contentScale = ContentScale.Fit,
-            )
-
-            // Kanan: Mini Pill Streak (opsional) + Ikon Notifikasi.
+        if (expandCenterContent) {
             Row(
-                modifier = Modifier.align(Alignment.CenterEnd),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(KuyHomeTopBarHeight)
+                    .padding(start = TopBarAvatarStartInset, end = trailingEndInset),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                if (showStreak) {
-                    Surface(
-                        onClick = onStreakClick,
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (streakActive) HomeBlue.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.06f),
-                        border = BorderStroke(
-                            width = 0.8.dp,
-                            color = if (streakActive) HomeOrange.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.14f),
-                        ),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.LocalFireDepartment,
-                                contentDescription = "Streak $safeStreakCount hari",
-                                tint = if (streakActive) HomeOrange else MutedNavIconColor,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = safeStreakCount.toString(),
-                                color = if (streakActive) Color.White else MutedNavIconColor,
-                                fontFamily = Poppins,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                            )
-                        }
+                KuyTopBarProfileAvatarButton(
+                    userDisplayName = userDisplayName,
+                    userAvatarUrl = userAvatarUrl,
+                    onProfileClick = onProfileClick,
+                )
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (centerContent != null) {
+                        centerContent()
+                    } else {
+                        KuyTopBarDefaultLogo()
                     }
                 }
 
-                Box(
-                    modifier = Modifier.size(40.dp),
-                    contentAlignment = Alignment.Center,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .clip(CircleShape)
-                            .clickable(role = Role.Button, onClick = onNotificationClick),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Notifications,
-                            contentDescription = if (notifBadgeText != null) {
-                                "Notifikasi ($notifBadgeText baru)"
-                            } else {
-                                "Notifikasi"
-                            },
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp),
+                    if (trailingContent != null) {
+                        trailingContent()
+                    } else {
+                        KuyTopBarDefaultTrailing(
+                            showStreak = showStreak,
+                            safeStreakCount = safeStreakCount,
+                            streakActive = streakActive,
+                            notifBadgeText = notifBadgeText,
+                            onStreakClick = onStreakClick,
+                            onNotificationClick = onNotificationClick,
                         )
                     }
-                    if (notifBadgeText != null) {
-                        UnreadCountBadge(
-                            text = notifBadgeText,
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 3.dp, end = 2.dp),
+                }
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(KuyHomeTopBarHeight),
+            ) {
+                // Kiri: inset 11.dp agar tepi optik Avatar (30.dp di dalam 40.dp) presisi 16.dp.
+                KuyTopBarProfileAvatarButton(
+                    userDisplayName = userDisplayName,
+                    userAvatarUrl = userAvatarUrl,
+                    onProfileClick = onProfileClick,
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = TopBarAvatarStartInset),
+                )
+
+                // Tengah absolut layar tanpa tergeser oleh selisih inset kiri dan kanan.
+                Box(
+                    modifier = Modifier.align(Alignment.Center),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (centerContent != null) {
+                        centerContent()
+                    } else {
+                        KuyTopBarDefaultLogo()
+                    }
+                }
+
+                // Kanan: 8.dp untuk ikon default (optik 16.dp) atau 16.dp untuk custom trailing.
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = trailingEndInset),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    if (trailingContent != null) {
+                        trailingContent()
+                    } else {
+                        KuyTopBarDefaultTrailing(
+                            showStreak = showStreak,
+                            safeStreakCount = safeStreakCount,
+                            streakActive = streakActive,
+                            notifBadgeText = notifBadgeText,
+                            onStreakClick = onStreakClick,
+                            onNotificationClick = onNotificationClick,
                         )
                     }
                 }
             }
         }
-        HorizontalDivider(thickness = 0.8.dp, color = bottomDividerColor)
+        if (showBottomDivider) {
+            HorizontalDivider(thickness = 0.8.dp, color = bottomDividerColor)
+        }
+    }
+}
+
+@Composable
+private fun KuyTopBarProfileAvatarButton(
+    userDisplayName: String,
+    userAvatarUrl: String?,
+    onProfileClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(TopBarTouchTargetSize)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onProfileClick)
+            .semantics { contentDescription = "Profil" },
+        contentAlignment = Alignment.Center,
+    ) {
+        KuyUserAvatar(
+            name = userDisplayName.trim().ifEmpty { "P" },
+            size = TopBarAvatarSize,
+            fontSize = 13.sp,
+            photoUrl = userAvatarUrl,
+        )
+    }
+}
+
+@Composable
+private fun KuyTopBarDefaultLogo(
+    modifier: Modifier = Modifier,
+) {
+    Image(
+        painter = painterResource(R.drawable.logo_olahragakuy_1),
+        contentDescription = "OlahragaKUY",
+        modifier = modifier.height(32.dp),
+        contentScale = ContentScale.Fit,
+    )
+}
+
+@Composable
+private fun KuyTopBarDefaultTrailing(
+    showStreak: Boolean,
+    safeStreakCount: Int,
+    streakActive: Boolean,
+    notifBadgeText: String?,
+    onStreakClick: () -> Unit,
+    onNotificationClick: () -> Unit,
+) {
+    if (showStreak) {
+        Surface(
+            onClick = onStreakClick,
+            shape = RoundedCornerShape(999.dp),
+            color = if (streakActive) HomeBlue.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.06f),
+            border = BorderStroke(
+                width = 0.8.dp,
+                color = if (streakActive) HomeOrange.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.14f),
+            ),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.LocalFireDepartment,
+                    contentDescription = "Streak $safeStreakCount hari",
+                    tint = if (streakActive) HomeOrange else MutedNavIconColor,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = safeStreakCount.toString(),
+                    color = if (streakActive) Color.White else MutedNavIconColor,
+                    fontFamily = Poppins,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier.size(TopBarTouchTargetSize),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClick = onNotificationClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Notifications,
+                contentDescription = if (notifBadgeText != null) {
+                    "Notifikasi ($notifBadgeText baru)"
+                } else {
+                    "Notifikasi"
+                },
+                tint = Color.White,
+                modifier = Modifier.size(TopBarNotifIconSize),
+            )
+        }
+        if (notifBadgeText != null) {
+            UnreadCountBadge(
+                text = notifBadgeText,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 3.dp, end = 2.dp),
+            )
+        }
     }
 }
 
@@ -586,6 +707,102 @@ private fun KuyHomeTopBarWithoutStreakPreview() {
             userDisplayName = "Budi Siregar",
             unreadNotificationCount = 4,
             showStreak = false,
+        )
+    }
+}
+
+@Preview(name = "Top Bar Search (Pill Tengah)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun KuyHomeTopBarSearchPreview() {
+    OlahragaKuyTheme {
+        KuyHomeTopBar(
+            userDisplayName = "Budi Siregar",
+            unreadNotificationCount = 2,
+            showStreak = false,
+            showBottomDivider = false,
+            expandCenterContent = true,
+            centerContent = {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = HomeBlue.copy(alpha = 0.42f),
+                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.12f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(36.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = null,
+                            tint = MutedNavIconColor,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "Cari postingan, topik, @akun",
+                            color = MutedNavIconColor,
+                            fontFamily = Poppins,
+                            fontSize = 12.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            },
+        )
+    }
+}
+
+@Preview(name = "Top Bar Pesan (Dropdown Kanan)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun KuyHomeTopBarChatPreview() {
+    OlahragaKuyTheme {
+        KuyHomeTopBar(
+            userDisplayName = "Budi Siregar",
+            centerContent = {
+                Text(
+                    text = "Pesan",
+                    color = Color.White,
+                    fontFamily = Poppins,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            },
+            trailingContent = {
+                Surface(
+                    onClick = {},
+                    shape = RoundedCornerShape(999.dp),
+                    color = HomeBlue.copy(alpha = 0.45f),
+                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.16f)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "Semua",
+                            color = Color.White,
+                            fontFamily = Poppins,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Filter kategori pesan",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            },
         )
     }
 }
