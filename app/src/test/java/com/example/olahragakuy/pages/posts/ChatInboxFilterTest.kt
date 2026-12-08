@@ -262,4 +262,348 @@ class ChatInboxFilterTest {
         assertTrue(canSubmitNewCommunity("  Komunitas Lari Pagi  ", oneMember))
         assertTrue(canSubmitNewCommunity("a".repeat(COMMUNITY_NAME_MAX_LENGTH), oneMember))
     }
+
+    @Test
+    fun filterInboxChatRoomsHidesSelfDeletedDirectRoomAcrossAllDirectCategories() {
+        val deletedFollowedDm = followedDm.copy(
+            updatedAtMillis = 5_000L,
+            myDeletedAtMillis = 5_000L,
+        )
+        val deletedRequestDm = requestDm.copy(
+            updatedAtMillis = 4_000L,
+            myDeletedAtMillis = 6_000L,
+        )
+        val rooms = listOf(deletedFollowedDm, deletedRequestDm, communityRoom)
+        val followedIds = setOf("uid_followed")
+        val unreadCounts = mapOf(
+            deletedFollowedDm.id to 3,
+            deletedRequestDm.id to 2,
+            communityRoom.id to 1,
+        )
+
+        val allResult = filterInboxChatRooms(
+            rooms = rooms,
+            filter = ChatInboxFilter.ALL,
+            query = "",
+            currentUserId = currentUid,
+            followedUserIds = followedIds,
+            unreadCountsByRoom = unreadCounts,
+        )
+        val unreadResult = filterInboxChatRooms(
+            rooms = rooms,
+            filter = ChatInboxFilter.UNREAD,
+            query = "",
+            currentUserId = currentUid,
+            followedUserIds = followedIds,
+            unreadCountsByRoom = unreadCounts,
+        )
+        val directResult = filterInboxChatRooms(
+            rooms = rooms,
+            filter = ChatInboxFilter.DIRECT,
+            query = "",
+            currentUserId = currentUid,
+            followedUserIds = followedIds,
+            unreadCountsByRoom = unreadCounts,
+        )
+        val requestsResult = filterInboxChatRooms(
+            rooms = rooms,
+            filter = ChatInboxFilter.REQUESTS,
+            query = "",
+            currentUserId = currentUid,
+            followedUserIds = followedIds,
+            unreadCountsByRoom = unreadCounts,
+        )
+
+        assertEquals(listOf(communityRoom.id), allResult.map { it.id })
+        assertEquals(listOf(communityRoom.id), unreadResult.map { it.id })
+        assertTrue(directResult.isEmpty())
+        assertTrue(requestsResult.isEmpty())
+    }
+
+    @Test
+    fun filterInboxChatRoomsShowsPreviouslyDeletedDirectRoomAgainWhenNewerMessageArrives() {
+        val revivedDm = followedDm.copy(
+            updatedAtMillis = 9_500L,
+            myDeletedAtMillis = 5_000L,
+        )
+        val stillHiddenDm = requestDm.copy(
+            updatedAtMillis = 5_000L,
+            myDeletedAtMillis = 5_000L,
+        )
+
+        val directResult = filterInboxChatRooms(
+            rooms = listOf(revivedDm, stillHiddenDm),
+            filter = ChatInboxFilter.DIRECT,
+            query = "",
+            currentUserId = currentUid,
+            followedUserIds = setOf("uid_followed"),
+            unreadCountsByRoom = emptyMap(),
+        )
+
+        assertEquals(listOf(revivedDm.id), directResult.map { it.id })
+    }
+
+    @Test
+    fun filterInboxChatRoomsAlwaysKeepsCommunityVisibleEvenWhenMyDeletedAtMillisIsPositive() {
+        val groupWithStaleDeletedTs = communityRoom.copy(
+            updatedAtMillis = 1_000L,
+            myDeletedAtMillis = 9_000L,
+        )
+
+        val allResult = filterInboxChatRooms(
+            rooms = listOf(groupWithStaleDeletedTs),
+            filter = ChatInboxFilter.ALL,
+            query = "",
+            currentUserId = currentUid,
+            followedUserIds = emptySet(),
+            unreadCountsByRoom = emptyMap(),
+        )
+        val groupResult = filterInboxChatRooms(
+            rooms = listOf(groupWithStaleDeletedTs),
+            filter = ChatInboxFilter.GROUPS,
+            query = "",
+            currentUserId = currentUid,
+            followedUserIds = emptySet(),
+            unreadCountsByRoom = emptyMap(),
+        )
+
+        assertEquals(listOf(communityRoom.id), allResult.map { it.id })
+        assertEquals(listOf(communityRoom.id), groupResult.map { it.id })
+    }
+
+    @Test
+    fun buildChatRoomFirestorePayloadSeparatesDirectAndCommunityGovernanceFields() {
+        val dmPayload = buildChatRoomFirestorePayload(
+            name = "KenanganTerindah",
+            isGroup = false,
+            statusOrMembers = "Akun diikuti",
+            lastMessage = "Halo!",
+            dateLabel = "10:15",
+            participantIds = listOf(currentUid, "uid_followed"),
+            participantNames = listOf("Anda", "KenanganTerindah"),
+            updatedAt = 12345L,
+            photoUrl = "   ",
+            createdBy = currentUid,
+            adminIds = listOf(currentUid),
+        )
+
+        assertFalse("createdBy" in dmPayload)
+        assertFalse("adminIds" in dmPayload)
+        assertFalse("deletedAtByUser" in dmPayload)
+        assertFalse("photoUrl" in dmPayload)
+        assertEquals(false, dmPayload["isGroup"])
+        assertEquals(listOf(currentUid, "uid_followed"), dmPayload["participantIds"])
+
+        val groupPayload = buildChatRoomFirestorePayload(
+            name = "Komunitas Lari Pagi",
+            isGroup = true,
+            statusOrMembers = "3 anggota",
+            lastMessage = "Yuk lari besok!",
+            dateLabel = "10:20",
+            participantIds = listOf(currentUid, "uid_followed", "uid_stranger"),
+            participantNames = listOf("Budi", "KenanganTerindah", "Raka"),
+            updatedAt = 54321L,
+            photoUrl = "https://res.cloudinary.com/demo/image/upload/community.jpg",
+            createdBy = currentUid,
+            adminIds = listOf(currentUid),
+        )
+
+        assertEquals(true, groupPayload["isGroup"])
+        assertEquals(currentUid, groupPayload["createdBy"])
+        assertEquals(listOf(currentUid), groupPayload["adminIds"])
+        assertEquals(
+            "https://res.cloudinary.com/demo/image/upload/community.jpg",
+            groupPayload["photoUrl"],
+        )
+        assertFalse("deletedAtByUser" in groupPayload)
+    }
+
+    @Test
+    fun buildCommunityMemberRowsSortsCurrentUserThenAdminsThenMembersHydratesProfilesAndHandlesLegacyFallback() {
+        val rows = buildCommunityMemberRows(
+            participantIds = listOf("uid_zara", "uid_budi", currentUid, "uid_andi", "uid_cici"),
+            participantNames = listOf("Zara Lama", "Budi", "Saya", "Andi", "Cici"),
+            adminIds = listOf("uid_zara", "uid_andi"),
+            createdBy = "uid_zara",
+            currentUserId = currentUid,
+            liveProfiles = mapOf(
+                currentUid to LiveAuthorProfile(
+                    uid = currentUid,
+                    displayName = "Rina Aktif",
+                    username = "rina.aktif",
+                    photoUrl = "https://example.com/rina.jpg",
+                ),
+                "uid_zara" to LiveAuthorProfile(
+                    uid = "uid_zara",
+                    displayName = "Zara Live",
+                    username = "zara.live",
+                    photoUrl = "https://example.com/zara.jpg",
+                ),
+            ),
+        )
+
+        // Urutan: akun aktif paling atas -> Admin lain alfabetis (Andi, Zara Live) -> anggota biasa alfabetis (Budi, Cici)
+        assertEquals(
+            listOf(currentUid, "uid_andi", "uid_zara", "uid_budi", "uid_cici"),
+            rows.map { it.uid },
+        )
+        assertTrue(rows[0].isCurrentUser)
+        assertFalse(rows[0].isAdmin)
+        assertEquals("Rina Aktif", rows[0].displayName)
+        assertEquals("rina.aktif", rows[0].username)
+        assertEquals("https://example.com/rina.jpg", rows[0].photoUrl)
+
+        assertTrue(rows[1].isAdmin)
+        assertTrue(rows[2].isAdmin)
+        assertEquals("Zara Live", rows[2].displayName)
+        assertEquals("zara.live", rows[2].username)
+        assertFalse(rows[3].isAdmin)
+        assertFalse(rows[4].isAdmin)
+
+        // Fallback Admin legacy (adminIds kosong & createdBy kosong -> peserta pertama jadi Admin)
+        val legacyRows = buildCommunityMemberRows(
+            participantIds = listOf("uid_first", "uid_second"),
+            participantNames = listOf("Pendiri Lama", "Anggota Kedua"),
+            adminIds = emptyList(),
+            createdBy = "",
+            currentUserId = "uid_second",
+            liveProfiles = emptyMap(),
+        )
+        assertEquals(listOf("uid_second", "uid_first"), legacyRows.map { it.uid })
+        assertFalse(legacyRows[0].isAdmin)
+        assertTrue(legacyRows[0].isCurrentUser)
+        assertTrue(legacyRows[1].isAdmin)
+        assertEquals("Pendiri Lama", legacyRows[1].displayName)
+    }
+
+    @Test
+    fun isLocalChatRoomEligibleForUserStrictlyChecksParticipantIdsAndDirectCanonicalId() {
+        val groupOwnedByAAndB = communityRoom.copy(
+            id = "group_lari_pagi",
+            participantIds = listOf("uid_a", "uid_b"),
+            participantNames = listOf("Akun A", "Akun B"),
+        )
+        val dmBetweenAAndB = followedDm.copy(
+            id = "dm_uid_a_uid_b",
+            participantIds = listOf("uid_a", "uid_b"),
+            otherUserId = "uid_b",
+        )
+        val dmCanonicalOnlyAAndB = followedDm.copy(
+            id = "dm_uid_a_uid_b",
+            participantIds = emptyList(),
+            otherUserId = "",
+        )
+
+        // Komunitas: hanya anggota di participantIds yang lolos (non-anggota / admin luar / pasca-kick ditolak)
+        assertTrue(isLocalChatRoomEligibleForUser(groupOwnedByAAndB, "uid_a"))
+        assertTrue(isLocalChatRoomEligibleForUser(groupOwnedByAAndB, "uid_b"))
+        assertFalse(isLocalChatRoomEligibleForUser(groupOwnedByAAndB, "uid_admin_outsider"))
+        assertFalse(isLocalChatRoomEligibleForUser(groupOwnedByAAndB, "uid_kicked"))
+        assertFalse(isLocalChatRoomEligibleForUser(groupOwnedByAAndB.copy(participantIds = emptyList()), "uid_a"))
+        assertFalse(isLocalChatRoomEligibleForUser(groupOwnedByAAndB, ""))
+        assertFalse(isLocalChatRoomEligibleForUser(groupOwnedByAAndB, "me"))
+
+        // DM: lolos lewat participantIds atau ID kanonis dm_<uidA>_<uidB>, ditolak total untuk akun C/baru
+        assertTrue(isLocalChatRoomEligibleForUser(dmBetweenAAndB, "uid_a"))
+        assertTrue(isLocalChatRoomEligibleForUser(dmBetweenAAndB, "uid_b"))
+        assertTrue(isLocalChatRoomEligibleForUser(dmCanonicalOnlyAAndB, "uid_a"))
+        assertTrue(isLocalChatRoomEligibleForUser(dmCanonicalOnlyAAndB, "uid_b"))
+        assertFalse(isLocalChatRoomEligibleForUser(dmBetweenAAndB, "uid_new_account"))
+        assertFalse(isLocalChatRoomEligibleForUser(dmCanonicalOnlyAAndB, "uid_new_account"))
+    }
+
+    @Test
+    fun filterLocalChatRoomsForUserIsolatesAcrossAccountsAndPrunesKickedOrDeletedGroupsAfterRemoteLoad() {
+        val accountADm = followedDm.copy(
+            id = "dm_uid_a_uid_b",
+            participantIds = listOf("uid_a", "uid_b"),
+            otherUserId = "uid_b",
+        )
+        val accountAGroup = communityRoom.copy(
+            id = "group_alpha",
+            participantIds = listOf("uid_a", "uid_b"),
+        )
+        val accountCActiveGroup = communityRoom.copy(
+            id = "group_charlie_active",
+            participantIds = listOf("uid_c", "uid_d"),
+        )
+        val accountCKickedGroup = communityRoom.copy(
+            id = "group_charlie_kicked",
+            participantIds = listOf("uid_c", "uid_d"),
+        )
+        val accountCDm = requestDm.copy(
+            id = "dm_uid_c_uid_d",
+            participantIds = listOf("uid_c", "uid_d"),
+            otherUserId = "uid_d",
+        )
+        val localCache = listOf(
+            accountADm,
+            accountAGroup,
+            accountCActiveGroup,
+            accountCKickedGroup,
+            accountCDm,
+        )
+
+        // 1. Akun baru (uid_new) tidak boleh melihat DM/Komunitas milik akun A maupun C
+        val forNewAccount = filterLocalChatRoomsForUser(
+            localRooms = localCache,
+            currentUserId = "uid_new",
+            remoteRooms = emptyList(),
+            hasLoadedRemoteRooms = false,
+        )
+        assertTrue(forNewAccount.isEmpty())
+
+        // 2. Sebelum snapshot server tiba (hasLoadedRemoteRooms = false), hanya room milik uid_c yang lolos
+        val forAccountCBeforeSync = filterLocalChatRoomsForUser(
+            localRooms = localCache,
+            currentUserId = "uid_c",
+            remoteRooms = emptyList(),
+            hasLoadedRemoteRooms = false,
+        )
+        assertEquals(
+            listOf(accountCActiveGroup.id, accountCKickedGroup.id, accountCDm.id),
+            forAccountCBeforeSync.map { it.id },
+        )
+
+        // 3. Setelah snapshot server tiba (hasLoadedRemoteRooms = true), grup yang tidak ada di remoteRooms
+        //    (mis. di-kick saat di luar ChatScreen / grup dihapus) langsung terbuang, sementara DM valid tetap dijaga
+        val forAccountCAfterSync = filterLocalChatRoomsForUser(
+            localRooms = localCache,
+            currentUserId = "uid_c",
+            remoteRooms = listOf(accountCActiveGroup),
+            hasLoadedRemoteRooms = true,
+        )
+        assertEquals(
+            listOf(accountCActiveGroup.id, accountCDm.id),
+            forAccountCAfterSync.map { it.id },
+        )
+    }
+
+    @Test
+    fun clearLocalChatSessionCacheEmptiesBothRoomsAndMessages() {
+        clearLocalChatSessionCache()
+        try {
+            LocalChatRooms.add(followedDm)
+            LocalChatRooms.add(communityRoom)
+            LocalChatMessages[followedDm.id] = listOf(
+                ChatMessageUiModel(
+                    id = "m_temp",
+                    senderId = currentUid,
+                    senderName = "Anda",
+                    text = "Halo",
+                    timeText = "10:00",
+                    isFromMe = true,
+                ),
+            )
+            assertFalse(LocalChatRooms.isEmpty())
+            assertFalse(LocalChatMessages.isEmpty())
+
+            clearLocalChatSessionCache()
+
+            assertTrue(LocalChatRooms.isEmpty())
+            assertTrue(LocalChatMessages.isEmpty())
+        } finally {
+            clearLocalChatSessionCache()
+        }
+    }
 }

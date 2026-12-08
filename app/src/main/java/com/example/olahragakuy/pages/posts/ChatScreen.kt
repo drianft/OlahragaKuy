@@ -3,18 +3,21 @@ package com.example.olahragakuy.pages.posts
 import com.example.olahragakuy.ui.components.LocalKuyRefresh
 import com.example.olahragakuy.ui.components.addRefreshableSnapshotListener
 
+import android.util.Log
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,6 +37,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddComment
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -41,6 +46,7 @@ import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MarkChatUnread
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MoveToInbox
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.Search
@@ -49,6 +55,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
@@ -78,14 +85,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
@@ -101,13 +104,11 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.util.Log
 import com.example.olahragakuy.R
 import com.example.olahragakuy.pages.profile.user.LiveAuthorProfile
 import com.example.olahragakuy.pages.profile.user.LiveUserProfileCache
 import com.example.olahragakuy.pages.profile.user.formatUsernameHandle
 import com.example.olahragakuy.pages.venuefinder.VenueChatBridge
-import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.olahragakuy.ui.components.HomeNavTab
 import com.example.olahragakuy.ui.components.KuyBackIconButton
 import com.example.olahragakuy.ui.components.KuyBottomNavBar
@@ -121,9 +122,11 @@ import com.example.olahragakuy.ui.theme.HomeText
 import com.example.olahragakuy.ui.theme.KuyButton
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 import com.example.olahragakuy.ui.theme.Poppins
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
@@ -181,6 +184,10 @@ data class ChatRoomUiModel(
     val otherUserId: String = "",
     val username: String = "",
     val photoUrl: String = "",
+    val createdBy: String = "",
+    val adminIds: List<String> = emptyList(),
+    val updatedAtMillis: Long = 0L,
+    val myDeletedAtMillis: Long = 0L,
 )
 
 private val IncomingBubbleBlue = Color(0xFF4C8EDA)
@@ -371,6 +378,65 @@ val LocalChatRooms = mutableStateListOf<ChatRoomUiModel>()
 val LocalChatMessages = mutableStateMapOf<String, List<ChatMessageUiModel>>()
 
 /**
+ * Mengosongkan seluruh cache ruang obrolan & pesan lokal di memori.
+ * Dipanggil saat pengguna logout atau berganti akun agar data sesi sebelumnya tidak bocor ke akun lain.
+ */
+fun clearLocalChatSessionCache() {
+    LocalChatRooms.clear()
+    LocalChatMessages.clear()
+}
+
+/**
+ * Memastikan ruang obrolan di cache lokal benar-benar dimiliki/diikuti oleh [currentUserId]:
+ * - Jika [currentUserId] tidak valid -> `false`.
+ * - Komunitas (`isGroup == true`): wajib `currentUserId in participantIds` (tanpa fallback nama / role admin).
+ * - DM (`!isGroup`): wajib `currentUserId in participantIds` atau ID kanonis `dm_<uidA>_<uidB>` memuat `currentUserId`.
+ */
+fun isLocalChatRoomEligibleForUser(
+    room: ChatRoomUiModel,
+    currentUserId: String,
+): Boolean {
+    val cleanUid = currentUserId.trim()
+    if (!isValidChatUserUid(cleanUid)) return false
+    val memberIds = sanitizeChatParticipantIds(room.participantIds)
+    return if (room.isGroup) {
+        cleanUid in memberIds
+    } else {
+        cleanUid in memberIds || isDirectRoomIdForUser(room.id, cleanUid)
+    }
+}
+
+/**
+ * Menyaring entri [localRooms] agar hanya memuat ruang obrolan milik [currentUserId].
+ * Jika [hasLoadedRemoteRooms] sudah `true`, setiap Komunitas (`isGroup == true`) hanya dipertahankan
+ * bila `id`-nya masih ada di [remoteRooms] agar komunitas yang sudah ditinggalkan/di-kick/dihapus
+ * tidak pernah hidup kembali dari RAM.
+ */
+fun filterLocalChatRoomsForUser(
+    localRooms: List<ChatRoomUiModel>,
+    currentUserId: String,
+    remoteRooms: List<ChatRoomUiModel>,
+    hasLoadedRemoteRooms: Boolean,
+): List<ChatRoomUiModel> {
+    val remoteGroupIds = if (hasLoadedRemoteRooms) {
+        remoteRooms.asSequence()
+            .filter { it.isGroup }
+            .map { it.id }
+            .toSet()
+    } else {
+        emptySet()
+    }
+    return localRooms.filter { room ->
+        if (!isLocalChatRoomEligibleForUser(room, currentUserId)) return@filter false
+        if (room.isGroup && hasLoadedRemoteRooms) {
+            room.id in remoteGroupIds
+        } else {
+            true
+        }
+    }
+}
+
+/**
  * Memvalidasi bahwa [uid] adalah UID akun pengguna asli, bukan string kosong,
  * placeholder lokal (`me`/`anon`/`friend`), nama tampilan berspasi, ID room (`dm_...`/`group_...`),
  * atau ID sintetis penulis post (`author_...`).
@@ -425,6 +491,10 @@ fun canonicalChatRoomId(
 
 /**
  * Menyusun payload dokumen ruang obrolan pada koleksi [CHAT_COLLECTION] sesuai `firestore.rules`.
+ *
+ * - Hanya menyertakan `photoUrl` bila tidak kosong.
+ * - Untuk Komunitas (`isGroup == true`): menyertakan `createdBy` dan `adminIds` bila valid.
+ * - Untuk DM (`isGroup == false`): tidak pernah menyertakan `createdBy`, `adminIds`, atau `deletedAtByUser`.
  */
 fun buildChatRoomFirestorePayload(
     name: String,
@@ -435,6 +505,9 @@ fun buildChatRoomFirestorePayload(
     participantIds: List<String>,
     participantNames: List<String>,
     updatedAt: Any = FieldValue.serverTimestamp(),
+    photoUrl: String? = null,
+    createdBy: String? = null,
+    adminIds: List<String>? = null,
 ): Map<String, Any> {
     val safeName = name.trim().ifEmpty { if (isGroup) "Grup Olahraga" else "Teman" }.take(100)
     val cleanParticipantIds = sanitizeChatParticipantIds(participantIds)
@@ -442,16 +515,36 @@ fun buildChatRoomFirestorePayload(
         .map { it.trim() }
         .filter { it.isNotEmpty() && !it.equals("Anda", ignoreCase = true) }
         .distinct()
-    return mapOf(
-        "name" to safeName,
-        "isGroup" to isGroup,
-        "statusOrMembers" to statusOrMembers.trim(),
-        "lastMessage" to lastMessage.trim(),
-        "dateLabel" to dateLabel.trim(),
-        "participantIds" to cleanParticipantIds,
-        "participantNames" to cleanParticipantNames,
-        "updatedAt" to updatedAt,
-    )
+    return buildMap {
+        put("name", safeName)
+        put("isGroup", isGroup)
+        put("statusOrMembers", statusOrMembers.trim())
+        put("lastMessage", lastMessage.trim())
+        put("dateLabel", dateLabel.trim())
+        put("participantIds", cleanParticipantIds)
+        put("participantNames", cleanParticipantNames)
+        put("updatedAt", updatedAt)
+        val cleanPhotoUrl = photoUrl?.trim().orEmpty()
+        if (cleanPhotoUrl.isNotEmpty()) {
+            put("photoUrl", cleanPhotoUrl.take(GROUP_PHOTO_URL_MAX_LENGTH))
+        }
+        if (isGroup) {
+            val cleanCreatedBy = createdBy?.trim().orEmpty()
+            if (isValidChatUserUid(cleanCreatedBy)) {
+                put("createdBy", cleanCreatedBy)
+            }
+            val cleanAdminIds = sanitizeChatParticipantIds(adminIds.orEmpty()).let { sanitized ->
+                if (cleanParticipantIds.isNotEmpty()) {
+                    sanitized.filter { it in cleanParticipantIds }
+                } else {
+                    sanitized
+                }
+            }
+            if (cleanAdminIds.isNotEmpty()) {
+                put("adminIds", cleanAdminIds)
+            }
+        }
+    }
 }
 
 /**
@@ -705,6 +798,9 @@ private fun shouldPreferDirectRoom(
             return candidateCanonical
         }
     }
+    if (candidate.updatedAtMillis != currentBest.updatedAtMillis) {
+        return candidate.updatedAtMillis > currentBest.updatedAtMillis
+    }
     return false
 }
 
@@ -773,6 +869,8 @@ fun deduplicateChatRooms(
                 otherUserId = winner.otherUserId.ifBlank { loser.otherUserId },
                 username = winner.username.ifBlank { loser.username },
                 photoUrl = winner.photoUrl.ifBlank { loser.photoUrl },
+                updatedAtMillis = maxOf(winner.updatedAtMillis, loser.updatedAtMillis),
+                myDeletedAtMillis = maxOf(winner.myDeletedAtMillis, loser.myDeletedAtMillis),
             )
         }
     }
@@ -901,6 +999,14 @@ fun filterInboxChatRooms(
     val qWithoutAt = q.removePrefix("@")
     return rooms.filter { room ->
         if (isPlaceholderEmptyDirectRoom(room)) return@filter false
+        if (!isDirectRoomVisibleAfterSelfDelete(
+                isGroup = room.isGroup,
+                updatedAtMillis = room.updatedAtMillis,
+                myDeletedAtMillis = room.myDeletedAtMillis,
+            )
+        ) {
+            return@filter false
+        }
         val matchesFilter = when (filter) {
             ChatInboxFilter.ALL -> true
             ChatInboxFilter.UNREAD -> (unreadCountsByRoom[room.id] ?: 0) > 0
@@ -935,10 +1041,19 @@ fun createGroupChatRoom(
     dateLabel: String = "Baru",
 ): ChatRoomUiModel {
     val cleanName = groupName.trim().ifEmpty { "Grup Olahraga" }
+    val cleanCreatorId = creatorId.trim()
     val displayMembers = listOf("Anda") + selectedFriends.map { it.displayName }
-    val storedMemberNames = (listOf(creatorName) + selectedFriends.map { it.displayName }).distinct()
-    val storedMemberIds = (listOf(creatorId) + selectedFriends.map { it.uid }).filter { it.isNotBlank() }.distinct()
-    val roomId = "group_${cleanName.lowercase().replace(Regex("[^a-z0-9]+"), "_")}_${System.currentTimeMillis()}"
+    val storedMemberNames = (listOf(creatorName) + selectedFriends.map { it.displayName })
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+    val storedMemberIds = (listOf(cleanCreatorId) + selectedFriends.map { it.uid.trim() })
+        .filter { it.isNotBlank() }
+        .distinct()
+    val nowMillis = System.currentTimeMillis()
+    val roomId = "group_${cleanName.lowercase().replace(Regex("[^a-z0-9]+"), "_")}_$nowMillis"
+    val resolvedCreatedBy = cleanCreatorId.takeIf(::isValidChatUserUid).orEmpty()
+    val resolvedAdminIds = if (resolvedCreatedBy.isNotEmpty()) listOf(resolvedCreatedBy) else emptyList()
     return ChatRoomUiModel(
         id = roomId,
         name = cleanName,
@@ -949,7 +1064,25 @@ fun createGroupChatRoom(
         avatarColorHex = 0xFFE05A47L,
         participantIds = storedMemberIds,
         participantNames = storedMemberNames,
+        createdBy = resolvedCreatedBy,
+        adminIds = resolvedAdminIds,
+        updatedAtMillis = nowMillis,
     )
+}
+
+private fun extractSelfDeletedAtMillis(
+    data: Map<String, Any>,
+    currentUserId: String,
+): Long {
+    val cleanUid = currentUserId.trim()
+    if (cleanUid.isEmpty()) return 0L
+    val deletedMap = data["deletedAtByUser"] as? Map<*, *> ?: return 0L
+    return when (val raw = deletedMap[cleanUid]) {
+        is Timestamp -> raw.toDate().time
+        is Date -> raw.time
+        is Number -> raw.toLong().coerceAtLeast(0L)
+        else -> 0L
+    }
 }
 
 /**
@@ -1004,6 +1137,9 @@ fun ChatScreen(
     var selectedRoomId by rememberSaveable {
         mutableStateOf(initialPendingTarget?.roomId ?: initialSelectedRoomId ?: initialDirectRoom?.id)
     }
+    var showGroupInfo by rememberSaveable(selectedRoomId) { mutableStateOf(false) }
+    var deleteDmTarget by remember { mutableStateOf<ChatRoomUiModel?>(null) }
+    var isDeletingDm by remember { mutableStateOf(false) }
     var composeStage by rememberSaveable { mutableStateOf(ChatComposeStage.NONE) }
     var isCreatingCommunity by remember { mutableStateOf(false) }
     var createCommunityError by remember { mutableStateOf<String?>(null) }
@@ -1023,15 +1159,59 @@ fun ChatScreen(
     var followedUserIds by remember {
         mutableStateOf(if (isPreview) setOf("u_kenangan") else emptySet())
     }
-    var remoteRooms by remember {
-        mutableStateOf(if (isPreview) DefaultChatRooms else emptyList())
+    val currentUser = if (isPreview) null else currentUserOrNull()
+    val currentUserId = currentUser?.uid ?: "me"
+    val currentUserName = remember(currentUser?.uid, currentUser?.displayName) {
+        currentUser.resolveDisplayName("Anda")
     }
 
-    val currentUser = remember(isPreview) { if (isPreview) null else currentUserOrNull() }
-    val currentUserId = currentUser?.uid ?: "me"
-    val currentUserName = remember(currentUser) { currentUser.resolveDisplayName("Anda") }
+    var remoteRooms by remember(isPreview, currentUser?.uid) {
+        mutableStateOf(if (isPreview) DefaultChatRooms else emptyList())
+    }
+    var hasLoadedRemoteRooms by remember(currentUser?.uid) { mutableStateOf(false) }
+    var seenRemoteGroupIds by remember(currentUser?.uid) { mutableStateOf<Set<String>>(emptySet()) }
+    var locallyDeletedDirectAtByRoom by remember(currentUser?.uid) {
+        mutableStateOf<Map<String, Long>>(emptyMap())
+    }
+    var lastObservedUserId by remember { mutableStateOf(currentUserId) }
 
     if (!isPreview) {
+        // Isolasi lintas akun: saat currentUserId aktif atau berganti, buang seluruh cache lokal bukan milik akun ini
+        LaunchedEffect(currentUserId) {
+            val ineligibleRoomIds = LocalChatRooms
+                .filterNot { isLocalChatRoomEligibleForUser(it, currentUserId) }
+                .map { it.id }
+                .toSet()
+            if (ineligibleRoomIds.isNotEmpty()) {
+                LocalChatRooms.removeAll { it.id in ineligibleRoomIds }
+                ineligibleRoomIds.forEach { LocalChatMessages.remove(it) }
+            }
+            val orphanMessageRoomIds = LocalChatMessages.keys.filter { msgRoomId ->
+                val matchesLocal = LocalChatRooms.any { it.id == msgRoomId }
+                val matchesDirect = isDirectRoomIdForUser(msgRoomId, currentUserId)
+                !matchesLocal && !matchesDirect
+            }
+            orphanMessageRoomIds.forEach { LocalChatMessages.remove(it) }
+
+            if (pendingVenueRoom != null && !isLocalChatRoomEligibleForUser(pendingVenueRoom!!, currentUserId)) {
+                pendingVenueRoom = null
+            }
+
+            if (lastObservedUserId != currentUserId) {
+                lastObservedUserId = currentUserId
+                remoteRooms = emptyList()
+                hasLoadedRemoteRooms = false
+                seenRemoteGroupIds = emptySet()
+                showGroupInfo = false
+                composeStage = ChatComposeStage.NONE
+                deleteDmTarget = null
+                isDeletingDm = false
+                locallyDeletedDirectAtByRoom = emptyMap()
+                selectedRoomId = initialSelectedRoomId?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: initialDirectRoom?.id
+            }
+        }
+
         LaunchedEffect(initialSelectedRoomId) {
             val targetId = initialSelectedRoomId?.trim().orEmpty()
             if (targetId.isNotEmpty()) {
@@ -1042,9 +1222,11 @@ fun ChatScreen(
         LaunchedEffect(initialSelectedRoomId, initialDirectRoom) {
             if (initialSelectedRoomId == null && initialDirectRoom == null) {
                 VenueChatBridge.consumePendingTarget()?.let { target ->
-                    pendingVenueRoom = target.room
-                    selectedFilter = ChatInboxFilter.ALL
-                    selectedRoomId = target.roomId
+                    if (isLocalChatRoomEligibleForUser(target.room, currentUserId)) {
+                        pendingVenueRoom = target.room
+                        selectedFilter = ChatInboxFilter.ALL
+                        selectedRoomId = target.roomId
+                    }
                 }
             }
         }
@@ -1132,23 +1314,29 @@ fun ChatScreen(
                             return@addRefreshableSnapshotListener
                         }
                         if (snap != null) {
-                            remoteRooms = snap.documents.mapNotNull { doc ->
-                                val data = doc.data.orEmpty()
+                            val parsedRooms = snap.documents.mapNotNull { doc ->
+                                val data = doc.getData(
+                                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                                ).orEmpty()
                                 val rawName = (data["name"] as? String)?.takeIf { it.isNotBlank() }
                                     ?: return@mapNotNull null
                                 val isGroup = (data["isGroup"] as? Boolean) ?: false
                                 val memberIds = sanitizeChatParticipantIds(
                                     (data["participantIds"] as? List<*>)
                                         .orEmpty()
-                                        .mapNotNull { it as? String },
+                                        .filterIsInstance<String>(),
                                 )
                                 val memberNames = (data["participantNames"] as? List<*>)
                                     .orEmpty()
-                                    .mapNotNull { it as? String }
+                                    .filterIsInstance<String>()
 
                                 // Hanya tampilkan room di mana akun aktif benar-benar menjadi peserta
-                                val isParticipant = (isValidChatUserUid(currentUserId) && currentUserId in memberIds) ||
-                                    (!isGroup && isDirectRoomIdForUser(doc.id, currentUserId))
+                                val isParticipant = if (isGroup) {
+                                    isValidChatUserUid(currentUserId) && currentUserId in memberIds
+                                } else {
+                                    (isValidChatUserUid(currentUserId) && currentUserId in memberIds) ||
+                                        isDirectRoomIdForUser(doc.id, currentUserId)
+                                }
                                 if (!isParticipant) return@mapNotNull null
 
                                 val displayName = resolveChatRoomDisplayName(
@@ -1162,12 +1350,29 @@ fun ChatScreen(
                                         it.equals(currentUserName, ignoreCase = true) ||
                                             it.equals("Anda", ignoreCase = true)
                                     }
-                                    (listOf("Anda") + others).joinToString(",")
+                                    if (others.isNotEmpty()) {
+                                        (listOf("Anda") + others).joinToString(",")
+                                    } else {
+                                        (data["statusOrMembers"] as? String)?.takeIf { it.isNotBlank() }
+                                            ?: "${memberIds.size.coerceAtLeast(1)} anggota"
+                                    }
                                 } else {
                                     (data["statusOrMembers"] as? String) ?: "Akun diikuti"
                                 }
                                 val lastMsg = (data["lastMessage"] as? String).orEmpty()
                                 val dateStr = (data["dateLabel"] as? String).orEmpty()
+                                val photoUrl = (data["photoUrl"] as? String)?.trim().orEmpty()
+                                val createdBy = (data["createdBy"] as? String)?.trim().orEmpty()
+                                val adminIds = sanitizeChatParticipantIds(
+                                    (data["adminIds"] as? List<*>)
+                                        .orEmpty()
+                                        .filterIsInstance<String>(),
+                                )
+                                val updatedAtMillis = doc.getTimestamp(
+                                    "updatedAt",
+                                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                                )?.toDate()?.time ?: 0L
+                                val myDeletedAtMillis = extractSelfDeletedAtMillis(data, currentUserId)
                                 val parsedRoom = ChatRoomUiModel(
                                     id = doc.id,
                                     name = displayName,
@@ -1178,6 +1383,11 @@ fun ChatScreen(
                                     avatarColorHex = if (isGroup) 0xFFE05A47L else 0xFF5B7CFAL,
                                     participantIds = memberIds,
                                     participantNames = memberNames,
+                                    photoUrl = photoUrl,
+                                    createdBy = createdBy,
+                                    adminIds = adminIds,
+                                    updatedAtMillis = updatedAtMillis,
+                                    myDeletedAtMillis = myDeletedAtMillis,
                                 )
                                 if (isGroup) {
                                     parsedRoom
@@ -1185,6 +1395,34 @@ fun ChatScreen(
                                     parsedRoom.copy(
                                         otherUserId = extractOtherDirectParticipantUid(parsedRoom, currentUserId),
                                     )
+                                }
+                            }
+                            remoteRooms = parsedRooms
+                            hasLoadedRemoteRooms = true
+                            val currentGroupIds = parsedRooms
+                                .asSequence()
+                                .filter { it.isGroup }
+                                .map { it.id }
+                                .toSet()
+                            if (currentGroupIds.isNotEmpty()) {
+                                seenRemoteGroupIds += currentGroupIds
+                            }
+
+                            // Bersihkan segera cache lokal yang bukan milik user atau grup yang sudah hilang di server
+                            val staleLocalIds = LocalChatRooms
+                                .filter { localRoom ->
+                                    !isLocalChatRoomEligibleForUser(localRoom, currentUserId) ||
+                                        (localRoom.isGroup && localRoom.id !in currentGroupIds)
+                                }
+                                .map { it.id }
+                                .toSet()
+                            if (staleLocalIds.isNotEmpty()) {
+                                LocalChatRooms.removeAll { it.id in staleLocalIds }
+                                staleLocalIds.forEach { staleId ->
+                                    LocalChatMessages.remove(staleId)
+                                    if (pendingVenueRoom?.id == staleId) {
+                                        pendingVenueRoom = null
+                                    }
                                 }
                             }
                         }
@@ -1198,17 +1436,79 @@ fun ChatScreen(
 
     val liveProfiles by LiveUserProfileCache.profiles.collectAsState()
 
+    val eligibleLocalRooms = remember(
+        isPreview,
+        LocalChatRooms.toList(),
+        currentUserId,
+        remoteRooms,
+        hasLoadedRemoteRooms,
+    ) {
+        if (isPreview) {
+            emptyList()
+        } else {
+            filterLocalChatRoomsForUser(
+                localRooms = LocalChatRooms.toList(),
+                currentUserId = currentUserId,
+                remoteRooms = remoteRooms,
+                hasLoadedRemoteRooms = hasLoadedRemoteRooms,
+            )
+        }
+    }
+
+    val eligiblePendingVenueRoom = remember(
+        isPreview,
+        pendingVenueRoom,
+        currentUserId,
+        remoteRooms,
+        hasLoadedRemoteRooms,
+    ) {
+        val candidate = pendingVenueRoom ?: return@remember null
+        if (isPreview) {
+            candidate
+        } else {
+            filterLocalChatRoomsForUser(
+                localRooms = listOf(candidate),
+                currentUserId = currentUserId,
+                remoteRooms = remoteRooms,
+                hasLoadedRemoteRooms = hasLoadedRemoteRooms,
+            ).firstOrNull()
+        }
+    }
+
+    val selectedGroupParticipantIds = remember(
+        remoteRooms,
+        eligibleLocalRooms,
+        eligiblePendingVenueRoom,
+        selectedRoomId,
+    ) {
+        val roomId = selectedRoomId?.trim().orEmpty()
+        if (roomId.isEmpty()) {
+            emptyList()
+        } else {
+            val room = remoteRooms.firstOrNull { it.id == roomId }
+                ?: eligibleLocalRooms.firstOrNull { it.id == roomId }
+                ?: eligiblePendingVenueRoom?.takeIf { it.id == roomId }
+            if (room?.isGroup == true) {
+                sanitizeChatParticipantIds(room.participantIds)
+            } else {
+                emptyList()
+            }
+        }
+    }
+
     val profileUidsToLoad = remember(
         remoteRooms,
-        LocalChatRooms.toList(),
-        pendingVenueRoom,
+        eligibleLocalRooms,
+        eligiblePendingVenueRoom,
         initialDirectRoom,
         followingFriends,
+        selectedGroupParticipantIds,
         currentUserId,
     ) {
         buildList {
             if (isValidChatUserUid(currentUserId)) add(currentUserId)
-            (remoteRooms + LocalChatRooms.toList() + listOfNotNull(pendingVenueRoom, initialDirectRoom))
+            addAll(selectedGroupParticipantIds)
+            (remoteRooms + eligibleLocalRooms + listOfNotNull(eligiblePendingVenueRoom, initialDirectRoom))
                 .forEach { room ->
                     val otherUid = extractOtherDirectParticipantUid(room, currentUserId)
                     if (otherUid.isNotEmpty()) add(otherUid)
@@ -1257,21 +1557,34 @@ fun ChatScreen(
 
     val allRooms = remember(
         isPreview,
-        LocalChatRooms.toList(),
+        eligibleLocalRooms,
         remoteRooms,
         liveProfiles,
         currentUserId,
         initialDirectRoom,
-        pendingVenueRoom,
+        eligiblePendingVenueRoom,
+        locallyDeletedDirectAtByRoom,
     ) {
         if (isPreview) {
             DefaultChatRooms
         } else {
             val combinedHydrated = (
                 remoteRooms +
-                    LocalChatRooms.toList() +
-                    listOfNotNull(pendingVenueRoom, initialDirectRoom)
-                ).map { hydrateChatRoomWithLiveProfiles(it, currentUserId, liveProfiles) }
+                    eligibleLocalRooms +
+                    listOfNotNull(eligiblePendingVenueRoom, initialDirectRoom)
+                ).map { rawRoom ->
+                    val hydrated = hydrateChatRoomWithLiveProfiles(rawRoom, currentUserId, liveProfiles)
+                    if (hydrated.isGroup) {
+                        hydrated
+                    } else {
+                        val localDeletedAt = locallyDeletedDirectAtByRoom[hydrated.id] ?: 0L
+                        if (localDeletedAt > hydrated.myDeletedAtMillis) {
+                            hydrated.copy(myDeletedAtMillis = localDeletedAt)
+                        } else {
+                            hydrated
+                        }
+                    }
+                }
             deduplicateChatRooms(
                 rooms = combinedHydrated,
                 currentUserId = currentUserId,
@@ -1299,20 +1612,100 @@ fun ChatScreen(
         )
     }
 
-    val activeRoom = remember(allRooms, selectedRoomId, initialDirectRoom, pendingVenueRoom, liveProfiles, currentUserId) {
+    val activeRoom = remember(
+        allRooms,
+        selectedRoomId,
+        initialDirectRoom,
+        eligiblePendingVenueRoom,
+        liveProfiles,
+        currentUserId,
+        locallyDeletedDirectAtByRoom,
+    ) {
         val found = allRooms.firstOrNull { it.id == selectedRoomId }
-            ?: pendingVenueRoom?.takeIf { it.id == selectedRoomId }
+            ?: eligiblePendingVenueRoom?.takeIf { it.id == selectedRoomId }
             ?: initialDirectRoom?.takeIf { it.id == selectedRoomId }
-        found?.let { hydrateChatRoomWithLiveProfiles(it, currentUserId, liveProfiles) }
+        found?.let { room ->
+            val hydrated = hydrateChatRoomWithLiveProfiles(room, currentUserId, liveProfiles)
+            if (hydrated.isGroup) {
+                hydrated
+            } else {
+                val localDeletedAt = locallyDeletedDirectAtByRoom[hydrated.id] ?: 0L
+                if (localDeletedAt > hydrated.myDeletedAtMillis) {
+                    hydrated.copy(myDeletedAtMillis = localDeletedAt)
+                } else {
+                    hydrated
+                }
+            }
+        }
     }
 
     val shouldReturnDirectlyOnBack = exitOnDetailBack || returnDirectlyOnBack
 
+    // Deteksi real-time bila pengguna di-kick atau komunitas dihapus (baik saat sedang terbuka maupun dari cache lama)
+    if (!isPreview) {
+        LaunchedEffect(hasLoadedRemoteRooms, remoteRooms, selectedRoomId, seenRemoteGroupIds) {
+            if (!hasLoadedRemoteRooms) return@LaunchedEffect
+            val remoteGroupIds = remoteRooms.asSequence()
+                .filter { it.isGroup }
+                .map { it.id }
+                .toSet()
+            val vanishedSeenGroupIds = seenRemoteGroupIds - remoteGroupIds
+            val staleLocalGroupIds = LocalChatRooms.asSequence()
+                .filter { it.isGroup && it.id !in remoteGroupIds }
+                .map { it.id }
+                .toSet()
+            val removedGroupIds = vanishedSeenGroupIds + staleLocalGroupIds
+
+            if (removedGroupIds.isNotEmpty()) {
+                LocalChatRooms.removeAll { it.isGroup && it.id in removedGroupIds }
+                removedGroupIds.forEach { vanishedId ->
+                    LocalChatMessages.remove(vanishedId)
+                    if (pendingVenueRoom?.id == vanishedId) {
+                        pendingVenueRoom = null
+                    }
+                    RealtimeBadgeStore.clearChatRoomAfterDeleteOrLeave(
+                        userId = currentUserId,
+                        roomId = vanishedId,
+                        context = context,
+                    )
+                }
+                seenRemoteGroupIds = seenRemoteGroupIds - removedGroupIds
+            }
+
+            val activeId = selectedRoomId?.trim().orEmpty()
+            val isActiveRemovedGroup = activeId.isNotEmpty() && (
+                activeId in removedGroupIds ||
+                    (activeId.startsWith("group_") && activeId !in remoteGroupIds)
+                )
+            if (isActiveRemovedGroup) {
+                RealtimeBadgeStore.clearChatRoomAfterDeleteOrLeave(
+                    userId = currentUserId,
+                    roomId = activeId,
+                    context = context,
+                )
+                showGroupInfo = false
+                val feedback = "Kamu tidak lagi tergabung di komunitas ini"
+                if (shouldReturnDirectlyOnBack) {
+                    Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
+                    onBack()
+                } else {
+                    selectedRoomId = null
+                    snackbarHostState.showSnackbar(feedback)
+                }
+            }
+        }
+    }
+
     val handleDetailBack: () -> Unit = {
+        showGroupInfo = false
         if (shouldReturnDirectlyOnBack) onBack() else selectedRoomId = null
     }
 
-    BackHandler(enabled = selectedRoomId != null) {
+    BackHandler(enabled = selectedRoomId != null && showGroupInfo) {
+        showGroupInfo = false
+    }
+
+    BackHandler(enabled = selectedRoomId != null && !showGroupInfo) {
         handleDetailBack()
     }
 
@@ -1328,13 +1721,72 @@ fun ChatScreen(
     }
 
     when {
+        activeRoom != null && activeRoom.isGroup && showGroupInfo -> {
+            GroupInfoScreen(
+                roomId = activeRoom.id,
+                communityName = activeRoom.name,
+                communityPhotoUrl = activeRoom.photoUrl,
+                participantIds = activeRoom.participantIds,
+                participantNames = activeRoom.participantNames,
+                adminIds = activeRoom.adminIds,
+                createdBy = activeRoom.createdBy,
+                currentUserId = currentUserId,
+                liveProfiles = liveProfiles,
+                availableContacts = preparedContacts,
+                onBack = { showGroupInfo = false },
+                onCommunityMutated = { feedbackMessage ->
+                    if (!isPreview) {
+                        Toast.makeText(context, feedbackMessage, Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onExitedOrDeleted = { feedbackMessage ->
+                    val closedId = activeRoom.id
+                    seenRemoteGroupIds = seenRemoteGroupIds - closedId
+                    LocalChatRooms.removeAll { it.id == closedId }
+                    LocalChatMessages.remove(closedId)
+                    if (pendingVenueRoom?.id == closedId) {
+                        pendingVenueRoom = null
+                    }
+                    if (!isPreview) {
+                        RealtimeBadgeStore.clearChatRoomAfterDeleteOrLeave(
+                            userId = currentUserId,
+                            roomId = closedId,
+                            context = context,
+                        )
+                    }
+                    showGroupInfo = false
+                    if (shouldReturnDirectlyOnBack) {
+                        if (!isPreview) {
+                            Toast.makeText(context, feedbackMessage, Toast.LENGTH_SHORT).show()
+                        }
+                        onBack()
+                    } else {
+                        selectedRoomId = null
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar(feedbackMessage)
+                        }
+                    }
+                },
+                modifier = modifier,
+            )
+        }
+
         activeRoom != null -> {
             ChatDetailContent(
                 room = activeRoom,
                 currentUserId = currentUserId,
                 currentUserName = currentUserName,
                 onBack = handleDetailBack,
-                onCallClick = { notice = "Fitur panggilan suara segera hadir." },
+                onOpenGroupInfo = {
+                    if (activeRoom.isGroup) {
+                        showGroupInfo = true
+                    }
+                },
+                onRequestDeleteDirectChat = {
+                    if (!activeRoom.isGroup) {
+                        deleteDmTarget = activeRoom
+                    }
+                },
                 onVenueDetailClick = { venueTitle ->
                     if (onOpenVenueFinder != null) {
                         onOpenVenueFinder(venueTitle)
@@ -1434,6 +1886,9 @@ fun ChatScreen(
                                     dateLabel = newGroup.dateLabel,
                                     participantIds = newGroup.participantIds,
                                     participantNames = newGroup.participantNames,
+                                    photoUrl = newGroup.photoUrl.ifBlank { null },
+                                    createdBy = newGroup.createdBy.ifBlank { null },
+                                    adminIds = newGroup.adminIds.ifEmpty { null },
                                 ),
                                 SetOptions.merge(),
                             )
@@ -1441,6 +1896,10 @@ fun ChatScreen(
                                 isCreatingCommunity = false
                                 LocalChatRooms.removeAll { it.id == newGroup.id }
                                 LocalChatRooms.add(0, newGroup)
+                                if (remoteRooms.none { it.id == newGroup.id }) {
+                                    remoteRooms = listOf(newGroup) + remoteRooms
+                                }
+                                seenRemoteGroupIds += newGroup.id
                                 composeStage = ChatComposeStage.NONE
                                 selectedFilter = ChatInboxFilter.ALL
                                 selectedRoomId = newGroup.id
@@ -1475,6 +1934,11 @@ fun ChatScreen(
                 searchQuery = searchQuery,
                 onSearchQueryChange = { searchQuery = it },
                 onRoomClick = { room -> selectedRoomId = room.id },
+                onRoomLongClick = { room ->
+                    if (!room.isGroup) {
+                        deleteDmTarget = room
+                    }
+                },
                 onOpenNewChat = {
                     createCommunityError = null
                     composeStage = ChatComposeStage.NEW_CHAT
@@ -1504,6 +1968,137 @@ fun ChatScreen(
                 modifier = modifier,
             )
         }
+    }
+
+    deleteDmTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = {
+                if (!isDeletingDm) {
+                    deleteDmTarget = null
+                }
+            },
+            containerColor = ChatSearchPillBg,
+            titleContentColor = Color.White,
+            textContentColor = HomeText,
+            title = {
+                Text(
+                    text = "Hapus riwayat chat?",
+                    fontFamily = Poppins,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
+                )
+            },
+            text = {
+                Text(
+                    text = "Percakapan dengan ${target.name} hanya akan dihapus dari akunmu. Lawan bicara tetap dapat melihat riwayat chat ini.",
+                    fontFamily = Poppins,
+                    color = HomeText.copy(alpha = 0.85f),
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                )
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isDeletingDm,
+                    onClick = { deleteDmTarget = null },
+                ) {
+                    Text(
+                        text = "Batal",
+                        color = ChatMutedText,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !isDeletingDm,
+                    onClick = {
+                        val finishDeleteLocally: () -> Unit = {
+                            val deletedAtMillis = maxOf(
+                                System.currentTimeMillis(),
+                                target.updatedAtMillis,
+                            )
+                            locallyDeletedDirectAtByRoom =
+                                locallyDeletedDirectAtByRoom + (target.id to deletedAtMillis)
+                            LocalChatRooms.removeAll { it.id == target.id }
+                            LocalChatMessages.remove(target.id)
+                            if (pendingVenueRoom?.id == target.id) {
+                                pendingVenueRoom = null
+                            }
+                            if (!isPreview) {
+                                RealtimeBadgeStore.clearChatRoomAfterDeleteOrLeave(
+                                    userId = currentUserId,
+                                    roomId = target.id,
+                                    clearedAtMillis = deletedAtMillis,
+                                    context = context,
+                                )
+                            }
+                            val wasOpenInDetail = selectedRoomId == target.id
+                            deleteDmTarget = null
+                            isDeletingDm = false
+                            val feedback = "Riwayat chat dihapus"
+                            if (wasOpenInDetail) {
+                                if (shouldReturnDirectlyOnBack) {
+                                    if (!isPreview) {
+                                        Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
+                                    }
+                                    onBack()
+                                } else {
+                                    selectedRoomId = null
+                                    coroutineScope.launch {
+                                        snackbarHostState.showSnackbar(feedback)
+                                    }
+                                }
+                            } else {
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar(feedback)
+                                }
+                            }
+                        }
+
+                        if (isPreview) {
+                            finishDeleteLocally()
+                        } else {
+                            isDeletingDm = true
+                            GroupManagementRepository.deleteDirectChatForSelf(
+                                roomId = target.id,
+                                currentUserId = currentUserId,
+                                onSuccess = {
+                                    finishDeleteLocally()
+                                },
+                                onError = { errorMsg ->
+                                    isDeletingDm = false
+                                    deleteDmTarget = null
+                                    if (selectedRoomId != null) {
+                                        Toast.makeText(context, errorMsg, Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        coroutineScope.launch {
+                                            snackbarHostState.showSnackbar(errorMsg)
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                    },
+                ) {
+                    if (isDeletingDm) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = Color(0xFFF87171),
+                        )
+                    } else {
+                        Text(
+                            text = "Hapus",
+                            color = Color(0xFFF87171),
+                            fontFamily = Poppins,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            },
+        )
     }
 
     if (showSettingsDialog) {
@@ -1577,6 +2172,7 @@ private fun ChatListContent(
     userPhotoUrl: String?,
     snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
+    onRoomLongClick: (ChatRoomUiModel) -> Unit = {},
     showBottomBar: Boolean = false,
     showBackButton: Boolean = true,
     unreadChatCount: Int = 0,
@@ -1731,6 +2327,11 @@ private fun ChatListContent(
                             room = room,
                             unreadCount = unreadCountsByRoom[room.id] ?: 0,
                             onClick = { onRoomClick(room) },
+                            onLongClick = if (!room.isGroup) {
+                                { onRoomLongClick(room) }
+                            } else {
+                                null
+                            },
                         )
                     }
                 }
@@ -2010,6 +2611,7 @@ private fun ChatRoomRow(
     room: ChatRoomUiModel,
     unreadCount: Int = 0,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val badgeText = formatBadgeCount(unreadCount)
     val hasUnread = badgeText != null
@@ -2026,7 +2628,11 @@ private fun ChatRoomRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(role = Role.Button, onClick = onClick)
+                .combinedClickable(
+                    role = Role.Button,
+                    onClick = onClick,
+                    onLongClick = if (!room.isGroup) onLongClick else null,
+                )
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -2035,7 +2641,7 @@ private fun ChatRoomRow(
                 name = room.name,
                 size = 46.dp,
                 fontSize = 18.sp,
-                photoUrl = if (room.isGroup) null else room.photoUrl.ifBlank { null },
+                photoUrl = room.photoUrl.ifBlank { null },
                 backgroundColor = Color(room.avatarColorHex),
             )
             Column(
@@ -2138,7 +2744,8 @@ private fun ChatDetailContent(
     currentUserId: String,
     currentUserName: String,
     onBack: () -> Unit,
-    onCallClick: () -> Unit,
+    onOpenGroupInfo: () -> Unit,
+    onRequestDeleteDirectChat: () -> Unit,
     onVenueDetailClick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -2146,6 +2753,7 @@ private fun ChatDetailContent(
     val refreshRegistry = LocalKuyRefresh.current
     val isPreview = LocalInspectionMode.current
     var messageInput by rememberSaveable(room.id) { mutableStateOf("") }
+    var dmMenuExpanded by remember(room.id) { mutableStateOf(false) }
     var remoteMessages by remember(room.id) { mutableStateOf<List<ChatMessageUiModel>>(emptyList()) }
 
     if (!isPreview) {
@@ -2223,10 +2831,15 @@ private fun ChatDetailContent(
     } else {
         LocalChatMessages[room.id].orEmpty()
     }
-    val messages = remember(localMessages, remoteMessages) {
-        mergeChatMessages(
+    val messages = remember(localMessages, remoteMessages, room.isGroup, room.myDeletedAtMillis) {
+        val merged = mergeChatMessages(
             localMessages = localMessages,
             remoteMessages = remoteMessages,
+        )
+        filterMessagesAfterSelfDelete(
+            messages = merged,
+            isGroup = room.isGroup,
+            myDeletedAtMillis = room.myDeletedAtMillis,
         )
     }
 
@@ -2245,67 +2858,144 @@ private fun ChatDetailContent(
     val sendMessage: () -> Unit = {
         val trimmed = messageInput.trim()
         if (trimmed.isNotEmpty()) {
-            val timeNow = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-            val dateNow = SimpleDateFormat("d/M", Locale.getDefault()).format(Date())
-            val msgId = "msg_${System.currentTimeMillis()}"
-            val activeSenderId = currentUserOrNull()?.uid?.trim()
-                ?.takeIf { isValidChatUserUid(it) }
-                ?: currentUserId
-            val newMsg = ChatMessageUiModel(
-                id = msgId,
-                senderId = activeSenderId,
-                senderName = if (room.isGroup) "Anda" else currentUserName,
-                text = trimmed,
-                timeText = timeNow,
-                isFromMe = true,
-                createdAtMillis = System.currentTimeMillis(),
-            )
-            LocalChatMessages[room.id] = messages + newMsg
-
-            // Perbarui preview pesan terakhir pada daftar ruang obrolan dan naikkan ke urutan teratas
-            val roomIdx = LocalChatRooms.indexOfFirst { it.id == room.id }
-            val updatedPreview = if (room.isGroup) "$currentUserName: $trimmed" else trimmed
-            val updatedRoom = (if (roomIdx >= 0) LocalChatRooms[roomIdx] else room).copy(
-                lastMessage = updatedPreview,
-                dateLabel = dateNow,
-            )
-            if (roomIdx >= 0) {
-                LocalChatRooms.removeAt(roomIdx)
+            val activeSenderId = if (isPreview) {
+                currentUserId
+            } else {
+                currentUserOrNull()?.uid?.trim()
+                    ?.takeIf { isValidChatUserUid(it) }
+                    ?: currentUserId
             }
-            LocalChatRooms.add(0, updatedRoom)
-            messageInput = ""
+            val currentGroupMembers = sanitizeChatParticipantIds(room.participantIds)
+            if (!isPreview && room.isGroup && (!isValidChatUserUid(activeSenderId) || activeSenderId !in currentGroupMembers)) {
+                Toast.makeText(
+                    context,
+                    "Kamu bukan lagi anggota komunitas ini",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            } else {
+                val nowMillis = maxOf(
+                    System.currentTimeMillis(),
+                    if (room.isGroup) 0L else room.myDeletedAtMillis + 1L,
+                )
+                val timeNow = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(nowMillis))
+                val dateNow = SimpleDateFormat("d/M", Locale.getDefault()).format(Date(nowMillis))
+                val msgId = "msg_$nowMillis"
+                val newMsg = ChatMessageUiModel(
+                    id = msgId,
+                    senderId = activeSenderId,
+                    senderName = if (room.isGroup) "Anda" else currentUserName,
+                    text = trimmed,
+                    timeText = timeNow,
+                    isFromMe = true,
+                    createdAtMillis = nowMillis,
+                )
 
-            if (!isPreview) {
-                try {
-                    val db = FirebaseFirestore.getInstance()
-                    val chatRef = db.collection(CHAT_COLLECTION).document(room.id)
-                    val roomPayload = buildChatRoomFirestorePayload(
-                        name = room.name,
-                        isGroup = room.isGroup,
-                        statusOrMembers = room.statusOrMembers,
-                        lastMessage = updatedPreview,
-                        dateLabel = dateNow,
-                        participantIds = room.participantIds + activeSenderId,
-                        participantNames = room.participantNames + currentUserName + room.name,
-                    )
-                    chatRef.set(roomPayload, SetOptions.merge())
-                        .addOnFailureListener { err ->
-                            Log.e(TAG_CHAT_SCREEN, "Gagal menyimpan chat ke Firestore: ${err.message}", err)
+                val previousRoomSnapshot = LocalChatRooms.firstOrNull { it.id == room.id }
+                val previousLocalMessages = LocalChatMessages[room.id].orEmpty()
+                LocalChatMessages[room.id] = (previousLocalMessages + newMsg).distinctBy { it.id }
+
+                // Perbarui preview pesan terakhir pada daftar ruang obrolan dan naikkan ke urutan teratas
+                val roomIdx = LocalChatRooms.indexOfFirst { it.id == room.id }
+                val updatedPreview = if (room.isGroup) "$currentUserName: $trimmed" else trimmed
+                val updatedRoom = (if (roomIdx >= 0) LocalChatRooms[roomIdx] else room).copy(
+                    lastMessage = updatedPreview,
+                    dateLabel = dateNow,
+                    updatedAtMillis = nowMillis,
+                )
+                if (roomIdx >= 0) {
+                    LocalChatRooms.removeAt(roomIdx)
+                }
+                LocalChatRooms.add(0, updatedRoom)
+                messageInput = ""
+
+                if (!isPreview) {
+                    val rollbackOptimisticSend: (Exception) -> Unit = { err ->
+                        val remainingLocal = LocalChatMessages[room.id]
+                            .orEmpty()
+                            .filterNot { it.id == msgId }
+                        if (remainingLocal.isEmpty()) {
+                            LocalChatMessages.remove(room.id)
+                        } else {
+                            LocalChatMessages[room.id] = remainingLocal
                         }
-                    val messagePayload = buildChatMessageFirestorePayload(
-                        senderId = activeSenderId,
-                        senderName = currentUserName,
-                        text = trimmed,
-                        timeText = timeNow,
-                    )
-                    chatRef.collection(CHAT_MESSAGES_SUBCOLLECTION)
-                        .document(msgId)
-                        .set(messagePayload)
-                        .addOnFailureListener { err ->
-                            Log.e(TAG_CHAT_SCREEN, "Gagal mengirim pesan ke Firestore: ${err.message}", err)
+
+                        val isPermissionDenied =
+                            (err as? FirebaseFirestoreException)?.code ==
+                                FirebaseFirestoreException.Code.PERMISSION_DENIED
+                        LocalChatRooms.removeAll { it.id == room.id }
+                        if (!isPermissionDenied || !room.isGroup) {
+                            previousRoomSnapshot?.let { LocalChatRooms.add(0, it) }
                         }
-                } catch (e: Exception) {
-                    Log.e(TAG_CHAT_SCREEN, "Exception saat kirim pesan: ${e.message}", e)
+
+                        if (messageInput.isBlank()) {
+                            messageInput = trimmed
+                        }
+                        val errorToast = if (room.isGroup && isPermissionDenied) {
+                            "Gagal mengirim pesan: kamu bukan lagi anggota komunitas ini"
+                        } else {
+                            "Gagal mengirim pesan. Silakan coba lagi."
+                        }
+                        Toast.makeText(context, errorToast, Toast.LENGTH_SHORT).show()
+                    }
+
+                    try {
+                        val db = FirebaseFirestore.getInstance()
+                        val chatRef = db.collection(CHAT_COLLECTION).document(room.id)
+                        val messagePayload = buildChatMessageFirestorePayload(
+                            senderId = activeSenderId,
+                            senderName = currentUserName,
+                            text = trimmed,
+                            timeText = timeNow,
+                        )
+                        val parentWriteTask = if (room.isGroup) {
+                            // Untuk Komunitas, hanya perbarui 3 field pesan terakhir agar 100% sesuai firestore.rules
+                            chatRef.update(
+                                mapOf(
+                                    "lastMessage" to updatedPreview,
+                                    "dateLabel" to dateNow,
+                                    "updatedAt" to FieldValue.serverTimestamp(),
+                                ),
+                            )
+                        } else {
+                            val roomPayload = buildChatRoomFirestorePayload(
+                                name = room.name,
+                                isGroup = false,
+                                statusOrMembers = room.statusOrMembers,
+                                lastMessage = updatedPreview,
+                                dateLabel = dateNow,
+                                participantIds = room.participantIds + activeSenderId,
+                                participantNames = room.participantNames + currentUserName + room.name,
+                            )
+                            chatRef.set(roomPayload, SetOptions.merge())
+                        }
+
+                        // Chained Sequential Write: tulis pesan ke subkoleksi HANYA setelah dokumen induk berhasil
+                        parentWriteTask
+                            .addOnSuccessListener {
+                                chatRef.collection(CHAT_MESSAGES_SUBCOLLECTION)
+                                    .document(msgId)
+                                    .set(messagePayload)
+                                    .addOnFailureListener { msgErr ->
+                                        Log.e(
+                                            TAG_CHAT_SCREEN,
+                                            "Gagal mengirim pesan ke Firestore room=${room.id}: ${msgErr.message}",
+                                            msgErr,
+                                        )
+                                        rollbackOptimisticSend(msgErr)
+                                    }
+                            }
+                            .addOnFailureListener { parentErr ->
+                                Log.e(
+                                    TAG_CHAT_SCREEN,
+                                    "Gagal memperbarui dokumen chat Firestore room=${room.id}: ${parentErr.message}",
+                                    parentErr,
+                                )
+                                rollbackOptimisticSend(parentErr)
+                            }
+                    } catch (e: Exception) {
+                        Log.e(TAG_CHAT_SCREEN, "Exception saat kirim pesan: ${e.message}", e)
+                        rollbackOptimisticSend(e)
+                    }
                 }
             }
         }
@@ -2321,7 +3011,7 @@ private fun ChatDetailContent(
                     .fillMaxWidth()
                     .background(HomeBlue)
                     .statusBarsPadding()
-                    .padding(start = 8.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                    .padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -2329,32 +3019,100 @@ private fun ChatDetailContent(
                     onClick = onBack,
                     contentDescription = "Kembali",
                 )
-                KuyUserAvatar(
-                    name = room.name,
-                    size = 42.dp,
-                    fontSize = 17.sp,
-                    photoUrl = if (room.isGroup) null else room.photoUrl.ifBlank { null },
-                    backgroundColor = Color(room.avatarColorHex),
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = room.name,
-                        color = HomeText,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .then(
+                            if (room.isGroup) {
+                                Modifier.clickable(
+                                    role = Role.Button,
+                                    onClickLabel = "Buka Info Komunitas",
+                                    onClick = onOpenGroupInfo,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    KuyUserAvatar(
+                        name = room.name,
+                        size = 42.dp,
+                        fontSize = 17.sp,
+                        photoUrl = room.photoUrl.ifBlank { null },
+                        backgroundColor = Color(room.avatarColorHex),
                     )
-                    Text(
-                        text = room.statusOrMembers,
-                        color = HomeText.copy(alpha = 0.8f),
-                        fontSize = 10.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = room.name,
+                            color = HomeText,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = room.statusOrMembers,
+                            color = HomeText.copy(alpha = 0.8f),
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
-                IconButton(onClick = onCallClick) {
-                    PhoneCallIcon(modifier = Modifier.size(24.dp))
+                if (room.isGroup) {
+                    IconButton(onClick = onOpenGroupInfo) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = "Info Komunitas",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                } else {
+                    Box {
+                        IconButton(onClick = { dmMenuExpanded = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "Opsi chat",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = dmMenuExpanded,
+                            onDismissRequest = { dmMenuExpanded = false },
+                            containerColor = ChatSearchPillBg,
+                            shape = RoundedCornerShape(14.dp),
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Hapus riwayat chat",
+                                        color = Color(0xFFF87171),
+                                        fontFamily = Poppins,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Delete,
+                                        contentDescription = null,
+                                        tint = Color(0xFFF87171),
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                },
+                                onClick = {
+                                    dmMenuExpanded = false
+                                    onRequestDeleteDirectChat()
+                                },
+                            )
+                        }
+                    }
                 }
             }
         },
@@ -2697,56 +3455,6 @@ private fun VenueInviteCard(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun PhoneCallIcon(modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val path = Path().apply {
-            moveTo(size.width * 0.24f, size.height * 0.16f)
-            lineTo(size.width * 0.38f, size.height * 0.16f)
-            lineTo(size.width * 0.45f, size.height * 0.34f)
-            lineTo(size.width * 0.34f, size.height * 0.44f)
-            quadraticTo(
-                size.width * 0.44f,
-                size.height * 0.62f,
-                size.width * 0.58f,
-                size.height * 0.68f,
-            )
-            lineTo(size.width * 0.68f, size.height * 0.57f)
-            lineTo(size.width * 0.86f, size.height * 0.64f)
-            lineTo(size.width * 0.86f, size.height * 0.78f)
-            quadraticTo(
-                size.width * 0.84f,
-                size.height * 0.90f,
-                size.width * 0.68f,
-                size.height * 0.88f,
-            )
-            quadraticTo(
-                size.width * 0.22f,
-                size.height * 0.78f,
-                size.width * 0.14f,
-                size.height * 0.32f,
-            )
-            quadraticTo(
-                size.width * 0.12f,
-                size.height * 0.18f,
-                size.width * 0.24f,
-                size.height * 0.16f,
-            )
-            close()
-        }
-        drawPath(path = path, color = HomeOrange)
-        drawArc(
-            color = HomeOrange,
-            startAngle = -65f,
-            sweepAngle = 70f,
-            useCenter = false,
-            topLeft = Offset(size.width * 0.35f, size.height * 0.15f),
-            size = size * 0.5f,
-            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
-        )
     }
 }
 

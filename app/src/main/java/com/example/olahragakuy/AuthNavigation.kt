@@ -54,6 +54,7 @@ import com.example.olahragakuy.pages.posts.EditPostScreen
 import com.example.olahragakuy.pages.posts.EditPostTarget
 import com.example.olahragakuy.pages.posts.RealtimeSystemNotifier
 import com.example.olahragakuy.pages.posts.SearchPostScreen
+import com.example.olahragakuy.pages.posts.clearLocalChatSessionCache
 import com.example.olahragakuy.pages.posts.currentUserOrNull
 import com.example.olahragakuy.pages.posts.ensureDirectChatRoom
 import com.example.olahragakuy.pages.posts.observeRealtimeBadges
@@ -154,7 +155,11 @@ fun AuthNavigation(
     }
 
     DisposableEffect(currentUserUid) {
-        val uid = currentUserUid
+        val uid = currentUserUid?.takeIf { it.isNotBlank() }
+        if (uid == null) {
+            clearLocalChatSessionCache()
+            VenueChatBridge.setPendingTarget(null)
+        }
         val catalogRegistration = if (uid != null) {
             observeWorkoutFirestoreData(autoSeedIfEmpty = true, refreshRegistry = refreshRegistry)
         } else {
@@ -207,6 +212,8 @@ fun AuthNavigation(
             null
         }
         onDispose {
+            clearLocalChatSessionCache()
+            VenueChatBridge.setPendingTarget(null)
             catalogRegistration?.remove()
             guidedProgressRegistration?.remove()
             customWorkoutRegistration?.remove()
@@ -923,6 +930,8 @@ fun AuthNavigation(
                     CustomWorkoutStore.clear()
                     TrainingStreakStore.reset()
                     RealtimeBadgeStore.reset()
+                    clearLocalChatSessionCache()
+                    VenueChatBridge.setPendingTarget(null)
                     FirebaseAuth.getInstance().signOut()
                     coroutineScope.launch { clearGoogleCredentialState(context) }
                     navController.navigate("opening") {

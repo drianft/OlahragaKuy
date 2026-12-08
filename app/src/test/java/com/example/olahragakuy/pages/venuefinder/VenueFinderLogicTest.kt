@@ -12,7 +12,9 @@ import com.example.olahragakuy.pages.posts.buildChatMessageFirestorePayload
 import com.example.olahragakuy.pages.posts.buildChatRoomFirestorePayload
 import com.example.olahragakuy.pages.posts.buildVenueInvitePayload
 import com.example.olahragakuy.pages.posts.canonicalChatRoomId
+import com.example.olahragakuy.pages.posts.clearLocalChatSessionCache
 import com.example.olahragakuy.pages.posts.directChatRoomId
+import com.example.olahragakuy.pages.posts.filterLocalChatRoomsForUser
 import com.example.olahragakuy.pages.posts.isValidChatUserUid
 import com.example.olahragakuy.pages.posts.mergeChatMessages
 import com.example.olahragakuy.pages.posts.parseVenueInvitePayload
@@ -1133,6 +1135,306 @@ class VenueFinderLogicTest {
         assertEquals(0xFF263B57.toInt(), resolveDarkNavyLineColorArgb("railway_tunnel"))
         assertEquals(0xFF233752.toInt(), resolveDarkNavyLineColorArgb("road_minor"))
         assertEquals(0xFF233752.toInt(), resolveDarkNavyLineColorArgb("bridge_service"))
+    }
+
+    // -------------------------------------------------------------------------
+    // Isolasi Sesi Lintas Akun & Guard Keanggotaan Komunitas (Hotfix)
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun isVenueShareRoomEligibleForUser_enforcesStrictMembershipForGroupsAndDirectChats() {
+        val uidA = "uid_user_a"
+        val uidB = "uid_user_b"
+        val uidC = "uid_user_c"
+
+        // Komunitas yang memuat uidA -> sah
+        assertTrue(
+            isVenueShareRoomEligibleForUser(
+                roomId = "group_runners_1",
+                isGroup = true,
+                currentUserId = uidA,
+                participantIds = listOf(uidA, uidB),
+            ),
+        )
+        // Komunitas yang tidak memuat uidC (termasuk akun luar / admin non-anggota / pasca-kick) -> ditolak
+        assertFalse(
+            isVenueShareRoomEligibleForUser(
+                roomId = "group_runners_1",
+                isGroup = true,
+                currentUserId = uidC,
+                participantIds = listOf(uidA, uidB),
+            ),
+        )
+        // Komunitas dengan participantIds kosong -> ditolak
+        assertFalse(
+            isVenueShareRoomEligibleForUser(
+                roomId = "group_empty_members",
+                isGroup = true,
+                currentUserId = uidA,
+                participantIds = emptyList(),
+            ),
+        )
+
+        val dmAB = directChatRoomId(uidA, uidB)
+        // DM A-B sah untuk A & B, tetapi ditolak untuk C
+        assertTrue(
+            isVenueShareRoomEligibleForUser(
+                roomId = dmAB,
+                isGroup = false,
+                currentUserId = uidA,
+                participantIds = listOf(uidA, uidB),
+            ),
+        )
+        assertTrue(
+            isVenueShareRoomEligibleForUser(
+                roomId = dmAB,
+                isGroup = false,
+                currentUserId = uidB,
+                participantIds = emptyList(),
+            ),
+        )
+        assertFalse(
+            isVenueShareRoomEligibleForUser(
+                roomId = dmAB,
+                isGroup = false,
+                currentUserId = uidC,
+                participantIds = listOf(uidA, uidB),
+            ),
+        )
+        assertFalse(
+            isVenueShareRoomEligibleForUser(
+                roomId = dmAB,
+                isGroup = false,
+                currentUserId = uidC,
+                participantIds = emptyList(),
+            ),
+        )
+    }
+
+    @Test
+    fun mergeShareRecipients_excludesForeignGroupsAndDirectRoomsFromOtherAccounts() {
+        val uidA = "uid_alice_01"
+        val uidB = "uid_budi_02"
+        val uidC = "uid_citra_03"
+
+        val chatRooms = listOf(
+            // Komunitas milik A & B (C bukan anggota) -> wajib ditolak untuk C
+            ChatRoomUiModel(
+                id = "group_ab_only",
+                name = "Komunitas AB",
+                isGroup = true,
+                statusOrMembers = "Alice,Budi",
+                lastMessage = "Halo",
+                dateLabel = "10/5",
+                participantIds = listOf(uidA, uidB),
+                participantNames = listOf("Alice", "Budi"),
+            ),
+            // Komunitas tanpa participantIds -> wajib ditolak
+            ChatRoomUiModel(
+                id = "group_empty",
+                name = "Komunitas Kosong",
+                isGroup = true,
+                statusOrMembers = "",
+                lastMessage = "Halo",
+                dateLabel = "10/5",
+                participantIds = emptyList(),
+                participantNames = emptyList(),
+            ),
+            // Komunitas sah milik C -> wajib tampil
+            ChatRoomUiModel(
+                id = "group_c_member",
+                name = "Komunitas Citra",
+                isGroup = true,
+                statusOrMembers = "Anda,Alice",
+                lastMessage = "Ayo lari",
+                dateLabel = "10/5",
+                participantIds = listOf(uidA, uidC),
+                participantNames = listOf("Alice", "Citra"),
+            ),
+            // DM antara A & B (C bukan peserta) -> wajib ditolak untuk C
+            ChatRoomUiModel(
+                id = directChatRoomId(uidA, uidB),
+                name = "Budi",
+                isGroup = false,
+                statusOrMembers = "Aktif",
+                lastMessage = "Pesan A ke B",
+                dateLabel = "10/5",
+                participantIds = listOf(uidA, uidB),
+                participantNames = listOf("Alice", "Budi"),
+            ),
+        )
+
+        val recipients = mergeShareRecipients(
+            chatRooms = chatRooms,
+            friends = emptyList(),
+            currentUserId = uidC,
+            currentUserName = "Citra",
+            canonicalUsers = emptyList(),
+        )
+
+        assertEquals(listOf("group_c_member"), recipients.map { it.id })
+        assertFalse(recipients.any { it.id == "group_ab_only" || it.id == "group_empty" })
+        assertFalse(recipients.any { !it.isGroup && it.id == uidB })
+    }
+
+    @Test
+    fun filterLocalChatRoomsForUser_doesNotResurrectRemovedCommunityAfterRemoteLoad() {
+        val uidMe = "uid_member_01"
+        val uidOther = "uid_other_02"
+        val uidStranger = "uid_stranger_03"
+
+        val activeGroup = ChatRoomUiModel(
+            id = "group_active",
+            name = "Komunitas Aktif",
+            isGroup = true,
+            statusOrMembers = "Anda,Other",
+            lastMessage = "Halo",
+            dateLabel = "10/5",
+            participantIds = listOf(uidMe, uidOther),
+            participantNames = listOf("Me", "Other"),
+        )
+        val kickedGroup = ChatRoomUiModel(
+            id = "group_kicked",
+            name = "Komunitas Terkeluar",
+            isGroup = true,
+            statusOrMembers = "Anda,Other",
+            lastMessage = "Lama",
+            dateLabel = "9/5",
+            participantIds = listOf(uidMe, uidOther),
+            participantNames = listOf("Me", "Other"),
+        )
+        val foreignDm = ChatRoomUiModel(
+            id = directChatRoomId(uidOther, uidStranger),
+            name = "Stranger",
+            isGroup = false,
+            statusOrMembers = "Aktif",
+            lastMessage = "Rahasia",
+            dateLabel = "10/5",
+            participantIds = listOf(uidOther, uidStranger),
+            participantNames = listOf("Other", "Stranger"),
+        )
+
+        val filteredAfterRemote = filterLocalChatRoomsForUser(
+            localRooms = listOf(activeGroup, kickedGroup, foreignDm),
+            currentUserId = uidMe,
+            remoteRooms = listOf(activeGroup),
+            hasLoadedRemoteRooms = true,
+        )
+
+        assertEquals(listOf("group_active"), filteredAfterRemote.map { it.id })
+    }
+
+    @Test
+    fun sendVenueInvite_isolatesCrossAccountLocalCacheAndRejectsUnauthorizedCommunity() {
+        val venue = DefaultUsuVenues.first { it.id == "venue_gor_cikal_usu" }
+        val uidA = "uid_account_a"
+        val uidB = "uid_account_b"
+        val uidTarget = "uid_target_z"
+
+        val dmAccountA = ChatRoomUiModel(
+            id = directChatRoomId(uidA, uidTarget),
+            name = "Zaki",
+            isGroup = false,
+            statusOrMembers = "Aktif",
+            lastMessage = "Pesan akun A",
+            dateLabel = "10/5",
+            participantIds = listOf(uidA, uidTarget),
+            participantNames = listOf("Akun A", "Zaki"),
+        )
+        val groupAccountA = ChatRoomUiModel(
+            id = "group_alpha_a",
+            name = "Grup Alpha",
+            isGroup = true,
+            statusOrMembers = "Akun A,Zaki",
+            lastMessage = "Latihan",
+            dateLabel = "10/5",
+            participantIds = listOf(uidA, uidTarget),
+            participantNames = listOf("Akun A", "Zaki"),
+        )
+
+        clearLocalChatSessionCache()
+        VenueChatBridge.consumePendingTarget()
+
+        try {
+            LocalChatRooms.addAll(listOf(dmAccountA, groupAccountA))
+
+            // 1. Akun B mengirim ajakan ke Komunitas yang tidak memuat uidB -> wajib ditolak total
+            val unauthorizedGroupRecipient = ShareRecipient(
+                id = groupAccountA.id,
+                name = groupAccountA.name,
+                isGroup = true,
+                roomId = groupAccountA.id,
+                participantIds = listOf(uidA, uidTarget),
+                participantNames = listOf("Akun A", "Zaki"),
+            )
+            VenueChatBridge.sendVenueInvite(
+                venue = venue,
+                recipient = unauthorizedGroupRecipient,
+                currentUserId = uidB,
+                currentUserName = "Akun B",
+                syncToFirestore = false,
+                nowMillis = 1_700_000_100_000L,
+            )
+
+            assertNull(VenueChatBridge.peekPendingTarget())
+            assertTrue(LocalChatMessages[groupAccountA.id].orEmpty().isEmpty())
+            assertEquals("Latihan", LocalChatRooms.first { it.id == groupAccountA.id }.lastMessage)
+
+            // 2. Akun B mengirim ajakan ke Komunitas dengan participantIds kosong -> juga ditolak
+            val emptyMembersGroupRecipient = ShareRecipient(
+                id = "group_unknown_empty",
+                name = "Grup Asing",
+                isGroup = true,
+                roomId = "group_unknown_empty",
+                participantIds = emptyList(),
+                participantNames = emptyList(),
+            )
+            VenueChatBridge.sendVenueInvite(
+                venue = venue,
+                recipient = emptyMembersGroupRecipient,
+                currentUserId = uidB,
+                currentUserName = "Akun B",
+                syncToFirestore = false,
+                nowMillis = 1_700_000_150_000L,
+            )
+
+            assertNull(VenueChatBridge.peekPendingTarget())
+            assertTrue(LocalChatMessages["group_unknown_empty"].orEmpty().isEmpty())
+            assertFalse(LocalChatRooms.any { it.id == "group_unknown_empty" })
+
+            // 3. Akun B mengirim DM ke Zaki -> harus membuat room kanonis milik B tanpa membajak DM akun A
+            val dmRecipientForB = ShareRecipient(
+                id = uidTarget,
+                name = "Zaki",
+                isGroup = false,
+                roomId = dmAccountA.id,
+                participantIds = listOf(uidTarget),
+                participantNames = listOf("Zaki"),
+            )
+            val targetB = VenueChatBridge.sendVenueInvite(
+                venue = venue,
+                recipient = dmRecipientForB,
+                currentUserId = uidB,
+                currentUserName = "Akun B",
+                syncToFirestore = false,
+                nowMillis = 1_700_000_200_000L,
+            )
+
+            val expectedDmB = directChatRoomId(uidB, uidTarget)
+            assertEquals(expectedDmB, targetB.roomId)
+            assertEquals(expectedDmB, VenueChatBridge.peekPendingTarget()?.roomId)
+            assertEquals(listOf(uidB, uidTarget), targetB.room.participantIds)
+            assertEquals(1_700_000_200_000L, targetB.room.updatedAtMillis)
+            // Room DM milik akun A tidak ikut tersentuh/terbajak
+            val untouchedRoomA = LocalChatRooms.first { it.id == dmAccountA.id }
+            assertEquals("Pesan akun A", untouchedRoomA.lastMessage)
+            assertEquals(listOf(uidA, uidTarget), untouchedRoomA.participantIds)
+            assertTrue(LocalChatMessages[dmAccountA.id].orEmpty().isEmpty())
+            assertEquals(1, LocalChatMessages[expectedDmB].orEmpty().size)
+        } finally {
+            clearLocalChatSessionCache()
+            VenueChatBridge.consumePendingTarget()
+        }
     }
 
     private fun sampleVenue(
