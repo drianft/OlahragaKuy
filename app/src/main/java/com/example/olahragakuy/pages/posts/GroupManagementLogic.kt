@@ -15,6 +15,7 @@ data class GroupMemberMutationPlan(
     val nextParticipantNames: List<String>,
     val nextAdminIds: List<String>,
     val nextStatusOrMembers: String,
+    val addedParticipantIds: List<String> = emptyList(),
 )
 
 /**
@@ -171,7 +172,8 @@ fun planAddCommunityMembers(
         )
     }
 
-    val nextParticipantIds = cleanParticipants + validNewMembers.map { it.uid.trim() }
+    val addedParticipantIds = validNewMembers.map { it.uid.trim() }
+    val nextParticipantIds = cleanParticipants + addedParticipantIds
     if (nextParticipantIds.size > GROUP_MAX_MEMBERS) {
         return Result.failure(
             IllegalArgumentException("Jumlah anggota komunitas maksimal $GROUP_MAX_MEMBERS orang."),
@@ -195,6 +197,7 @@ fun planAddCommunityMembers(
             nextParticipantNames = nextParticipantNames,
             nextAdminIds = effectiveAdminIds,
             nextStatusOrMembers = formatCommunityMemberCountLabel(nextParticipantIds.size),
+            addedParticipantIds = addedParticipantIds,
         ),
     )
 }
@@ -352,6 +355,158 @@ fun filterMessagesAfterSelfDelete(
 ): List<ChatMessageUiModel> {
     if (isGroup || myDeletedAtMillis <= 0L) return messages
     return messages.filter { it.createdAtMillis > myDeletedAtMillis }
+}
+
+/**
+ * Menentukan apakah komunitas tampil di Inbox Utama untuk akun saat ini:
+ * - Anggota aktif (`isActiveMember == true`): selalu `true` (termasuk pasca *re-add*).
+ * - Mantan anggota (`!isActiveMember`): tampil sebagai arsip *read-only* hanya jika
+ *   `myRemovedAtMillis > 0L` dan belum dihapus setelah waktu keluar/di-kick
+ *   (`!(myDeletedAtMillis > 0L && myDeletedAtMillis >= myRemovedAtMillis)`).
+ *   Operator `>=` memastikan aksi 1-transaksi "Keluar & hapus" dengan `serverTimestamp()`
+ *   identik langsung menyembunyikan komunitas secara permanen meski anggota aktif terus chat.
+ */
+fun isCommunityVisibleInInbox(
+    isActiveMember: Boolean,
+    myRemovedAtMillis: Long,
+    myDeletedAtMillis: Long,
+): Boolean {
+    if (isActiveMember) return true
+    if (myRemovedAtMillis <= 0L) return false
+    return !(myDeletedAtMillis > 0L && myDeletedAtMillis >= myRemovedAtMillis)
+}
+
+/**
+ * Menentukan apakah ruang chat (DM maupun Komunitas) tampil di Inbox Utama.
+ */
+fun isChatRoomVisibleInInbox(
+    isGroup: Boolean,
+    isActiveMember: Boolean,
+    updatedAtMillis: Long,
+    myRemovedAtMillis: Long,
+    myDeletedAtMillis: Long,
+): Boolean {
+    return if (isGroup) {
+        isCommunityVisibleInInbox(
+            isActiveMember = isActiveMember,
+            myRemovedAtMillis = myRemovedAtMillis,
+            myDeletedAtMillis = myDeletedAtMillis,
+        )
+    } else {
+        isDirectRoomVisibleAfterSelfDelete(
+            isGroup = false,
+            updatedAtMillis = updatedAtMillis,
+            myDeletedAtMillis = myDeletedAtMillis,
+        )
+    }
+}
+
+/**
+ * Menyaring daftar pesan ruang chat untuk DM, Komunitas aktif (termasuk pasca *re-add*),
+ * maupun Komunitas berstatus arsip mantan anggota:
+ * - DM (`!isGroup`): delegasikan ke [filterMessagesAfterSelfDelete].
+ * - Komunitas arsip (`isGroup && isArchivedMember`): jika `myRemovedAtMillis <= 0L` kembalikan
+ *   kosong; selain itu pertahankan pesan dengan `createdAtMillis <= myRemovedAtMillis`
+ *   (dan bila `myDeletedAtMillis in 1 until myRemovedAtMillis`, wajib `createdAtMillis > myDeletedAtMillis`).
+ * - Komunitas aktif (`isGroup && !isArchivedMember`): jika `myDeletedAtMillis > 0L` (kasus *re-add*
+ *   setelah dulu sempat menghapus arsip), pertahankan hanya pesan `createdAtMillis > myDeletedAtMillis`;
+ *   selain itu kembalikan seluruh [messages].
+ */
+fun filterMessagesForRoom(
+    messages: List<ChatMessageUiModel>,
+    isGroup: Boolean,
+    isArchivedMember: Boolean,
+    myRemovedAtMillis: Long,
+    myDeletedAtMillis: Long,
+): List<ChatMessageUiModel> {
+    if (!isGroup) {
+        return filterMessagesAfterSelfDelete(
+            messages = messages,
+            isGroup = false,
+            myDeletedAtMillis = myDeletedAtMillis,
+        )
+    }
+    if (isArchivedMember) {
+        if (myRemovedAtMillis <= 0L) return emptyList()
+        val hasPriorDeleteBeforeRemoval = myDeletedAtMillis > 0L && myDeletedAtMillis < myRemovedAtMillis
+        return messages.filter { msg ->
+            msg.createdAtMillis <= myRemovedAtMillis &&
+                (!hasPriorDeleteBeforeRemoval || msg.createdAtMillis > myDeletedAtMillis)
+        }
+    }
+    if (myDeletedAtMillis > 0L) {
+        return messages.filter { it.createdAtMillis > myDeletedAtMillis }
+    }
+    return messages
+}
+
+/** Ringkasan metadata ruang chat yang dipilih pada mode multi-select Inbox. */
+data class InboxSelectableRoomMeta(
+    val roomId: String,
+    val isGroup: Boolean,
+    val isArchivedMember: Boolean,
+)
+
+/** Jenis dialog konfirmasi batch berdasarkan kombinasi item terpilih di Inbox. */
+enum class InboxBatchDeleteMode {
+    NONE,
+    ONLY_SELF_DELETABLE,
+    ONLY_ACTIVE_COMMUNITIES,
+    MIXED,
+}
+
+/** Hasil klasifikasi pilihan multi-select Inbox untuk menentukan dialog & eksekusi batch. */
+data class InboxSelectionSummary(
+    val mode: InboxBatchDeleteMode,
+    val directCount: Int,
+    val archivedCommunityCount: Int,
+    val activeCommunityCount: Int,
+    val totalCount: Int,
+)
+
+/**
+ * Mengklasifikasikan ruang chat terpilih pada mode multi-select Inbox:
+ * - Deduplikasi berdasarkan `roomId` non-blank.
+ * - Menghitung jumlah DM (`!isGroup`), komunitas arsip (`isGroup && isArchivedMember`),
+ *   dan komunitas aktif (`isGroup && !isArchivedMember`).
+ */
+fun classifyInboxSelection(
+    selectedRooms: List<InboxSelectableRoomMeta>,
+): InboxSelectionSummary {
+    val uniqueRooms = LinkedHashMap<String, InboxSelectableRoomMeta>()
+    selectedRooms.forEach { item ->
+        val cleanId = item.roomId.trim()
+        if (cleanId.isNotEmpty() && cleanId !in uniqueRooms) {
+            uniqueRooms[cleanId] = item.copy(roomId = cleanId)
+        }
+    }
+
+    var directCount = 0
+    var archivedCommunityCount = 0
+    var activeCommunityCount = 0
+    uniqueRooms.values.forEach { room ->
+        when {
+            !room.isGroup -> directCount++
+            room.isArchivedMember -> archivedCommunityCount++
+            else -> activeCommunityCount++
+        }
+    }
+
+    val totalCount = uniqueRooms.size
+    val mode = when {
+        totalCount == 0 -> InboxBatchDeleteMode.NONE
+        activeCommunityCount == 0 -> InboxBatchDeleteMode.ONLY_SELF_DELETABLE
+        directCount == 0 && archivedCommunityCount == 0 -> InboxBatchDeleteMode.ONLY_ACTIVE_COMMUNITIES
+        else -> InboxBatchDeleteMode.MIXED
+    }
+
+    return InboxSelectionSummary(
+        mode = mode,
+        directCount = directCount,
+        archivedCommunityCount = archivedCommunityCount,
+        activeCommunityCount = activeCommunityCount,
+        totalCount = totalCount,
+    )
 }
 
 private fun formatCommunityMemberCountLabel(memberCount: Int): String {

@@ -536,4 +536,62 @@ class RealtimeBadgeTrackerTest {
         assertEquals(1, RealtimeBadgeStore.unreadCountForRoom("uid_me", "dm_uid_me_uid_a"))
         assertEquals(2, RealtimeBadgeStore.unreadChatTotalFor("uid_me"))
     }
+
+    @Test
+    fun formerCommunityMemberAfterExitOrKickIsExcludedFromEligibilityAndArchiveTransitionClearsUnread() {
+        // 1. Mantan anggota komunitas (sudah dikeluarkan dari participantIds meski nama lama tersisa)
+        //    wajib tidak eligible agar tidak dipantau untuk badge unread maupun notifikasi sistem.
+        assertFalse(
+            isUserEligibleChatParticipant(
+                roomId = "group_basket_arsip",
+                isGroup = true,
+                currentUserId = "uid_me",
+                userDisplayName = "Budi Siregar",
+                participantIds = listOf("uid_admin", "uid_dina"),
+                participantNames = listOf("Admin", "Dina", "Budi Siregar"),
+            ),
+        )
+
+        // 2. Saat beralih ke mode arsip (exit/kick), clearChatRoomAfterDeleteOrLeave mengosongkan
+        //    unread komunitas arsip tanpa mengganggu unread room aktif lainnya.
+        RealtimeBadgeStore.bindUser(userId = "uid_me")
+        RealtimeBadgeStore.updateRoomMessages(
+            userId = "uid_me",
+            roomId = "group_basket_arsip",
+            messages = listOf(
+                BadgeChatMessageMeta(id = "arch1", senderId = "uid_admin", createdAtMillis = 10_000L),
+                BadgeChatMessageMeta(id = "arch2", senderId = "uid_dina", createdAtMillis = 14_000L),
+            ),
+            nowMillis = 14_100L,
+        )
+        RealtimeBadgeStore.updateRoomMessages(
+            userId = "uid_me",
+            roomId = "group_lari_aktif",
+            messages = listOf(
+                BadgeChatMessageMeta(id = "act1", senderId = "uid_evan", createdAtMillis = 12_000L),
+            ),
+            nowMillis = 12_100L,
+        )
+        RealtimeBadgeStore.updateRoomMessages(
+            userId = "uid_me",
+            roomId = "dm_uid_me_uid_dina",
+            messages = listOf(
+                BadgeChatMessageMeta(id = "dm1", senderId = "uid_dina", createdAtMillis = 13_000L),
+            ),
+            nowMillis = 13_100L,
+        )
+        assertEquals(4, RealtimeBadgeStore.unreadChatTotalFor("uid_me"))
+        assertEquals(2, RealtimeBadgeStore.unreadCountForRoom("uid_me", "group_basket_arsip"))
+
+        RealtimeBadgeStore.clearChatRoomAfterDeleteOrLeave(
+            userId = "uid_me",
+            roomId = "group_basket_arsip",
+            clearedAtMillis = 15_000L,
+        )
+
+        assertEquals(0, RealtimeBadgeStore.unreadCountForRoom("uid_me", "group_basket_arsip"))
+        assertEquals(1, RealtimeBadgeStore.unreadCountForRoom("uid_me", "group_lari_aktif"))
+        assertEquals(1, RealtimeBadgeStore.unreadCountForRoom("uid_me", "dm_uid_me_uid_dina"))
+        assertEquals(2, RealtimeBadgeStore.unreadChatTotalFor("uid_me"))
+    }
 }

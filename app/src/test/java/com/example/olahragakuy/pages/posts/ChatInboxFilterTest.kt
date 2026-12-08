@@ -606,4 +606,225 @@ class ChatInboxFilterTest {
             clearLocalChatSessionCache()
         }
     }
+
+    @Test
+    fun filterInboxChatRoomsShowsArchivedCommunityInAllAndGroupsButExcludesDirectRequestsAndZeroUnread() {
+        val archivedCommunity = communityRoom.copy(
+            id = "group_archived_1",
+            participantIds = listOf("uid_followed", "uid_stranger"),
+            lastMessage = ARCHIVED_COMMUNITY_INBOX_PREVIEW,
+            updatedAtMillis = 20_000L,
+            myDeletedAtMillis = 0L,
+            myRemovedAtMillis = 10_000L,
+            myRemovedAtSeconds = 10L,
+            myRemovedAtNanoseconds = 250_000_000,
+            isArchivedMember = true,
+        )
+        val rooms = listOf(archivedCommunity)
+        val followedIds = setOf("uid_followed")
+
+        val allResult = filterInboxChatRooms(
+            rooms = rooms,
+            filter = ChatInboxFilter.ALL,
+            query = "",
+            currentUserId = currentUid,
+            followedUserIds = followedIds,
+            unreadCountsByRoom = mapOf(archivedCommunity.id to 0),
+        )
+        val groupsResult = filterInboxChatRooms(
+            rooms = rooms,
+            filter = ChatInboxFilter.GROUPS,
+            query = "",
+            currentUserId = currentUid,
+            followedUserIds = followedIds,
+            unreadCountsByRoom = mapOf(archivedCommunity.id to 0),
+        )
+        val directResult = filterInboxChatRooms(
+            rooms = rooms,
+            filter = ChatInboxFilter.DIRECT,
+            query = "",
+            currentUserId = currentUid,
+            followedUserIds = followedIds,
+            unreadCountsByRoom = mapOf(archivedCommunity.id to 0),
+        )
+        val requestsResult = filterInboxChatRooms(
+            rooms = rooms,
+            filter = ChatInboxFilter.REQUESTS,
+            query = "",
+            currentUserId = currentUid,
+            followedUserIds = followedIds,
+            unreadCountsByRoom = mapOf(archivedCommunity.id to 0),
+        )
+        val unreadResult = filterInboxChatRooms(
+            rooms = rooms,
+            filter = ChatInboxFilter.UNREAD,
+            query = "",
+            currentUserId = currentUid,
+            followedUserIds = followedIds,
+            unreadCountsByRoom = mapOf(archivedCommunity.id to 0),
+        )
+
+        assertEquals(listOf(archivedCommunity.id), allResult.map { it.id })
+        assertEquals(listOf(archivedCommunity.id), groupsResult.map { it.id })
+        assertTrue(directResult.isEmpty())
+        assertTrue(requestsResult.isEmpty())
+        assertTrue(unreadResult.isEmpty())
+    }
+
+    @Test
+    fun filterInboxChatRoomsPermanentlyHidesArchivedCommunityAfterFormerMemberSelfDeletes() {
+        val deletedAtExactRemovedTs = communityRoom.copy(
+            id = "group_archived_deleted_equal",
+            participantIds = listOf("uid_followed", "uid_stranger"),
+            lastMessage = ARCHIVED_COMMUNITY_INBOX_PREVIEW,
+            updatedAtMillis = 999_999L,
+            myRemovedAtMillis = 10_000L,
+            myRemovedAtSeconds = 10L,
+            myRemovedAtNanoseconds = 0,
+            myDeletedAtMillis = 10_000L,
+            isArchivedMember = true,
+        )
+        val deletedAfterRemovedTs = communityRoom.copy(
+            id = "group_archived_deleted_after",
+            participantIds = listOf("uid_followed", "uid_stranger"),
+            lastMessage = ARCHIVED_COMMUNITY_INBOX_PREVIEW,
+            updatedAtMillis = 999_999L,
+            myRemovedAtMillis = 10_000L,
+            myRemovedAtSeconds = 10L,
+            myRemovedAtNanoseconds = 0,
+            myDeletedAtMillis = 15_000L,
+            isArchivedMember = true,
+        )
+        val stillVisibleArchived = communityRoom.copy(
+            id = "group_archived_visible",
+            participantIds = listOf("uid_followed", "uid_stranger"),
+            lastMessage = ARCHIVED_COMMUNITY_INBOX_PREVIEW,
+            updatedAtMillis = 999_999L,
+            myRemovedAtMillis = 10_000L,
+            myRemovedAtSeconds = 10L,
+            myRemovedAtNanoseconds = 0,
+            myDeletedAtMillis = 5_000L,
+            isArchivedMember = true,
+        )
+        val rooms = listOf(deletedAtExactRemovedTs, deletedAfterRemovedTs, stillVisibleArchived)
+
+        val allResult = filterInboxChatRooms(
+            rooms = rooms,
+            filter = ChatInboxFilter.ALL,
+            query = "",
+            currentUserId = currentUid,
+            followedUserIds = emptySet(),
+            unreadCountsByRoom = emptyMap(),
+        )
+        val groupsResult = filterInboxChatRooms(
+            rooms = rooms,
+            filter = ChatInboxFilter.GROUPS,
+            query = "",
+            currentUserId = currentUid,
+            followedUserIds = emptySet(),
+            unreadCountsByRoom = emptyMap(),
+        )
+
+        assertEquals(listOf(stillVisibleArchived.id), allResult.map { it.id })
+        assertEquals(listOf(stillVisibleArchived.id), groupsResult.map { it.id })
+    }
+
+    @Test
+    fun filterInboxChatRoomsPreventsArchivedCommunityMessageLeakViaInboxSearch() {
+        val archivedCommunity = communityRoom.copy(
+            id = "group_archived_antileak",
+            name = "GymClub Pagi",
+            participantIds = listOf("uid_followed", "uid_stranger"),
+            lastMessage = ARCHIVED_COMMUNITY_INBOX_PREVIEW,
+            updatedAtMillis = 30_000L,
+            myRemovedAtMillis = 10_000L,
+            myRemovedAtSeconds = 10L,
+            myRemovedAtNanoseconds = 100_000_000,
+            myDeletedAtMillis = 0L,
+            isArchivedMember = true,
+        )
+
+        val leakQueryResult = filterInboxChatRooms(
+            rooms = listOf(archivedCommunity),
+            filter = ChatInboxFilter.ALL,
+            query = "rahasia jadwal baru",
+            currentUserId = currentUid,
+            followedUserIds = emptySet(),
+            unreadCountsByRoom = emptyMap(),
+        )
+        val oldActiveMessageQueryResult = filterInboxChatRooms(
+            rooms = listOf(archivedCommunity),
+            filter = ChatInboxFilter.GROUPS,
+            query = "Besok jam 6",
+            currentUserId = currentUid,
+            followedUserIds = emptySet(),
+            unreadCountsByRoom = emptyMap(),
+        )
+        val nameQueryResult = filterInboxChatRooms(
+            rooms = listOf(archivedCommunity),
+            filter = ChatInboxFilter.ALL,
+            query = "GymClub",
+            currentUserId = currentUid,
+            followedUserIds = emptySet(),
+            unreadCountsByRoom = emptyMap(),
+        )
+
+        assertTrue(leakQueryResult.isEmpty())
+        assertTrue(oldActiveMessageQueryResult.isEmpty())
+        assertEquals(listOf(archivedCommunity.id), nameQueryResult.map { it.id })
+    }
+
+    @Test
+    fun deduplicateChatRoomsPreservesArchivedCommunityMetadataAndNanosecondPrecision() {
+        val archivedFromRemote = communityRoom.copy(
+            id = "group_archived_meta",
+            participantIds = listOf("uid_followed", "uid_stranger"),
+            lastMessage = ARCHIVED_COMMUNITY_INBOX_PREVIEW,
+            myDeletedAtMillis = 5_000L,
+            myRemovedAtMillis = 12_345L,
+            myRemovedAtSeconds = 12L,
+            myRemovedAtNanoseconds = 345_000_000,
+            isArchivedMember = true,
+        )
+        val staleLocalDuplicate = communityRoom.copy(
+            id = "group_archived_meta",
+            participantIds = listOf(currentUid, "uid_followed", "uid_stranger"),
+            lastMessage = "Pesan lama sebelum keluar",
+            myDeletedAtMillis = 0L,
+            myRemovedAtMillis = 0L,
+            myRemovedAtSeconds = 0L,
+            myRemovedAtNanoseconds = 0,
+            isArchivedMember = false,
+        )
+        val archivedWithoutExactTimestamp = archivedFromRemote.copy(
+            myRemovedAtMillis = 12_000L,
+            myRemovedAtSeconds = 0L,
+            myRemovedAtNanoseconds = 0,
+            myDeletedAtMillis = 6_000L,
+        )
+
+        val dedupRemoteFirst = deduplicateChatRooms(
+            rooms = listOf(archivedFromRemote, staleLocalDuplicate),
+            currentUserId = currentUid,
+        )
+        assertEquals(1, dedupRemoteFirst.size)
+        val mergedFirst = dedupRemoteFirst.single()
+        assertTrue(mergedFirst.isArchivedMember)
+        assertEquals(12_345L, mergedFirst.myRemovedAtMillis)
+        assertEquals(12L, mergedFirst.myRemovedAtSeconds)
+        assertEquals(345_000_000, mergedFirst.myRemovedAtNanoseconds)
+        assertEquals(5_000L, mergedFirst.myDeletedAtMillis)
+
+        val dedupEnrichedExactTs = deduplicateChatRooms(
+            rooms = listOf(archivedWithoutExactTimestamp, archivedFromRemote),
+            currentUserId = currentUid,
+        )
+        assertEquals(1, dedupEnrichedExactTs.size)
+        val mergedSecond = dedupEnrichedExactTs.single()
+        assertTrue(mergedSecond.isArchivedMember)
+        assertEquals(12_345L, mergedSecond.myRemovedAtMillis)
+        assertEquals(12L, mergedSecond.myRemovedAtSeconds)
+        assertEquals(345_000_000, mergedSecond.myRemovedAtNanoseconds)
+        assertEquals(6_000L, mergedSecond.myDeletedAtMillis)
+    }
 }

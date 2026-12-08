@@ -5,11 +5,13 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Transaction
 
 private const val TAG_GROUP_MANAGEMENT_REPO = "GroupManagementRepo"
 
@@ -298,6 +300,9 @@ object GroupManagementRepository {
     /**
      * Menambahkan anggota baru ke komunitas (khusus Admin) memakai [planAddCommunityMembers]
      * di dalam 1 transaksi Firestore.
+     *
+     * Jika ada anggota baru yang sebelumnya tercatat di `removedAtByUser`, key tersebut
+     * ikut dibersihkan dengan `FieldValue.delete()` dalam 1 `transaction.update` atomik.
      */
     fun addCommunityMembers(
         roomId: String,
@@ -344,16 +349,20 @@ object GroupManagementRepository {
                     throw GroupMutationException(err.message ?: "Gagal menambahkan anggota komunitas.")
                 }
 
-                transaction.update(
-                    roomRef,
-                    mapOf(
-                        "participantIds" to plan.nextParticipantIds,
-                        "participantNames" to plan.nextParticipantNames.take(GROUP_MAX_MEMBERS),
-                        "statusOrMembers" to plan.nextStatusOrMembers,
-                        "adminIds" to plan.nextAdminIds,
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    ),
-                )
+                val existingRemovedKeys = extractTimestampMapKeys(snap, "removedAtByUser")
+                val uidsToClearFromRemoved = plan.addedParticipantIds.filter { it in existingRemovedKeys }
+
+                val updates = buildList<Pair<FieldPath, Any>> {
+                    add(FieldPath.of("participantIds") to plan.nextParticipantIds)
+                    add(FieldPath.of("participantNames") to plan.nextParticipantNames.take(GROUP_MAX_MEMBERS))
+                    add(FieldPath.of("statusOrMembers") to plan.nextStatusOrMembers)
+                    add(FieldPath.of("adminIds") to plan.nextAdminIds)
+                    add(FieldPath.of("updatedAt") to FieldValue.serverTimestamp())
+                    uidsToClearFromRemoved.forEach { reAddedUid ->
+                        add(FieldPath.of("removedAtByUser", reAddedUid) to FieldValue.delete())
+                    }
+                }
+                updateDocumentAtomically(transaction, roomRef, updates)
                 plan
             }
                 .addOnSuccessListener { plan ->
@@ -383,7 +392,8 @@ object GroupManagementRepository {
 
     /**
      * Mengeluarkan (*kick*) anggota lain dari komunitas (khusus Admin) memakai
-     * [planKickCommunityMember] di dalam 1 transaksi Firestore.
+     * [planKickCommunityMember] di dalam 1 transaksi Firestore, sekaligus mencatat
+     * `removedAtByUser.<targetUid> = FieldValue.serverTimestamp()` secara atomik.
      */
     fun kickCommunityMember(
         roomId: String,
@@ -427,16 +437,15 @@ object GroupManagementRepository {
                     throw GroupMutationException(err.message ?: "Gagal mengeluarkan anggota komunitas.")
                 }
 
-                transaction.update(
-                    roomRef,
-                    mapOf(
-                        "participantIds" to plan.nextParticipantIds,
-                        "participantNames" to plan.nextParticipantNames.take(GROUP_MAX_MEMBERS),
-                        "statusOrMembers" to plan.nextStatusOrMembers,
-                        "adminIds" to plan.nextAdminIds,
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    ),
+                val updates = listOf<Pair<FieldPath, Any>>(
+                    FieldPath.of("participantIds") to plan.nextParticipantIds,
+                    FieldPath.of("participantNames") to plan.nextParticipantNames.take(GROUP_MAX_MEMBERS),
+                    FieldPath.of("statusOrMembers") to plan.nextStatusOrMembers,
+                    FieldPath.of("adminIds") to plan.nextAdminIds,
+                    FieldPath.of("removedAtByUser", cleanTarget) to FieldValue.serverTimestamp(),
+                    FieldPath.of("updatedAt") to FieldValue.serverTimestamp(),
                 )
+                updateDocumentAtomically(transaction, roomRef, updates)
                 plan
             }
                 .addOnSuccessListener { plan ->
@@ -468,13 +477,52 @@ object GroupManagementRepository {
      * Keluar dari komunitas (*exit*) untuk anggota biasa maupun Admin memakai [planExitCommunity]
      * dalam 1 transaksi Firestore:
      * - Jika anggota terakhir (0 tersisa) → menghapus dokumen induk `chats/{roomId}`.
-     * - Jika anggota biasa (`!wasAdmin`) → update HANYA `participantIds`, `participantNames`,
-     *   `statusOrMembers`, `updatedAt` (tanpa menyertakan `adminIds` sesuai `firestore.rules`).
-     * - Jika Admin (`wasAdmin`) → turut memperbarui `adminIds` (termasuk auto-promosi admin baru).
+     * - Jika masih ada anggota lain → mencatat `removedAtByUser.<actorUid>` secara atomik
+     *   sehingga pengguna beralih ke mode arsip *read-only* di Inbox.
+     * - Khusus non-admin (`!wasAdmin`): DILARANG menyertakan field `adminIds`.
      */
     fun exitCommunity(
         roomId: String,
         actorUid: String,
+        onSuccess: (GroupExitPlan) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        exitCommunityInternal(
+            roomId = roomId,
+            actorUid = actorUid,
+            alsoDeleteForSelf = false,
+            onSuccess = onSuccess,
+            onError = onError,
+        )
+    }
+
+    /**
+     * Keluar dari komunitas sekaligus menghapusnya dari daftar chat akun [actorUid] sendiri
+     * dalam 1 transaksi Firestore atomik:
+     * - Jika anggota terakhir (0 tersisa) → menghapus dokumen induk `chats/{roomId}`.
+     * - Jika masih ada anggota lain → mencatat `removedAtByUser.<actorUid>` dan
+     *   `deletedAtByUser.<actorUid>` secara bersamaan tanpa menghapus komunitas di akun lain.
+     * - Khusus non-admin (`!wasAdmin`): DILARANG menyertakan field `adminIds`.
+     */
+    fun exitAndDeleteCommunityForSelf(
+        roomId: String,
+        actorUid: String,
+        onSuccess: (GroupExitPlan) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        exitCommunityInternal(
+            roomId = roomId,
+            actorUid = actorUid,
+            alsoDeleteForSelf = true,
+            onSuccess = onSuccess,
+            onError = onError,
+        )
+    }
+
+    private fun exitCommunityInternal(
+        roomId: String,
+        actorUid: String,
+        alsoDeleteForSelf: Boolean,
         onSuccess: (GroupExitPlan) -> Unit,
         onError: (String) -> Unit,
     ) {
@@ -483,6 +531,17 @@ object GroupManagementRepository {
         if (cleanRoomId.isEmpty() || !isValidChatUserUid(cleanActor)) {
             runOnMainThread { onError("Data komunitas atau akun tidak valid.") }
             return
+        }
+
+        val actionLabel = if (alsoDeleteForSelf) {
+            "keluar dan menghapus komunitas dari daftar chat"
+        } else {
+            "keluar dari komunitas"
+        }
+        val fallbackError = if (alsoDeleteForSelf) {
+            "Gagal keluar dan menghapus komunitas dari daftar chat. Coba lagi."
+        } else {
+            "Gagal keluar dari komunitas. Coba lagi."
         }
 
         try {
@@ -514,7 +573,7 @@ object GroupManagementRepository {
                     currentAdminIds = currentAdmins,
                     createdBy = createdBy,
                 ).getOrElse { err ->
-                    throw GroupMutationException(err.message ?: "Gagal keluar dari komunitas.")
+                    throw GroupMutationException(err.message ?: fallbackError)
                 }
 
                 when (exitPlan) {
@@ -524,23 +583,20 @@ object GroupManagementRepository {
 
                     is GroupExitPlan.UpdateRemaining -> {
                         val mutation = exitPlan.mutation
-                        val updates = if (wasAdmin) {
-                            mapOf(
-                                "participantIds" to mutation.nextParticipantIds,
-                                "participantNames" to mutation.nextParticipantNames.take(GROUP_MAX_MEMBERS),
-                                "statusOrMembers" to mutation.nextStatusOrMembers,
-                                "adminIds" to mutation.nextAdminIds,
-                                "updatedAt" to FieldValue.serverTimestamp(),
-                            )
-                        } else {
-                            mapOf(
-                                "participantIds" to mutation.nextParticipantIds,
-                                "participantNames" to mutation.nextParticipantNames.take(GROUP_MAX_MEMBERS),
-                                "statusOrMembers" to mutation.nextStatusOrMembers,
-                                "updatedAt" to FieldValue.serverTimestamp(),
-                            )
+                        val updates = buildList<Pair<FieldPath, Any>> {
+                            add(FieldPath.of("participantIds") to mutation.nextParticipantIds)
+                            add(FieldPath.of("participantNames") to mutation.nextParticipantNames.take(GROUP_MAX_MEMBERS))
+                            add(FieldPath.of("statusOrMembers") to mutation.nextStatusOrMembers)
+                            if (wasAdmin) {
+                                add(FieldPath.of("adminIds") to mutation.nextAdminIds)
+                            }
+                            add(FieldPath.of("removedAtByUser", cleanActor) to FieldValue.serverTimestamp())
+                            if (alsoDeleteForSelf) {
+                                add(FieldPath.of("deletedAtByUser", cleanActor) to FieldValue.serverTimestamp())
+                            }
+                            add(FieldPath.of("updatedAt") to FieldValue.serverTimestamp())
                         }
-                        transaction.update(roomRef, updates)
+                        updateDocumentAtomically(transaction, roomRef, updates)
                     }
                 }
                 exitPlan
@@ -551,21 +607,104 @@ object GroupManagementRepository {
                 .addOnFailureListener { error ->
                     Log.e(
                         TAG_GROUP_MANAGEMENT_REPO,
-                        "Gagal keluar dari komunitas room=$cleanRoomId uid=$cleanActor: ${error.message}",
+                        "Gagal $actionLabel room=$cleanRoomId uid=$cleanActor: ${error.message}",
                         error,
                     )
                     runOnMainThread {
-                        onError(friendlyRepositoryError(error, "Gagal keluar dari komunitas. Coba lagi."))
+                        onError(friendlyRepositoryError(error, fallbackError))
                     }
                 }
         } catch (error: Exception) {
             Log.e(
                 TAG_GROUP_MANAGEMENT_REPO,
-                "Exception saat keluar dari komunitas room=$cleanRoomId: ${error.message}",
+                "Exception saat $actionLabel room=$cleanRoomId: ${error.message}",
                 error,
             )
             runOnMainThread {
-                onError(friendlyRepositoryError(error, "Gagal keluar dari komunitas. Coba lagi."))
+                onError(friendlyRepositoryError(error, fallbackError))
+            }
+        }
+    }
+
+    /**
+     * Menghapus/menyembunyikan arsip komunitas HANYA dari daftar chat akun [currentUserId]
+     * (khusus mantan anggota) dengan menulis `deletedAtByUser.<currentUserId> = serverTimestamp()`
+     * tanpa menyentuh `updatedAt` maupun dokumen komunitas di akun anggota lain.
+     */
+    fun deleteCommunityForSelf(
+        roomId: String,
+        currentUserId: String,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        val cleanRoomId = roomId.trim()
+        val cleanUid = currentUserId.trim()
+        if (cleanRoomId.isEmpty() || !isValidChatUserUid(cleanUid)) {
+            runOnMainThread { onError("Data komunitas atau akun tidak valid.") }
+            return
+        }
+
+        try {
+            val db = FirebaseFirestore.getInstance()
+            val roomRef = db.collection(CHAT_COLLECTION).document(cleanRoomId)
+            db.runTransaction { transaction ->
+                val snap = transaction.get(roomRef)
+                if (!snap.exists()) {
+                    // Komunitas sudah tidak ada di server — anggap berhasil bersih.
+                    return@runTransaction
+                }
+                if (snap.getBoolean("isGroup") != true) {
+                    throw GroupMutationException("Ruang obrolan ini bukan komunitas.")
+                }
+                val participantIds = extractStringList(snap, "participantIds")
+                if (cleanUid in participantIds) {
+                    throw GroupMutationException(
+                        "Keluar dari komunitas terlebih dahulu sebelum menghapusnya dari daftar chat.",
+                    )
+                }
+                val removedKeys = extractTimestampMapKeys(snap, "removedAtByUser")
+                if (cleanUid !in removedKeys) {
+                    throw GroupMutationException("Anda tidak memiliki akses ke arsip komunitas ini.")
+                }
+
+                transaction.update(
+                    roomRef,
+                    FieldPath.of("deletedAtByUser", cleanUid),
+                    FieldValue.serverTimestamp(),
+                )
+                Unit
+            }
+                .addOnSuccessListener {
+                    runOnMainThread(onSuccess)
+                }
+                .addOnFailureListener { error ->
+                    Log.e(
+                        TAG_GROUP_MANAGEMENT_REPO,
+                        "Gagal menghapus arsip komunitas room=$cleanRoomId uid=$cleanUid: ${error.message}",
+                        error,
+                    )
+                    runOnMainThread {
+                        onError(
+                            friendlyRepositoryError(
+                                error,
+                                "Gagal menghapus komunitas dari daftar chat. Coba lagi.",
+                            ),
+                        )
+                    }
+                }
+        } catch (error: Exception) {
+            Log.e(
+                TAG_GROUP_MANAGEMENT_REPO,
+                "Exception saat menghapus arsip komunitas room=$cleanRoomId: ${error.message}",
+                error,
+            )
+            runOnMainThread {
+                onError(
+                    friendlyRepositoryError(
+                        error,
+                        "Gagal menghapus komunitas dari daftar chat. Coba lagi.",
+                    ),
+                )
             }
         }
     }
@@ -631,9 +770,38 @@ object GroupManagementRepository {
         }
     }
 
+    private fun updateDocumentAtomically(
+        transaction: Transaction,
+        docRef: DocumentReference,
+        entries: List<Pair<FieldPath, Any>>,
+    ) {
+        require(entries.isNotEmpty()) { "Daftar field update transaksi tidak boleh kosong." }
+        val (firstPath, firstValue) = entries.first()
+        if (entries.size == 1) {
+            transaction.update(docRef, firstPath, firstValue)
+            return
+        }
+        val moreFieldsAndValues = Array<Any>((entries.size - 1) * 2) { index ->
+            val entry = entries[1 + index / 2]
+            if (index % 2 == 0) entry.first else entry.second
+        }
+        transaction.update(docRef, firstPath, firstValue, *moreFieldsAndValues)
+    }
+
     private fun extractStringList(snapshot: DocumentSnapshot, field: String): List<String> {
         val raw = snapshot.get(field) as? List<*> ?: return emptyList()
         return raw.mapNotNull { (it as? String)?.trim()?.takeIf { value -> value.isNotEmpty() } }
+    }
+
+    private fun extractTimestampMapKeys(snapshot: DocumentSnapshot, field: String): Set<String> {
+        val raw = snapshot.get(field) as? Map<*, *> ?: return emptySet()
+        return raw.entries
+            .asSequence()
+            .mapNotNull { (key, value) ->
+                val cleanKey = (key as? String)?.trim().orEmpty()
+                if (cleanKey.isNotEmpty() && value != null) cleanKey else null
+            }
+            .toSet()
     }
 
     private fun isLegacyDirectRoomOwnedByUser(roomId: String, uid: String): Boolean {

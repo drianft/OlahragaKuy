@@ -411,4 +411,287 @@ class GroupManagementLogicTest {
             filterMessagesAfterSelfDelete(sampleMessages, isGroup = true, myDeletedAtMillis = 5_000L).map { it.id },
         )
     }
+
+    // -------------------------------------------------------------------------
+    // 7. Fase 2.5 — addedParticipantIds, Mode Arsip Read-Only, & Multi-Select
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun planAddCommunityMembersPopulatesAddedParticipantIdsWithOnlyNewlyAddedValidUids() {
+        val result = planAddCommunityMembers(
+            actorUid = "uid_admin",
+            currentParticipantIds = listOf("uid_admin", "uid_budi"),
+            currentParticipantNames = listOf("Admin", "Budi"),
+            currentAdminIds = listOf("uid_admin"),
+            createdBy = "uid_admin",
+            membersToAdd = listOf(
+                FollowingFriend(uid = "uid_budi", displayName = "Budi Sudah Ada"),
+                FollowingFriend(uid = "me", displayName = "Placeholder"),
+                FollowingFriend(uid = " uid_citra ", displayName = "Citra"),
+                FollowingFriend(uid = "uid_dina", displayName = "Dina"),
+                FollowingFriend(uid = "uid_citra", displayName = "Citra Duplikat"),
+            ),
+        )
+
+        assertTrue(result.isSuccess)
+        val plan = result.getOrThrow()
+        assertEquals(listOf("uid_citra", "uid_dina"), plan.addedParticipantIds)
+        assertEquals(listOf("uid_admin", "uid_budi", "uid_citra", "uid_dina"), plan.nextParticipantIds)
+    }
+
+    @Test
+    fun communityAndInboxVisibilityHandleActiveArchivedSelfDeletedAndReAddedStates() {
+        // Anggota aktif selalu terlihat, termasuk pasca re-add walau pernah punya myDeletedAtMillis > 0L
+        assertTrue(isCommunityVisibleInInbox(isActiveMember = true, myRemovedAtMillis = 0L, myDeletedAtMillis = 0L))
+        assertTrue(isCommunityVisibleInInbox(isActiveMember = true, myRemovedAtMillis = 0L, myDeletedAtMillis = 5_000L))
+        assertTrue(
+            isChatRoomVisibleInInbox(
+                isGroup = true,
+                isActiveMember = true,
+                updatedAtMillis = 2_000L,
+                myRemovedAtMillis = 0L,
+                myDeletedAtMillis = 5_000L,
+            ),
+        )
+
+        // Bukan anggota aktif & tanpa removedAt -> tidak tampil
+        assertFalse(isCommunityVisibleInInbox(isActiveMember = false, myRemovedAtMillis = 0L, myDeletedAtMillis = 0L))
+
+        // Mantan anggota sebelum hapus -> tampil sebagai arsip read-only
+        assertTrue(isCommunityVisibleInInbox(isActiveMember = false, myRemovedAtMillis = 3_000L, myDeletedAtMillis = 0L))
+        assertTrue(
+            isChatRoomVisibleInInbox(
+                isGroup = true,
+                isActiveMember = false,
+                updatedAtMillis = 9_999L,
+                myRemovedAtMillis = 3_000L,
+                myDeletedAtMillis = 0L,
+            ),
+        )
+
+        // Mantan anggota yang pernah hapus di masa lalu (deletedAt < removedAt), lalu re-add & keluar lagi -> tampil lagi
+        assertTrue(isCommunityVisibleInInbox(isActiveMember = false, myRemovedAtMillis = 5_000L, myDeletedAtMillis = 2_000L))
+
+        // Mantan anggota setelah "Keluar & hapus" 1-transaksi (deletedAt == removedAt) -> tersembunyi permanen
+        assertFalse(isCommunityVisibleInInbox(isActiveMember = false, myRemovedAtMillis = 3_000L, myDeletedAtMillis = 3_000L))
+        assertFalse(
+            isChatRoomVisibleInInbox(
+                isGroup = true,
+                isActiveMember = false,
+                updatedAtMillis = 99_999L,
+                myRemovedAtMillis = 3_000L,
+                myDeletedAtMillis = 3_000L,
+            ),
+        )
+
+        // Mantan anggota setelah "Hapus komunitas" pasca-keluar (deletedAt > removedAt) -> tersembunyi permanen meski updatedAt naik
+        assertFalse(isCommunityVisibleInInbox(isActiveMember = false, myRemovedAtMillis = 3_000L, myDeletedAtMillis = 4_000L))
+        assertFalse(
+            isChatRoomVisibleInInbox(
+                isGroup = true,
+                isActiveMember = false,
+                updatedAtMillis = 99_999L,
+                myRemovedAtMillis = 3_000L,
+                myDeletedAtMillis = 4_000L,
+            ),
+        )
+
+        // DM lewat isChatRoomVisibleInInbox tetap mengikuti aturan self-delete DM
+        assertFalse(
+            isChatRoomVisibleInInbox(
+                isGroup = false,
+                isActiveMember = true,
+                updatedAtMillis = 3_000L,
+                myRemovedAtMillis = 0L,
+                myDeletedAtMillis = 3_000L,
+            ),
+        )
+        assertTrue(
+            isChatRoomVisibleInInbox(
+                isGroup = false,
+                isActiveMember = true,
+                updatedAtMillis = 4_000L,
+                myRemovedAtMillis = 0L,
+                myDeletedAtMillis = 3_000L,
+            ),
+        )
+    }
+
+    @Test
+    fun filterMessagesForRoomHandlesArchivedReAddedActiveAndDirectRooms() {
+        val sampleMessages = listOf(
+            ChatMessageUiModel(
+                id = "m1",
+                senderId = "uid_a",
+                senderName = "Andi",
+                text = "Pesan awal",
+                timeText = "08:00",
+                isFromMe = false,
+                createdAtMillis = 1_000L,
+            ),
+            ChatMessageUiModel(
+                id = "m2",
+                senderId = "uid_me",
+                senderName = "Anda",
+                text = "Pesan sebelum keluar",
+                timeText = "08:05",
+                isFromMe = true,
+                createdAtMillis = 2_000L,
+            ),
+            ChatMessageUiModel(
+                id = "m3",
+                senderId = "uid_b",
+                senderName = "Budi",
+                text = "Pesan tepat saat keluar",
+                timeText = "08:10",
+                isFromMe = false,
+                createdAtMillis = 3_000L,
+            ),
+            ChatMessageUiModel(
+                id = "m4",
+                senderId = "uid_a",
+                senderName = "Andi",
+                text = "Pesan setelah keluar",
+                timeText = "08:15",
+                isFromMe = false,
+                createdAtMillis = 4_000L,
+            ),
+            ChatMessageUiModel(
+                id = "m5",
+                senderId = "uid_b",
+                senderName = "Budi",
+                text = "Pesan terbaru setelah re-add",
+                timeText = "08:20",
+                isFromMe = false,
+                createdAtMillis = 5_000L,
+            ),
+        )
+
+        // Mantan anggota hanya melihat pesan <= myRemovedAtMillis
+        assertEquals(
+            listOf("m1", "m2", "m3"),
+            filterMessagesForRoom(
+                messages = sampleMessages,
+                isGroup = true,
+                isArchivedMember = true,
+                myRemovedAtMillis = 3_000L,
+                myDeletedAtMillis = 0L,
+            ).map { it.id },
+        )
+
+        // Mantan anggota dengan myRemovedAtMillis <= 0L tidak melihat pesan apa pun
+        assertTrue(
+            filterMessagesForRoom(
+                messages = sampleMessages,
+                isGroup = true,
+                isArchivedMember = true,
+                myRemovedAtMillis = 0L,
+                myDeletedAtMillis = 0L,
+            ).isEmpty(),
+        )
+
+        // Mantan anggota yang sebelumnya sempat hapus di 1_000L, lalu re-add & keluar lagi di 3_000L -> (1_000L, 3_000L]
+        assertEquals(
+            listOf("m2", "m3"),
+            filterMessagesForRoom(
+                messages = sampleMessages,
+                isGroup = true,
+                isArchivedMember = true,
+                myRemovedAtMillis = 3_000L,
+                myDeletedAtMillis = 1_000L,
+            ).map { it.id },
+        )
+
+        // Anggota aktif hasil re-add yang dulu sempat hapus di 3_000L -> hanya pesan > 3_000L
+        assertEquals(
+            listOf("m4", "m5"),
+            filterMessagesForRoom(
+                messages = sampleMessages,
+                isGroup = true,
+                isArchivedMember = false,
+                myRemovedAtMillis = 0L,
+                myDeletedAtMillis = 3_000L,
+            ).map { it.id },
+        )
+
+        // Anggota aktif normal (myDeletedAtMillis == 0L) -> seluruh pesan tampil
+        assertEquals(
+            listOf("m1", "m2", "m3", "m4", "m5"),
+            filterMessagesForRoom(
+                messages = sampleMessages,
+                isGroup = true,
+                isArchivedMember = false,
+                myRemovedAtMillis = 0L,
+                myDeletedAtMillis = 0L,
+            ).map { it.id },
+        )
+
+        // DM tetap mengikuti filterMessagesAfterSelfDelete (> myDeletedAtMillis)
+        assertEquals(
+            listOf("m3", "m4", "m5"),
+            filterMessagesForRoom(
+                messages = sampleMessages,
+                isGroup = false,
+                isArchivedMember = false,
+                myRemovedAtMillis = 0L,
+                myDeletedAtMillis = 2_000L,
+            ).map { it.id },
+        )
+    }
+
+    @Test
+    fun classifyInboxSelectionHandlesAllFourModesAndDeduplicatesRoomIds() {
+        val dm1 = InboxSelectableRoomMeta(roomId = "dm_me_a", isGroup = false, isArchivedMember = false)
+        val dm2 = InboxSelectableRoomMeta(roomId = "dm_me_b", isGroup = false, isArchivedMember = false)
+        val archived1 = InboxSelectableRoomMeta(roomId = "group_old", isGroup = true, isArchivedMember = true)
+        val active1 = InboxSelectableRoomMeta(roomId = "group_run", isGroup = true, isArchivedMember = false)
+        val active2 = InboxSelectableRoomMeta(roomId = "group_gym", isGroup = true, isArchivedMember = false)
+
+        // 1. NONE (kosong atau hanya ID blank)
+        val emptySummary = classifyInboxSelection(
+            listOf(InboxSelectableRoomMeta(roomId = "   ", isGroup = false, isArchivedMember = false)),
+        )
+        assertEquals(InboxBatchDeleteMode.NONE, emptySummary.mode)
+        assertEquals(0, emptySummary.totalCount)
+
+        // 2a. ONLY_SELF_DELETABLE — hanya DM (termasuk duplikat ID)
+        val dmOnly = classifyInboxSelection(listOf(dm1, dm1.copy(roomId = " dm_me_a "), dm2))
+        assertEquals(InboxBatchDeleteMode.ONLY_SELF_DELETABLE, dmOnly.mode)
+        assertEquals(2, dmOnly.directCount)
+        assertEquals(0, dmOnly.archivedCommunityCount)
+        assertEquals(0, dmOnly.activeCommunityCount)
+        assertEquals(2, dmOnly.totalCount)
+
+        // 2b. ONLY_SELF_DELETABLE — hanya komunitas arsip
+        val archivedOnly = classifyInboxSelection(listOf(archived1))
+        assertEquals(InboxBatchDeleteMode.ONLY_SELF_DELETABLE, archivedOnly.mode)
+        assertEquals(0, archivedOnly.directCount)
+        assertEquals(1, archivedOnly.archivedCommunityCount)
+        assertEquals(0, archivedOnly.activeCommunityCount)
+        assertEquals(1, archivedOnly.totalCount)
+
+        // 2c. ONLY_SELF_DELETABLE — kombinasi DM + komunitas arsip
+        val dmAndArchived = classifyInboxSelection(listOf(dm1, archived1))
+        assertEquals(InboxBatchDeleteMode.ONLY_SELF_DELETABLE, dmAndArchived.mode)
+        assertEquals(1, dmAndArchived.directCount)
+        assertEquals(1, dmAndArchived.archivedCommunityCount)
+        assertEquals(0, dmAndArchived.activeCommunityCount)
+        assertEquals(2, dmAndArchived.totalCount)
+
+        // 3. ONLY_ACTIVE_COMMUNITIES — satu atau beberapa komunitas aktif
+        val activeOnly = classifyInboxSelection(listOf(active1, active2, active1))
+        assertEquals(InboxBatchDeleteMode.ONLY_ACTIVE_COMMUNITIES, activeOnly.mode)
+        assertEquals(0, activeOnly.directCount)
+        assertEquals(0, activeOnly.archivedCommunityCount)
+        assertEquals(2, activeOnly.activeCommunityCount)
+        assertEquals(2, activeOnly.totalCount)
+
+        // 4. MIXED — komunitas aktif + DM dan/atau arsip
+        val mixed = classifyInboxSelection(listOf(dm1, archived1, active1))
+        assertEquals(InboxBatchDeleteMode.MIXED, mixed.mode)
+        assertEquals(1, mixed.directCount)
+        assertEquals(1, mixed.archivedCommunityCount)
+        assertEquals(1, mixed.activeCommunityCount)
+        assertEquals(3, mixed.totalCount)
+    }
 }

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -196,22 +197,34 @@ fun GroupInfoScreen(
     onBack: () -> Unit,
     onCommunityMutated: (feedbackMessage: String) -> Unit = {},
     onExitedOrDeleted: (feedbackMessage: String) -> Unit,
+    onExitedToArchive: ((feedbackMessage: String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val isPreview = LocalInspectionMode.current
 
-    val effectiveAdminIds = remember(participantIds, adminIds, createdBy) {
+    val cleanCurrentUid = remember(currentUserId) { currentUserId.trim() }
+    val cleanParticipantIds = remember(participantIds) { sanitizeChatParticipantIds(participantIds) }
+    val isCurrentUserActiveMember = remember(cleanCurrentUid, cleanParticipantIds) {
+        isValidChatUserUid(cleanCurrentUid) && cleanCurrentUid in cleanParticipantIds
+    }
+    val effectiveAdminIds = remember(cleanParticipantIds, adminIds, createdBy) {
         resolveEffectiveGroupAdminIds(
-            participantIds = participantIds,
+            participantIds = cleanParticipantIds,
             adminIds = adminIds,
             createdBy = createdBy,
         )
     }
-    val isCurrentUserAdmin = remember(currentUserId, participantIds, adminIds, createdBy) {
-        isUserGroupAdmin(
-            userId = currentUserId,
-            participantIds = participantIds,
+    val canAdminManage = remember(
+        isCurrentUserActiveMember,
+        cleanCurrentUid,
+        cleanParticipantIds,
+        adminIds,
+        createdBy,
+    ) {
+        isCurrentUserActiveMember && isUserGroupAdmin(
+            userId = cleanCurrentUid,
+            participantIds = cleanParticipantIds,
             adminIds = adminIds,
             createdBy = createdBy,
         )
@@ -221,7 +234,7 @@ fun GroupInfoScreen(
         participantNames,
         adminIds,
         createdBy,
-        currentUserId,
+        cleanCurrentUid,
         liveProfiles,
     ) {
         buildCommunityMemberRows(
@@ -229,7 +242,7 @@ fun GroupInfoScreen(
             participantNames = participantNames,
             adminIds = adminIds,
             createdBy = createdBy,
-            currentUserId = currentUserId,
+            currentUserId = cleanCurrentUid,
             liveProfiles = liveProfiles,
         )
     }
@@ -239,6 +252,7 @@ fun GroupInfoScreen(
     var kickTarget by remember(roomId) { mutableStateOf<CommunityMemberUiModel?>(null) }
     var showExitDialog by rememberSaveable(roomId) { mutableStateOf(false) }
     var showDeleteDialog by rememberSaveable(roomId) { mutableStateOf(false) }
+    var showSelfDeleteArchiveDialog by rememberSaveable(roomId) { mutableStateOf(false) }
     var isBusy by remember(roomId) { mutableStateOf(false) }
     var isUploadingPhoto by remember(roomId) { mutableStateOf(false) }
     var errorMessage by remember(roomId) { mutableStateOf<String?>(null) }
@@ -291,19 +305,19 @@ fun GroupInfoScreen(
         }
     }
     val launchPhotoPicker: () -> Unit = {
-        if (!isBusy && !isUploadingPhoto) {
+        if (canAdminManage && !isBusy && !isUploadingPhoto) {
             photoPickerLauncher?.launch("image/*")
         }
     }
 
-    BackHandler(enabled = showAddMembers) {
+    BackHandler(enabled = canAdminManage && showAddMembers) {
         if (!isBusy) {
             addMembersError = null
             showAddMembers = false
         }
     }
 
-    if (showAddMembers) {
+    if (canAdminManage && showAddMembers) {
         AddCommunityMembersOverlay(
             availableContacts = availableContacts,
             currentParticipantIds = participantIds,
@@ -381,7 +395,7 @@ fun GroupInfoScreen(
                         modifier = Modifier
                             .size(96.dp)
                             .then(
-                                if (isCurrentUserAdmin && !isBusy && !isUploadingPhoto) {
+                                if (canAdminManage && !isBusy && !isUploadingPhoto) {
                                     Modifier.clickable(
                                         role = Role.Button,
                                         onClickLabel = "Ubah foto komunitas",
@@ -415,7 +429,7 @@ fun GroupInfoScreen(
                                 )
                             }
                         }
-                        if (isCurrentUserAdmin && !isUploadingPhoto) {
+                        if (canAdminManage && !isUploadingPhoto) {
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)
@@ -435,7 +449,7 @@ fun GroupInfoScreen(
                         }
                     }
 
-                    if (isCurrentUserAdmin) {
+                    if (canAdminManage) {
                         Spacer(modifier = Modifier.height(10.dp))
                         Surface(
                             onClick = launchPhotoPicker,
@@ -467,7 +481,7 @@ fun GroupInfoScreen(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
                             .then(
-                                if (isCurrentUserAdmin && !isBusy && !isUploadingPhoto) {
+                                if (canAdminManage && !isBusy && !isUploadingPhoto) {
                                     Modifier.clickable(
                                         role = Role.Button,
                                         onClickLabel = "Ganti nama komunitas",
@@ -490,7 +504,7 @@ fun GroupInfoScreen(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
-                        if (isCurrentUserAdmin) {
+                        if (canAdminManage) {
                             Icon(
                                 imageVector = Icons.Outlined.Edit,
                                 contentDescription = "Ganti nama komunitas",
@@ -508,6 +522,35 @@ fun GroupInfoScreen(
                         fontSize = 13.sp,
                         maxLines = 1,
                     )
+
+                    if (!isCurrentUserActiveMember) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = GroupInfoSurfaceBg,
+                            border = BorderStroke(0.8.dp, GroupInfoBorderColor),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Info,
+                                    contentDescription = null,
+                                    tint = GroupInfoMutedText,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = "Kamu bukan lagi anggota komunitas ini",
+                                    color = HomeText.copy(alpha = 0.9f),
+                                    fontFamily = Poppins,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -538,8 +581,8 @@ fun GroupInfoScreen(
                 )
             }
 
-            // 4. Baris "Tambah anggota" (Khusus Admin)
-            if (isCurrentUserAdmin) {
+            // 4. Baris "Tambah anggota" (Khusus Admin Aktif)
+            if (canAdminManage) {
                 item(key = "add_members_action_row") {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
@@ -602,13 +645,13 @@ fun GroupInfoScreen(
                 CommunityMemberRow(
                     member = member,
                     avatarColor = GroupMemberAvatarPalette[index.mod(GroupMemberAvatarPalette.size)],
-                    canKick = isCurrentUserAdmin && !member.isCurrentUser,
+                    canKick = canAdminManage && !member.isCurrentUser,
                     actionEnabled = !isBusy && !isUploadingPhoto,
                     onKickClick = { kickTarget = member },
                 )
             }
 
-            // 6. Section Aksi Kritis (Keluar & Hapus Komunitas)
+            // 6. Section Aksi Kritis (Anggota Aktif vs Mantan Anggota)
             item(key = "danger_section_divider") {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Spacer(modifier = Modifier.height(10.dp))
@@ -616,75 +659,107 @@ fun GroupInfoScreen(
                 }
             }
 
-            item(key = "exit_community_row") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(
-                            enabled = !isBusy && !isUploadingPhoto,
-                            role = Role.Button,
-                            onClick = { showExitDialog = true },
+            if (isCurrentUserActiveMember) {
+                item(key = "exit_community_row") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(
+                                enabled = !isBusy && !isUploadingPhoto,
+                                role = Role.Button,
+                                onClick = { showExitDialog = true },
+                            )
+                            .padding(horizontal = 16.dp, vertical = 15.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ExitToApp,
+                            contentDescription = null,
+                            tint = GroupInfoExitRed,
+                            modifier = Modifier.size(22.dp),
                         )
-                        .padding(horizontal = 16.dp, vertical = 15.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ExitToApp,
-                        contentDescription = null,
-                        tint = GroupInfoExitRed,
-                        modifier = Modifier.size(22.dp),
-                    )
-                    Text(
-                        text = "Keluar dari komunitas",
-                        color = GroupInfoExitRed,
-                        fontFamily = Poppins,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                    )
+                        Text(
+                            text = "Keluar dari komunitas",
+                            color = GroupInfoExitRed,
+                            fontFamily = Poppins,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                    }
                 }
-            }
 
-            if (isCurrentUserAdmin) {
-                item(key = "delete_community_row") {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        HorizontalDivider(thickness = 0.6.dp, color = GroupInfoHairline)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(
-                                    enabled = !isBusy && !isUploadingPhoto,
-                                    role = Role.Button,
-                                    onClick = { showDeleteDialog = true },
+                if (canAdminManage) {
+                    item(key = "delete_community_row") {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            HorizontalDivider(thickness = 0.6.dp, color = GroupInfoHairline)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(
+                                        enabled = !isBusy && !isUploadingPhoto,
+                                        role = Role.Button,
+                                        onClick = { showDeleteDialog = true },
+                                    )
+                                    .padding(horizontal = 16.dp, vertical = 15.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Delete,
+                                    contentDescription = null,
+                                    tint = GroupInfoDeleteRed,
+                                    modifier = Modifier.size(22.dp),
                                 )
-                                .padding(horizontal = 16.dp, vertical = 15.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Delete,
-                                contentDescription = null,
-                                tint = GroupInfoDeleteRed,
-                                modifier = Modifier.size(22.dp),
-                            )
-                            Text(
-                                text = "Hapus komunitas",
-                                color = GroupInfoDeleteRed,
-                                fontFamily = Poppins,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                            )
+                                Text(
+                                    text = "Hapus komunitas",
+                                    color = GroupInfoDeleteRed,
+                                    fontFamily = Poppins,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                )
+                            }
                         }
+                    }
+                }
+            } else {
+                item(key = "delete_archive_for_self_row") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(
+                                enabled = !isBusy && !isUploadingPhoto,
+                                role = Role.Button,
+                                onClick = { showSelfDeleteArchiveDialog = true },
+                            )
+                            .padding(horizontal = 16.dp, vertical = 15.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Delete,
+                            contentDescription = null,
+                            tint = GroupInfoDeleteRed,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Text(
+                            text = "Hapus komunitas",
+                            color = GroupInfoDeleteRed,
+                            fontFamily = Poppins,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
                     }
                 }
             }
         }
     }
 
-    // Dialog 1: Ganti Nama Komunitas
-    if (showRenameDialog) {
+    // Dialog 1: Ganti Nama Komunitas (Khusus Admin Aktif)
+    if (canAdminManage && showRenameDialog) {
         RenameCommunityDialog(
             initialName = communityName,
             isSubmitting = isBusy,
@@ -717,100 +792,102 @@ fun GroupInfoScreen(
         )
     }
 
-    // Dialog 2: Konfirmasi Keluarkan Anggota (Kick)
-    kickTarget?.let { target ->
-        AlertDialog(
-            onDismissRequest = { if (!isBusy) kickTarget = null },
-            containerColor = GroupInfoSurfaceBg,
-            titleContentColor = Color.White,
-            textContentColor = HomeText,
-            title = {
-                Text(
-                    text = "Keluarkan ${target.displayName}?",
-                    fontFamily = Poppins,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp,
-                )
-            },
-            text = {
-                Text(
-                    text = "Anggota ini akan dikeluarkan dari komunitas dan tidak lagi dapat mengirim atau menerima pesan di sini.",
-                    fontFamily = Poppins,
-                    color = HomeText.copy(alpha = 0.85f),
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                )
-            },
-            dismissButton = {
-                TextButton(
-                    enabled = !isBusy,
-                    onClick = { kickTarget = null },
-                ) {
+    // Dialog 2: Konfirmasi Keluarkan Anggota (Kick, Khusus Admin Aktif)
+    if (canAdminManage) {
+        kickTarget?.let { target ->
+            AlertDialog(
+                onDismissRequest = { if (!isBusy) kickTarget = null },
+                containerColor = GroupInfoSurfaceBg,
+                titleContentColor = Color.White,
+                textContentColor = HomeText,
+                title = {
                     Text(
-                        text = "Batal",
-                        color = GroupInfoCancelColor,
+                        text = "Keluarkan ${target.displayName}?",
                         fontFamily = Poppins,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp,
                     )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = !isBusy,
-                    onClick = {
-                        if (isBusy) return@TextButton
-                        if (isPreview) {
-                            kickTarget = null
-                            onCommunityMutated("${target.displayName} dikeluarkan dari komunitas")
-                            return@TextButton
-                        }
-                        isBusy = true
-                        errorMessage = null
-                        GroupManagementRepository.kickCommunityMember(
-                            roomId = roomId,
-                            actorUid = currentUserId,
-                            targetUid = target.uid,
-                            onSuccess = {
-                                isBusy = false
-                                kickTarget = null
-                                onCommunityMutated("${target.displayName} dikeluarkan dari komunitas")
-                            },
-                            onError = { err ->
-                                isBusy = false
-                                kickTarget = null
-                                errorMessage = err
-                            },
-                        )
-                    },
-                ) {
-                    if (isBusy) {
-                        CircularProgressIndicator(
-                            color = GroupInfoDeleteRed,
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                        )
-                    } else {
+                },
+                text = {
+                    Text(
+                        text = "Anggota ini akan dikeluarkan dari komunitas dan tidak lagi dapat mengirim atau menerima pesan di sini.",
+                        fontFamily = Poppins,
+                        color = HomeText.copy(alpha = 0.85f),
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                    )
+                },
+                dismissButton = {
+                    TextButton(
+                        enabled = !isBusy,
+                        onClick = { kickTarget = null },
+                    ) {
                         Text(
-                            text = "Keluarkan",
-                            color = GroupInfoDeleteRed,
+                            text = "Batal",
+                            color = GroupInfoCancelColor,
                             fontFamily = Poppins,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Medium,
                         )
                     }
-                }
-            },
-        )
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = !isBusy,
+                        onClick = {
+                            if (isBusy) return@TextButton
+                            if (isPreview) {
+                                kickTarget = null
+                                onCommunityMutated("${target.displayName} dikeluarkan dari komunitas")
+                                return@TextButton
+                            }
+                            isBusy = true
+                            errorMessage = null
+                            GroupManagementRepository.kickCommunityMember(
+                                roomId = roomId,
+                                actorUid = currentUserId,
+                                targetUid = target.uid,
+                                onSuccess = {
+                                    isBusy = false
+                                    kickTarget = null
+                                    onCommunityMutated("${target.displayName} dikeluarkan dari komunitas")
+                                },
+                                onError = { err ->
+                                    isBusy = false
+                                    kickTarget = null
+                                    errorMessage = err
+                                },
+                            )
+                        },
+                    ) {
+                        if (isBusy) {
+                            CircularProgressIndicator(
+                                color = GroupInfoDeleteRed,
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Text(
+                                text = "Keluarkan",
+                                color = GroupInfoDeleteRed,
+                                fontFamily = Poppins,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                },
+            )
+        }
     }
 
-    // Dialog 3: Konfirmasi Keluar Komunitas (Exit)
-    if (showExitDialog) {
+    // Dialog 3: Konfirmasi Keluar Komunitas (Exit, Khusus Anggota Aktif)
+    if (isCurrentUserActiveMember && showExitDialog) {
         val exitMessage = when {
             memberRows.size <= 1 ->
                 "Kamu adalah satu-satunya anggota tersisa. Keluar akan menghapus komunitas ini secara permanen."
-            isCurrentUserAdmin && effectiveAdminIds.size <= 1 ->
-                "Kamu adalah satu-satunya Admin. Saat kamu keluar, anggota berikutnya akan otomatis dipromosikan menjadi Admin baru."
+            canAdminManage && effectiveAdminIds.size <= 1 ->
+                "Kamu adalah satu-satunya Admin. Saat kamu keluar, anggota berikutnya akan otomatis dipromosikan menjadi Admin baru. Kamu tetap bisa membaca chat sebelumnya, tetapi tidak dapat mengirim pesan lagi."
             else ->
-                "Kamu akan keluar dari komunitas ini dan tidak lagi menerima pesan dari grup ini."
+                "Kamu akan keluar dari komunitas ini. Kamu tetap bisa membaca chat sebelumnya, tetapi tidak lagi menerima atau dapat mengirim pesan baru."
         }
         AlertDialog(
             onDismissRequest = { if (!isBusy) showExitDialog = false },
@@ -854,7 +931,11 @@ fun GroupInfoScreen(
                         if (isBusy) return@TextButton
                         if (isPreview) {
                             showExitDialog = false
-                            onExitedOrDeleted("Berhasil keluar dari komunitas")
+                            if (memberRows.size <= 1) {
+                                onExitedOrDeleted("Komunitas dihapus karena tidak ada anggota tersisa")
+                            } else {
+                                (onExitedToArchive ?: onExitedOrDeleted).invoke("Berhasil keluar dari komunitas")
+                            }
                             return@TextButton
                         }
                         isBusy = true
@@ -865,13 +946,12 @@ fun GroupInfoScreen(
                             onSuccess = { plan ->
                                 isBusy = false
                                 showExitDialog = false
-                                val feedback = when (plan) {
+                                when (plan) {
                                     GroupExitPlan.DeleteGroup ->
-                                        "Komunitas dihapus karena tidak ada anggota tersisa"
+                                        onExitedOrDeleted("Komunitas dihapus karena tidak ada anggota tersisa")
                                     is GroupExitPlan.UpdateRemaining ->
-                                        "Berhasil keluar dari komunitas"
+                                        (onExitedToArchive ?: onExitedOrDeleted).invoke("Berhasil keluar dari komunitas")
                                 }
-                                onExitedOrDeleted(feedback)
                             },
                             onError = { err ->
                                 isBusy = false
@@ -900,8 +980,8 @@ fun GroupInfoScreen(
         )
     }
 
-    // Dialog 4: Konfirmasi Hapus Komunitas (Khusus Admin)
-    if (showDeleteDialog) {
+    // Dialog 4: Konfirmasi Hapus Komunitas Permanen (Khusus Admin Aktif)
+    if (canAdminManage && showDeleteDialog) {
         AlertDialog(
             onDismissRequest = { if (!isBusy) showDeleteDialog = false },
             containerColor = GroupInfoSurfaceBg,
@@ -960,6 +1040,91 @@ fun GroupInfoScreen(
                             onError = { err ->
                                 isBusy = false
                                 showDeleteDialog = false
+                                errorMessage = err
+                            },
+                        )
+                    },
+                ) {
+                    if (isBusy) {
+                        CircularProgressIndicator(
+                            color = GroupInfoDeleteRed,
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Text(
+                            text = "Hapus",
+                            color = GroupInfoDeleteRed,
+                            fontFamily = Poppins,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            },
+        )
+    }
+
+    // Dialog 5: Konfirmasi Hapus Komunitas untuk Diri Sendiri (Khusus Mantan Anggota / Arsip)
+    if (!isCurrentUserActiveMember && showSelfDeleteArchiveDialog) {
+        val safeCommunityName = communityName.ifBlank { "Komunitas" }
+        AlertDialog(
+            onDismissRequest = { if (!isBusy) showSelfDeleteArchiveDialog = false },
+            containerColor = GroupInfoSurfaceBg,
+            titleContentColor = Color.White,
+            textContentColor = HomeText,
+            title = {
+                Text(
+                    text = "Hapus komunitas dari chat?",
+                    fontFamily = Poppins,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
+                )
+            },
+            text = {
+                Text(
+                    text = "Komunitas \"$safeCommunityName\" hanya akan dihapus dari daftar chat akunmu. Komunitas dan riwayat pesan di akun anggota lain tidak akan terhapus.",
+                    fontFamily = Poppins,
+                    color = HomeText.copy(alpha = 0.85f),
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                )
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isBusy,
+                    onClick = { showSelfDeleteArchiveDialog = false },
+                ) {
+                    Text(
+                        text = "Batal",
+                        color = GroupInfoCancelColor,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !isBusy,
+                    onClick = {
+                        if (isBusy) return@TextButton
+                        if (isPreview) {
+                            showSelfDeleteArchiveDialog = false
+                            onExitedOrDeleted("Komunitas dihapus dari daftar chatmu")
+                            return@TextButton
+                        }
+                        isBusy = true
+                        errorMessage = null
+                        GroupManagementRepository.deleteCommunityForSelf(
+                            roomId = roomId,
+                            currentUserId = currentUserId,
+                            onSuccess = {
+                                isBusy = false
+                                showSelfDeleteArchiveDialog = false
+                                onExitedOrDeleted("Komunitas dihapus dari daftar chatmu")
+                            },
+                            onError = { err ->
+                                isBusy = false
+                                showSelfDeleteArchiveDialog = false
                                 errorMessage = err
                             },
                         )
@@ -1772,6 +1937,27 @@ private fun GroupInfoMemberPreview() {
             adminIds = listOf("u_admin"),
             createdBy = "u_admin",
             currentUserId = "u_dina",
+            liveProfiles = PreviewGroupLiveProfiles,
+            availableContacts = PreviewGroupContacts,
+            onBack = {},
+            onExitedOrDeleted = {},
+        )
+    }
+}
+
+@Preview(name = "Info Komunitas (Mantan Anggota)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun GroupInfoFormerMemberPreview() {
+    OlahragaKuyTheme {
+        GroupInfoScreen(
+            roomId = "group_lari_pagi",
+            communityName = "Lari Pagi Medan",
+            communityPhotoUrl = "",
+            participantIds = PreviewGroupParticipants,
+            participantNames = PreviewGroupParticipantNames,
+            adminIds = listOf("u_admin"),
+            createdBy = "u_admin",
+            currentUserId = "u_mantan_anggota",
             liveProfiles = PreviewGroupLiveProfiles,
             availableContacts = PreviewGroupContacts,
             onBack = {},

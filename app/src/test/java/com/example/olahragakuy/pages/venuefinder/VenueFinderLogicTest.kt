@@ -1437,6 +1437,61 @@ class VenueFinderLogicTest {
         }
     }
 
+    @Test
+    fun archivedFormerMemberCommunityIsExcludedFromVenueShareEligibilityAndRecipients() {
+        val currentUid = "uid_me_123"
+        val archivedGroup = ChatRoomUiModel(
+            id = "group_arsip_lari",
+            name = "Lari Pagi Arsip",
+            isGroup = true,
+            statusOrMembers = "2 anggota",
+            lastMessage = "Kamu bukan lagi anggota komunitas ini",
+            dateLabel = "10/5",
+            participantIds = listOf("uid_admin_1", "uid_teman_2"),
+            participantNames = listOf("Admin", "Teman", "Budi"),
+        )
+        val activeGroup = ChatRoomUiModel(
+            id = "group_aktif_gym",
+            name = "Gym Aktif",
+            isGroup = true,
+            statusOrMembers = "3 anggota",
+            lastMessage = "Ayo latihan sore",
+            dateLabel = "10/5",
+            participantIds = listOf("uid_admin_1", currentUid, "uid_teman_2"),
+            participantNames = listOf("Admin", "Budi", "Teman"),
+        )
+
+        // Mantan anggota (tidak ada di participantIds) wajib ditolak oleh isVenueShareRoomEligibleForUser
+        assertFalse(
+            isVenueShareRoomEligibleForUser(
+                roomId = archivedGroup.id,
+                isGroup = true,
+                currentUserId = currentUid,
+                participantIds = archivedGroup.participantIds,
+            ),
+        )
+        // Komunitas aktif (memuat currentUid) tetap eligible
+        assertTrue(
+            isVenueShareRoomEligibleForUser(
+                roomId = activeGroup.id,
+                isGroup = true,
+                currentUserId = currentUid,
+                participantIds = activeGroup.participantIds,
+            ),
+        )
+
+        // mergeShareRecipients wajib menyaring keluar komunitas arsip agar tidak tampil di modal "Ajak Teman"
+        val recipients = mergeShareRecipients(
+            chatRooms = listOf(archivedGroup, activeGroup),
+            friends = emptyList(),
+            currentUserId = currentUid,
+            currentUserName = "Budi",
+        )
+        val groupRoomIds = recipients.filter { it.isGroup }.map { it.roomId }
+        assertEquals(listOf(activeGroup.id), groupRoomIds)
+        assertFalse(archivedGroup.id in groupRoomIds)
+    }
+
     private fun sampleVenue(
         id: String,
         name: String,
