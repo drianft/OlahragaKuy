@@ -3,6 +3,9 @@ package com.example.olahragakuy.pages.training.streak
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.training
 import java.time.LocalDate
 
 const val STREAK_DAYS_SUBCOLLECTION = "streak_days"
@@ -58,7 +61,21 @@ data class StreakSummary(
     val todayWorkoutCompleted: Boolean = false,
     val todayStepDistanceMeters: Double = 0.0,
     val weekDays: List<StreakDayUiModel> = defaultEmptyWeekStreakDays(),
-)
+) {
+    fun localizedWeekDays(
+        language: AppLanguage = AppLanguage.ID,
+    ): List<StreakDayUiModel> {
+        val labels = AppStringsProvider.get(language).training.weekdayLabels
+        if (weekDays.isEmpty()) return defaultEmptyWeekStreakDays(language)
+        return weekDays.mapIndexed { index, day ->
+            day.copy(label = labels.getOrElse(index) { day.label })
+        }
+    }
+
+    fun resolveDisplaySubtitle(
+        language: AppLanguage = AppLanguage.ID,
+    ): String = buildStreakSubtitle(this, language = language)
+}
 
 /**
  * Penyimpanan state streak reaktif per akun pengguna (`activeUserId`).
@@ -129,14 +146,16 @@ object TrainingStreakStore {
     fun summaryFor(
         userId: String?,
         today: LocalDate = LocalDate.now(),
+        language: AppLanguage = AppLanguage.ID,
     ): StreakSummary {
         val normalized = userId?.trim()?.takeIf { it.isNotEmpty() }
         if (normalized == null || activeUserId != normalized) {
-            return StreakSummary()
+            return StreakSummary(weekDays = defaultEmptyWeekStreakDays(language))
         }
         return computeStreakSummary(
             activitiesByDate = activitiesByDate,
             today = today,
+            language = language,
         )
     }
 

@@ -11,13 +11,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -32,6 +30,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,17 +40,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.olahragakuy.R
+import com.example.olahragakuy.pages.profile.user.formatUsernameHandle
+import com.example.olahragakuy.pages.profile.user.normalizeDisplayName
+import com.example.olahragakuy.pages.profile.user.resolveSafeUsernameFallback
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.components.KuySuccessPopupOverlay
 import com.example.olahragakuy.ui.components.KuyUserAvatar
 import com.example.olahragakuy.ui.components.PostActionCard
 import com.example.olahragakuy.ui.components.PostCategoryInputSection
 import com.example.olahragakuy.ui.components.SelectedPhotoSection
 import com.example.olahragakuy.ui.components.TaggedFriendsRow
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.common
+import com.example.olahragakuy.ui.i18n.feed
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -66,12 +75,15 @@ private val PostSuccessIllustration = R.drawable.amico_home
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreatePostScreen(onBack: () -> Unit, onPosted: () -> Unit) {
+    val isPreview = LocalInspectionMode.current
+    val strings = LocalAppStrings.current
+    val feed = strings.feed
+    val common = strings.common
     var showPhotoSheet by remember { mutableStateOf(false) }
     var selectedPhoto by rememberSaveable { mutableStateOf<Uri?>(null) }
     var draft by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf("") }
-    val auth = remember { FirebaseAuth.getInstance() }
-    val db = remember { FirebaseFirestore.getInstance() }
+    val currentUser = remember(isPreview) { if (isPreview) null else currentUserOrNull() }
     val context = LocalContext.current.applicationContext
     var menyimpan by remember { mutableStateOf(false) }
     var notice by rememberSaveable { mutableStateOf<String?>(null) }
@@ -80,7 +92,63 @@ fun CreatePostScreen(onBack: () -> Unit, onPosted: () -> Unit) {
         mutableStateOf(emptyList<FollowingFriend>())
     }
     var showSuccessPopup by rememberSaveable { mutableStateOf(false) }
-    val userDisplayName = remember(auth.currentUser) { auth.currentUser.resolveDisplayName() }
+
+    val fallbackDisplayName = remember(currentUser) {
+        currentUser.resolveDisplayName("")
+    }
+    var authorDisplayName by remember(fallbackDisplayName) { mutableStateOf(fallbackDisplayName) }
+    var authorUsername by remember(currentUser, fallbackDisplayName) {
+        mutableStateOf(
+            if (fallbackDisplayName.isNotBlank() || !currentUser?.email.isNullOrBlank()) {
+                resolveSafeUsernameFallback(
+                    rawUsername = null,
+                    rawDisplayName = fallbackDisplayName,
+                    rawEmail = currentUser?.email,
+                )
+            } else {
+                ""
+            },
+        )
+    }
+    var authorPhotoUrl by remember(currentUser) { mutableStateOf(currentUser?.photoUrl?.toString()) }
+    val effectiveAuthorDisplayName = authorDisplayName.ifBlank { feed.createPostDefaultFriendName }
+    val effectiveAuthorUsername = authorUsername.ifBlank {
+        resolveSafeUsernameFallback(
+            rawUsername = null,
+            rawDisplayName = effectiveAuthorDisplayName,
+            rawEmail = currentUser?.email,
+        )
+    }
+
+    LaunchedEffect(isPreview, currentUser?.uid) {
+        if (isPreview) return@LaunchedEffect
+        val user = currentUser ?: return@LaunchedEffect
+        FirebaseFirestore.getInstance()
+            .collection("users")
+            .document(user.uid)
+            .get()
+            .addOnSuccessListener { doc ->
+                if (doc == null || !doc.exists()) return@addOnSuccessListener
+                val loadedDisplay = doc.getString("displayName")
+                    ?.let(::normalizeDisplayName)
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: doc.getString("name")
+                        ?.let(::normalizeDisplayName)
+                        ?.takeIf { it.isNotEmpty() }
+                    ?: fallbackDisplayName
+                val loadedUsername = resolveSafeUsernameFallback(
+                    rawUsername = doc.getString("usernameLower")?.takeIf { it.isNotBlank() }
+                        ?: doc.getString("username"),
+                    rawDisplayName = loadedDisplay,
+                    rawEmail = user.email,
+                )
+                val loadedPhoto = doc.getString("photoUrl")?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: doc.getString("avatarUrl")?.trim()?.takeIf { it.isNotEmpty() }
+                authorDisplayName = loadedDisplay
+                authorUsername = loadedUsername
+                if (!loadedPhoto.isNullOrBlank()) authorPhotoUrl = loadedPhoto
+            }
+    }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -104,19 +172,31 @@ fun CreatePostScreen(onBack: () -> Unit, onPosted: () -> Unit) {
                     canPost = !menyimpan && draft.trim().length in 1..2000,
                     onBack = onBack,
                     onPostClick = {
+                        if (isPreview) return@CreatePostTopBar
                         menyimpan = true
                         notice = null
+                        val auth = FirebaseAuth.getInstance()
+                        val activeUid = auth.currentUser?.uid.orEmpty()
+                        val safeTaggedFriends = taggedFriends.filter { friend ->
+                            activeUid.isBlank() ||
+                                shouldSendOrShowSocialNotification(
+                                    type = NotificationType.TAG,
+                                    actorId = activeUid,
+                                    recipientUid = friend.uid,
+                                )
+                        }
                         submitNewPost(
                             context = context,
                             auth = auth,
-                            db = db,
-                            authorName = userDisplayName,
+                            db = FirebaseFirestore.getInstance(),
+                            authorName = effectiveAuthorDisplayName,
+                            authorUsername = effectiveAuthorUsername,
                             caption = draft.trim(),
                             category = category,
                             photoUri = selectedPhoto,
-                            taggedFriends = taggedFriends,
+                            taggedFriends = safeTaggedFriends,
                             onWaitingUpload = {
-                                notice = "Upload tertunda. Akan dicoba lagi saat koneksi tersedia."
+                                notice = AppStringsProvider.get(context).feed.createPostUploadWaitingNotice
                             },
                             onSuccess = {
                                 draft = ""
@@ -153,15 +233,27 @@ fun CreatePostScreen(onBack: () -> Unit, onPosted: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        KuyUserAvatar(name = userDisplayName)
-                        Text(userDisplayName, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        KuyUserAvatar(name = effectiveAuthorDisplayName, photoUrl = authorPhotoUrl)
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(
+                                text = effectiveAuthorDisplayName,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = HomeText,
+                            )
+                            Text(
+                                text = formatUsernameHandle(effectiveAuthorUsername, effectiveAuthorDisplayName),
+                                fontSize = 12.sp,
+                                color = HomeText.copy(alpha = 0.65f),
+                            )
+                        }
                     }
                     OutlinedTextField(
                         value = draft,
                         onValueChange = { draft = it },
                         enabled = !menyimpan,
                         placeholder = {
-                            Text("Apa yang anda pikirkan", fontSize = 11.sp)
+                            Text(feed.createPostCaptionPlaceholder, fontSize = 11.sp)
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -197,14 +289,14 @@ fun CreatePostScreen(onBack: () -> Unit, onPosted: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         PostActionCard(
-                            label = "Tambah\nFoto",
+                            label = feed.createPostAddPhotoCardLabel,
                             photo = true,
                             enabled = !menyimpan,
                             modifier = Modifier.weight(1f),
                             onClick = launchPhotoPicker,
                         )
                         PostActionCard(
-                            label = "Tandai Teman",
+                            label = feed.createPostTagFriendsCardLabel,
                             photo = false,
                             enabled = !menyimpan,
                             modifier = Modifier.weight(1f),
@@ -238,7 +330,7 @@ fun CreatePostScreen(onBack: () -> Unit, onPosted: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
-                        "Tambah Foto",
+                        feed.createPostPhotoSheetTitle,
                         style = MaterialTheme.typography.titleLarge,
                     )
                     Button(
@@ -248,13 +340,13 @@ fun CreatePostScreen(onBack: () -> Unit, onPosted: () -> Unit) {
                             launchPhotoPicker()
                         },
                     ) {
-                        Text("Pilih dari Galeri")
+                        Text(feed.createPostChooseFromGallery)
                     }
                     TextButton(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { showPhotoSheet = false },
                     ) {
-                        Text("Batal", color = HomeText)
+                        Text(common.cancel, color = HomeText)
                     }
                 }
             }
@@ -271,7 +363,7 @@ fun CreatePostScreen(onBack: () -> Unit, onPosted: () -> Unit) {
         KuySuccessPopupOverlay(
             visible = showSuccessPopup,
             illustrationRes = PostSuccessIllustration,
-            subtitle = "Postingan anda berhasil dibuat",
+            subtitle = feed.createPostSuccessSubtitle,
             onContinue = {
                 showSuccessPopup = false
                 onPosted()
@@ -287,53 +379,71 @@ private fun CreatePostTopBar(
     onBack: () -> Unit,
     onPostClick: () -> Unit,
 ) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Button(
-            onClick = onBack,
-            enabled = !isSaving,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFF488ACC),
-                contentColor = HomeText,
-            ),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-            shape = RoundedCornerShape(24.dp),
-        ) {
-            Text("↶", fontSize = 20.sp)
-            Text(" Postingan", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        }
-        Spacer(Modifier.weight(1f))
-        Button(
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFF54CC0C),
-                contentColor = HomeText,
-                disabledContainerColor = Color(0xFF54CC0C).copy(alpha = 0.55f),
-                disabledContentColor = HomeText.copy(alpha = 0.7f),
-            ),
-            contentPadding = PaddingValues(horizontal = 28.dp, vertical = 0.dp),
-            shape = RoundedCornerShape(24.dp),
-            enabled = canPost,
-            onClick = onPostClick,
-        ) {
-            Text(if (isSaving) "Menyimpan..." else "Posting")
-        }
+    val feed = LocalAppStrings.current.feed
+    KuySubScreenTopBar(
+        title = feed.createPostTitle,
+        onBackClick = onBack,
+        backEnabled = !isSaving,
+        showDivider = true,
+        actions = {
+            Button(
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF54CC0C),
+                    contentColor = HomeText,
+                    disabledContainerColor = Color(0xFF54CC0C).copy(alpha = 0.55f),
+                    disabledContentColor = HomeText.copy(alpha = 0.7f),
+                ),
+                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 0.dp),
+                shape = RoundedCornerShape(24.dp),
+                enabled = canPost,
+                onClick = onPostClick,
+            ) {
+                Text(if (isSaving) feed.createPostSavingButton else feed.createPostButton)
+            }
+        },
+    )
+}
+
+@Preview(name = "Create Post (ID)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun CreatePostScreenPreview() {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        CreatePostScreen(onBack = {}, onPosted = {})
     }
 }
 
-@Preview(showBackground = true, widthDp = 360, heightDp = 640)
+@Preview(name = "Create Post (EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun CreatePostScreenEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        CreatePostScreen(onBack = {}, onPosted = {})
+    }
+}
+
+@Preview(name = "Post Success Popup (ID)", showBackground = true, widthDp = 360, heightDp = 640)
 @Composable
 private fun BerhasilPostingPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         Box(Modifier.fillMaxSize().background(HomeNavy)) {
             KuySuccessPopupOverlay(
                 visible = true,
                 illustrationRes = PostSuccessIllustration,
-                subtitle = "Postingan anda berhasil dibuat",
+                subtitle = LocalAppStrings.current.feed.createPostSuccessSubtitle,
+                onContinue = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "Post Success Popup (EN)", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun BerhasilPostingEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        Box(Modifier.fillMaxSize().background(HomeNavy)) {
+            KuySuccessPopupOverlay(
+                visible = true,
+                illustrationRes = PostSuccessIllustration,
+                subtitle = LocalAppStrings.current.feed.createPostSuccessSubtitle,
                 onContinue = {},
             )
         }

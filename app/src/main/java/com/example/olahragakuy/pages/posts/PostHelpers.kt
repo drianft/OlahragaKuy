@@ -7,15 +7,31 @@ import androidx.compose.runtime.mutableStateMapOf
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
+import com.example.olahragakuy.pages.profile.user.DISPLAY_NAME_MAX_LENGTH
+import com.example.olahragakuy.pages.profile.user.LiveAuthorProfile
 import com.example.olahragakuy.pages.profile.user.ensureUserProfile
+import com.example.olahragakuy.pages.profile.user.isValidUsernameFormat
+import com.example.olahragakuy.pages.profile.user.normalizeDisplayName
+import com.example.olahragakuy.pages.profile.user.normalizeUsername
+import com.example.olahragakuy.pages.profile.user.resolveSafeUsernameFallback
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStrings
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.feed
+import com.example.olahragakuy.ui.i18n.notification
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.SetOptions
 import java.text.DateFormat
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
 
-/** Pilihan topik cepat saat membuat atau mencari postingan. */
+/** Pilihan topik cepat kanonis (disimpan ke `posts.category` di Firestore). */
 val DefaultPostCategories = listOf(
     "Makanan Sehat",
     "Foto Orang",
@@ -23,6 +39,23 @@ val DefaultPostCategories = listOf(
     "Bulking",
     "Kardio",
 )
+
+/** Mengembalikan label tampilan terlokalisasi untuk kategori post kanonis (fallback ke nilai asli bila kustom). */
+fun localizedPostCategoryLabel(
+    canonicalCategory: String,
+    strings: AppStrings,
+): String {
+    val trimmed = canonicalCategory.trim()
+    if (trimmed.isEmpty()) return ""
+    return when (trimmed.lowercase(Locale.ROOT)) {
+        "makanan sehat" -> strings.feed.categoryHealthyFood
+        "foto orang" -> strings.feed.categoryPeoplePhotos
+        "olahraga pagi" -> strings.feed.categoryMorningWorkout
+        "bulking" -> strings.feed.categoryBulking
+        "kardio" -> strings.feed.categoryCardio
+        else -> trimmed
+    }
+}
 
 /** Jenis notifikasi aktivitas postingan, laporan pengguna, & peringatan admin. */
 enum class NotificationType(val code: String, val message: String) {
@@ -36,6 +69,15 @@ enum class NotificationType(val code: String, val message: String) {
         fun fromCode(raw: String?): NotificationType =
             entries.firstOrNull { it.code.equals(raw, ignoreCase = true) } ?: LIKE
     }
+}
+
+/** Mengembalikan teks aktivitas notifikasi sesuai bahasa aktif tanpa mengubah nilai kanonis [NotificationType.message]. */
+fun NotificationType.localizedMessage(strings: AppStrings): String = when (this) {
+    NotificationType.LIKE -> strings.notification.activityLike
+    NotificationType.COMMENT -> strings.notification.activityComment
+    NotificationType.TAG -> strings.notification.activityTag
+    NotificationType.WARNING -> strings.notification.activityWarning
+    NotificationType.REPORT_SENT -> strings.notification.activityReportSent
 }
 
 /** Representasi UI satu item notifikasi. */
@@ -67,15 +109,326 @@ data class PostUiModel(
     val likedByNames: List<String> = emptyList(),
     val commentsCount: Long = 0L,
     val sharesCount: Long = 0L,
+    val authorDisplayName: String = authorName,
+    val authorUsername: String = resolveSafeUsernameFallback(
+        rawUsername = null,
+        rawDisplayName = authorName,
+    ),
+    val compactTimeLabel: String = time,
+    val authorPhotoUrl: String = "",
 )
 
-/** Membentuk daftar kata kunci pencarian dari caption, kategori/topik, penulis, teman, dan status foto. */
+/**
+ * Menimpa informasi penulis & teman yang ditandai pada [post] dengan profil live terkini
+ * dari [profiles] (tanpa menimpa field yang kosong/blank).
+ */
+fun hydratePostWithLiveProfiles(
+    post: PostUiModel,
+    profiles: Map<String, LiveAuthorProfile>,
+): PostUiModel {
+    if (profiles.isEmpty()) return post
+
+    val authorLive = post.authorId.trim().takeIf { it.isNotEmpty() }?.let { profiles[it] }
+    val liveDisplayName = authorLive?.displayName?.trim()?.takeIf { it.isNotEmpty() }
+    val liveUsername = authorLive?.username?.trim()?.takeIf { it.isNotEmpty() }
+    val livePhotoUrl = authorLive?.photoUrl?.trim()?.takeIf { it.isNotEmpty() }
+
+    val updatedTaggedFriends = if (post.taggedFriends.isNotEmpty()) {
+        post.taggedFriends.map { friend ->
+            val friendLive = friend.uid.trim().takeIf { it.isNotEmpty() }?.let { profiles[it] }
+            if (friendLive == null) {
+                friend
+            } else {
+                val nextDisplayName = friendLive.displayName.trim().ifEmpty { friend.displayName }
+                val nextUsername = friendLive.username.trim().ifEmpty { friend.username }
+                val nextPhotoUrl = friendLive.photoUrl.trim().takeIf { it.isNotEmpty() } ?: friend.photoUrl
+                friend.copy(
+                    displayName = nextDisplayName,
+                    username = nextUsername,
+                    photoUrl = nextPhotoUrl,
+                )
+            }
+        }
+    } else {
+        post.taggedFriends
+    }
+
+    val taggedNamesChanged = post.taggedFriends.zip(updatedTaggedFriends).any { (old, updated) ->
+        old.displayName != updated.displayName
+    }
+    val updatedTaggedNames = if (taggedNamesChanged) {
+        if (post.taggedNames.size == updatedTaggedFriends.size || post.taggedNames.isEmpty()) {
+            updatedTaggedFriends.map { it.displayName }
+        } else {
+            val renamedByOld = post.taggedFriends.zip(updatedTaggedFriends)
+                .filter { (old, updated) -> old.displayName != updated.displayName }
+                .associate { (old, updated) -> old.displayName to updated.displayName }
+            post.taggedNames.map { renamedByOld[it] ?: it }
+        }
+    } else {
+        post.taggedNames
+    }
+
+    return post.copy(
+        authorName = liveDisplayName ?: post.authorName,
+        authorDisplayName = liveDisplayName ?: post.authorDisplayName,
+        authorUsername = liveUsername ?: post.authorUsername,
+        authorPhotoUrl = livePhotoUrl ?: post.authorPhotoUrl,
+        taggedFriends = updatedTaggedFriends,
+        taggedNames = updatedTaggedNames,
+    )
+}
+
+/**
+ * Guard pusat untuk mencegah self-notification pada interaksi sosial
+ * (`LIKE`, `COMMENT`, `TAG`), sambil tetap mengizinkan notifikasi sistem
+ * (`WARNING`, `REPORT_SENT`).
+ */
+fun shouldSendOrShowSocialNotification(
+    type: NotificationType,
+    actorId: String,
+    recipientUid: String,
+): Boolean = when (type) {
+    NotificationType.LIKE,
+    NotificationType.COMMENT,
+    NotificationType.TAG,
+    -> {
+        val cleanActor = actorId.trim()
+        val cleanRecipient = recipientUid.trim()
+        !(cleanActor.isNotEmpty() && cleanRecipient.isNotEmpty() && cleanActor == cleanRecipient)
+    }
+    NotificationType.WARNING,
+    NotificationType.REPORT_SENT,
+    -> true
+}
+
+/**
+ * Memformat timestamp postingan menjadi label waktu ringkas ala X:
+ * - ID: `< 1 menit` -> `"Baru"`, `< 60 menit` -> `"12m"`, `< 24 jam` -> `"2j"`,
+ *   `< 7 hari` -> `"3h"`, tahun sama -> `"2 Des"`, beda tahun -> `"2 Des 25"`.
+ * - EN: `< 1 min` -> `"Just now"`, `< 60 min` -> `"12m"`, `< 24 hr` -> `"2h"`,
+ *   `< 7 days` -> `"3d"`, same year -> `"2 Dec"`, different year -> `"2 Dec 25"`.
+ */
+fun formatCompactPostTime(
+    timestampMillis: Long,
+    nowMillis: Long = System.currentTimeMillis(),
+    timeZone: TimeZone = TimeZone.getDefault(),
+    language: AppLanguage = AppLanguage.ID,
+): String {
+    val feed = AppStringsProvider.get(language).feed
+    if (timestampMillis <= 0L) return feed.timeJustNow
+    val diffMillis = (nowMillis - timestampMillis).coerceAtLeast(0L)
+    val diffMinutes = diffMillis / 60_000L
+    val diffHours = diffMillis / 3_600_000L
+    val diffDays = diffMillis / 86_400_000L
+    return when {
+        diffMinutes < 1L -> feed.timeJustNow
+        diffMinutes < 60L -> "${diffMinutes}${feed.timeMinuteSuffix}"
+        diffHours < 24L -> "${diffHours}${feed.timeHourSuffix}"
+        diffDays < 7L -> "${diffDays}${feed.timeDaySuffix}"
+        else -> {
+            val postCal = Calendar.getInstance(timeZone).apply { timeInMillis = timestampMillis }
+            val nowCal = Calendar.getInstance(timeZone).apply { timeInMillis = nowMillis }
+            val day = postCal.get(Calendar.DAY_OF_MONTH)
+            val month = feed.shortMonths[postCal.get(Calendar.MONTH).coerceIn(0, 11)]
+            val postYear = postCal.get(Calendar.YEAR)
+            val nowYear = nowCal.get(Calendar.YEAR)
+            if (postYear == nowYear) {
+                "$day $month"
+            } else {
+                val shortYear = (postYear % 100).toString().padStart(2, '0')
+                "$day $month $shortYear"
+            }
+        }
+    }
+}
+
+private val COMPACT_TIME_SHORT_ID_REGEX = Regex("^(\\d+)([mjh])$", RegexOption.IGNORE_CASE)
+private val COMPACT_TIME_SHORT_EN_DAY_REGEX = Regex("^(\\d+)d$", RegexOption.IGNORE_CASE)
+private val COMPACT_DATE_ID_REGEX = Regex(
+    "^\\d{1,2}\\s+(Jan|Feb|Mar|Apr|Mei|Jun|Jul|Agu|Sep|Okt|Nov|Des)(?:\\s+\\d{2})?$",
+    RegexOption.IGNORE_CASE,
+)
+private val COMPACT_DATE_EN_REGEX = Regex(
+    "^\\d{1,2}\\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:\\s+\\d{2})?$",
+    RegexOption.IGNORE_CASE,
+)
+private val RELATIVE_MINUTES_ID_REGEX = Regex("^(\\d+)\\s+menit(?:\\s+yang)?\\s+lalu$", RegexOption.IGNORE_CASE)
+private val RELATIVE_HOURS_ID_REGEX = Regex("^(\\d+)\\s+jam(?:\\s+yang)?\\s+lalu$", RegexOption.IGNORE_CASE)
+private val RELATIVE_DAYS_ID_REGEX = Regex("^(\\d+)\\s+hari(?:\\s+yang)?\\s+lalu$", RegexOption.IGNORE_CASE)
+
+private val RAW_POST_DATE_PATTERNS = listOf(
+    "MMM d, yyyy h:mm a",
+    "MMM d, yyyy, h:mm a",
+    "MMM d, yyyy HH:mm",
+    "MMM d, yyyy, HH:mm",
+    "d MMM yyyy HH:mm",
+    "d MMM yyyy, HH.mm",
+    "d MMM yyyy HH.mm",
+    "d MMM yyyy h:mm a",
+    "d MMM yyyy, h:mm a",
+)
+
+private val ID_TO_EN_MONTH_TOKENS = listOf(
+    Regex("\\bMei\\b", RegexOption.IGNORE_CASE) to "May",
+    Regex("\\bAgu\\b", RegexOption.IGNORE_CASE) to "Aug",
+    Regex("\\bOkt\\b", RegexOption.IGNORE_CASE) to "Oct",
+    Regex("\\bDes\\b", RegexOption.IGNORE_CASE) to "Dec",
+)
+
+/**
+ * Meringkas daftar nama teman yang ditandai pada postingan:
+ * - 0 nama -> `""`
+ * - 1 nama -> `"Evan"`
+ * - 2 nama -> `"Evan & Farel"`
+ * - >= 3 nama -> `"Evan, Farel & 3 lainnya"` (ID) / `"Evan, Farel & 3 others"` (EN)
+ */
+fun formatTaggedFriendsSummary(
+    names: List<String>,
+    language: AppLanguage = AppLanguage.ID,
+): String {
+    val clean = names.map { it.trim() }.filter { it.isNotEmpty() }
+    val feed = AppStringsProvider.get(language).feed
+    return when (clean.size) {
+        0 -> ""
+        1 -> clean[0]
+        2 -> "${clean[0]} & ${clean[1]}"
+        else -> "${clean[0]}, ${clean[1]} ${feed.taggedFriendsMore(clean.size - 2)}"
+    }
+}
+
+/**
+ * Memformat kategori/topik postingan yang dipisahkan koma menjadi daftar hashtag halus
+ * (mis. `"Foto Orang, Kardio"` -> `"#Foto Orang  #Kardio"`).
+ * Jika [strings] diberikan, kategori standar akan diterjemahkan lewat [localizedPostCategoryLabel].
+ */
+fun formatPostTopicHashtags(
+    rawCategory: String,
+    strings: AppStrings? = null,
+): String {
+    val cleanTags = rawCategory
+        .split(",", ";")
+        .map { it.trim().trimStart('#').trim() }
+        .filter { it.isNotEmpty() }
+        .distinctBy { it.lowercase(Locale.ROOT) }
+    if (cleanTags.isEmpty()) return ""
+    return cleanTags.joinToString("  ") { tag ->
+        val displayTag = if (strings != null) localizedPostCategoryLabel(tag, strings) else tag
+        "#$displayTag"
+    }
+}
+
+/**
+ * Mengonversi timestamp atau label waktu mentah postingan menjadi format ringkas ala X
+ * (`Baru`/`Just now`, `12m`, `2j`/`2h`, `6h`/`6d`, `4 Des`/`4 Dec`).
+ */
+fun formatCompactPostTimeFromRawLabel(
+    rawLabel: String,
+    createdAtMillis: Long = 0L,
+    nowMillis: Long = System.currentTimeMillis(),
+    timeZone: TimeZone = TimeZone.getDefault(),
+    language: AppLanguage = AppLanguage.ID,
+): String {
+    if (createdAtMillis > 0L) {
+        return formatCompactPostTime(
+            timestampMillis = createdAtMillis,
+            nowMillis = nowMillis,
+            timeZone = timeZone,
+            language = language,
+        )
+    }
+    val feed = AppStringsProvider.get(language).feed
+    val trimmed = rawLabel
+        .replace('\u00A0', ' ')
+        .replace('\u202F', ' ')
+        .trim()
+    if (trimmed.isEmpty()) return feed.timeJustNow
+    if (
+        trimmed.equals("Baru", ignoreCase = true) ||
+        trimmed.equals("Baru saja", ignoreCase = true) ||
+        trimmed.equals("Just now", ignoreCase = true)
+    ) {
+        return feed.timeJustNow
+    }
+    COMPACT_TIME_SHORT_ID_REGEX.matchEntire(trimmed)?.let { match ->
+        if (language == AppLanguage.ID) return trimmed
+        val value = match.groupValues[1]
+        val suffix = when (match.groupValues[2].lowercase(Locale.ROOT)) {
+            "m" -> feed.timeMinuteSuffix
+            "j" -> feed.timeHourSuffix
+            "h" -> feed.timeDaySuffix
+            else -> match.groupValues[2]
+        }
+        return "$value$suffix"
+    }
+    if (language == AppLanguage.EN && COMPACT_TIME_SHORT_EN_DAY_REGEX.matches(trimmed)) {
+        return trimmed
+    }
+    if (COMPACT_DATE_ID_REGEX.matches(trimmed)) {
+        if (language == AppLanguage.ID) return trimmed
+        return ID_TO_EN_MONTH_TOKENS.fold(trimmed) { acc, (regex, replacement) ->
+            regex.replace(acc, replacement)
+        }
+    }
+    if (language == AppLanguage.EN && COMPACT_DATE_EN_REGEX.matches(trimmed)) {
+        return trimmed
+    }
+    RELATIVE_MINUTES_ID_REGEX.matchEntire(trimmed)?.let {
+        return "${it.groupValues[1]}${feed.timeMinuteSuffix}"
+    }
+    RELATIVE_HOURS_ID_REGEX.matchEntire(trimmed)?.let {
+        return "${it.groupValues[1]}${feed.timeHourSuffix}"
+    }
+    RELATIVE_DAYS_ID_REGEX.matchEntire(trimmed)?.let {
+        return "${it.groupValues[1]}${feed.timeDaySuffix}"
+    }
+
+    val normalizedForUsParse = ID_TO_EN_MONTH_TOKENS.fold(trimmed) { acc, (regex, replacement) ->
+        regex.replace(acc, replacement)
+    }.replace(Regex("\\s+"), " ")
+
+    for (pattern in RAW_POST_DATE_PATTERNS) {
+        val parsed = runCatching {
+            SimpleDateFormat(pattern, Locale.US).apply {
+                isLenient = false
+                this.timeZone = timeZone
+            }.parse(normalizedForUsParse)
+        }.getOrNull()
+        if (parsed != null) {
+            return formatCompactPostTime(
+                timestampMillis = parsed.time,
+                nowMillis = nowMillis,
+                timeZone = timeZone,
+                language = language,
+            )
+        }
+    }
+
+    val fallbackParsed = runCatching {
+        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).apply {
+            this.timeZone = timeZone
+        }.parse(trimmed)
+    }.getOrNull()
+    if (fallbackParsed != null) {
+        return formatCompactPostTime(
+            timestampMillis = fallbackParsed.time,
+            nowMillis = nowMillis,
+            timeZone = timeZone,
+            language = language,
+        )
+    }
+
+    return trimmed
+}
+
+/** Membentuk daftar kata kunci pencarian dari caption, kategori/topik, penulis, username, teman, dan status foto. */
 fun buildSearchKeywords(
     caption: String,
     category: String,
     authorName: String,
     taggedFriends: List<FollowingFriend> = emptyList(),
     hasPhoto: Boolean = false,
+    authorUsername: String = "",
 ): List<String> {
     val phrases = mutableSetOf<String>()
     category.split(",", ";")
@@ -83,10 +436,17 @@ fun buildSearchKeywords(
         .filter { it.isNotEmpty() }
         .forEach { phrases.add(it) }
 
+    val normalizedUsername = normalizeUsername(authorUsername)
+    if (normalizedUsername.isNotEmpty()) {
+        phrases.add(normalizedUsername)
+        phrases.add("@$normalizedUsername")
+    }
+
     val rawText = buildString {
         append(caption).append(' ')
         append(category).append(' ')
         append(authorName).append(' ')
+        if (normalizedUsername.isNotEmpty()) append(normalizedUsername).append(' ')
         taggedFriends.forEach { append(it.displayName).append(' ') }
     }
     rawText.lowercase()
@@ -98,17 +458,28 @@ fun buildSearchKeywords(
         phrases.add("foto")
         phrases.add("gambar")
     }
-    return phrases.toList()
+    return phrases.toList().take(100)
 }
 
-/** Mengubah map dokumen Firestore menjadi [PostUiModel] secara aman. */
+/** Mengubah map dokumen Firestore menjadi [PostUiModel] secara aman (kompatibel dokumen lama & baru). */
 fun parsePostUiModel(
     id: String,
     data: Map<String, Any?>,
     formattedTime: String = "",
+    compactTime: String = formattedTime,
 ): PostUiModel {
     val authorId = (data["authorId"] as? String)?.trim().orEmpty()
-    val authorName = (data["authorName"] as? String)?.takeIf { it.isNotBlank() } ?: "Pengguna"
+    val authorDisplayName = (data["authorDisplayName"] as? String)
+        ?.let(::normalizeDisplayName)
+        ?.takeIf { it.isNotEmpty() }
+        ?: (data["authorName"] as? String)
+            ?.let(::normalizeDisplayName)
+            ?.takeIf { it.isNotEmpty() }
+        ?: "Pengguna"
+    val authorUsername = resolveSafeUsernameFallback(
+        rawUsername = (data["authorUsername"] as? String)?.trim(),
+        rawDisplayName = authorDisplayName,
+    )
     val caption = (data["caption"] as? String) ?: "(Tanpa caption)"
     val imageUrl = (data["imageUrl"] as? String)?.takeIf { it.isNotBlank() }
     val category = (data["category"] as? String)?.trim().orEmpty()
@@ -126,7 +497,7 @@ fun parsePostUiModel(
     return PostUiModel(
         id = id,
         authorId = authorId,
-        authorName = authorName,
+        authorName = authorDisplayName,
         time = formattedTime,
         caption = caption,
         imageUrl = imageUrl,
@@ -139,6 +510,10 @@ fun parsePostUiModel(
         likedByNames = likedByNames,
         commentsCount = (data["comment"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L,
         sharesCount = (data["Share"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L,
+        authorDisplayName = authorDisplayName,
+        authorUsername = authorUsername,
+        compactTimeLabel = compactTime.ifBlank { formattedTime.ifBlank { "Baru" } },
+        authorPhotoUrl = (data["authorPhotoUrl"] as? String)?.trim().orEmpty(),
     )
 }
 
@@ -170,40 +545,56 @@ fun parseNotificationUiModel(
     )
 }
 
-/** Mengelompokkan notifikasi ke "7 hari terakhir" dan "30 hari terakhir" sesuai desain Figma. */
+/** Mengelompokkan notifikasi ke periode 7 hari terakhir dan 30 hari terakhir sesuai desain Figma. */
 fun groupNotificationsByPeriod(
     notifications: List<NotificationUiModel>,
     nowMillis: Long = System.currentTimeMillis(),
+    language: AppLanguage = AppLanguage.ID,
 ): List<Pair<String, List<NotificationUiModel>>> {
+    val notifStrings = AppStringsProvider.get(language).notification
     val sevenDaysMs = 7L * 24 * 60 * 60 * 1000
     val sorted = notifications.sortedByDescending { it.createdAtMillis }
     val recent7 = sorted.filter { nowMillis - it.createdAtMillis <= sevenDaysMs }
     val older30 = sorted.filter { nowMillis - it.createdAtMillis > sevenDaysMs }
 
     return buildList {
-        if (recent7.isNotEmpty()) add("7 hari terakhir" to recent7)
-        if (older30.isNotEmpty()) add("30 hari terakhir" to older30)
+        if (recent7.isNotEmpty()) add(notifStrings.periodLast7Days to recent7)
+        if (older30.isNotEmpty()) add(notifStrings.periodLast30Days to older30)
     }
 }
 
-/** Mengecek apakah postingan cocok dengan kata kunci pencarian (makanan sehat, foto orang, caption, dll.). */
+/** Mengecek apakah postingan cocok dengan kata kunci pencarian (display name, @username, caption, kategori, foto, dll.). */
 fun matchesPostQuery(post: PostUiModel, rawQuery: String): Boolean {
     val normalizedQuery = rawQuery.trim().lowercase()
     if (normalizedQuery.isEmpty()) return true
+    val queryWithoutAt = normalizedQuery.removePrefix("@")
 
+    val normalizedUsername = post.authorUsername.lowercase()
     val searchableBlob = buildString {
         append(post.caption.lowercase()).append(' ')
         append(post.category.lowercase()).append(' ')
         append(post.authorName.lowercase()).append(' ')
+        append(post.authorDisplayName.lowercase()).append(' ')
+        if (normalizedUsername.isNotEmpty()) {
+            append(normalizedUsername).append(' ')
+            append('@').append(normalizedUsername).append(' ')
+        }
         post.taggedNames.forEach { append(it.lowercase()).append(' ') }
         post.searchKeywords.forEach { append(it.lowercase()).append(' ') }
         if (post.imageUrl != null) append("foto gambar ")
     }
 
     if (searchableBlob.contains(normalizedQuery)) return true
+    if (queryWithoutAt.isNotEmpty() && searchableBlob.contains(queryWithoutAt)) return true
 
     val tokens = normalizedQuery
-        .split(Regex("[^\\p{L}\\p{N}]+"))
+        .split(Regex("\\s+"))
+        .map { it.removePrefix("@").trim() }
+        .flatMap { part ->
+            if (part.isEmpty()) emptyList()
+            else if (part.contains('.') || part.contains('_')) listOf(part)
+            else part.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+        }
         .filter { it.isNotEmpty() }
     return tokens.isNotEmpty() && tokens.all { token -> searchableBlob.contains(token) }
 }
@@ -245,7 +636,13 @@ fun DocumentSnapshot.toPostUiModel(): PostUiModel {
     val formattedTime = createdAt?.let {
         DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(it)
     }.orEmpty()
-    return parsePostUiModel(id = id, data = data.orEmpty(), formattedTime = formattedTime)
+    val compactTime = createdAt?.let { formatCompactPostTime(it.time) } ?: "Baru"
+    return parsePostUiModel(
+        id = id,
+        data = data.orEmpty(),
+        formattedTime = formattedTime,
+        compactTime = compactTime,
+    )
 }
 
 /** Mengambil pengguna Firebase aktif dengan aman (misal pada mode Preview). */
@@ -294,6 +691,9 @@ fun sendPostNotification(
     deterministicId: String? = null,
 ) {
     if (recipientUid.isBlank() || postId.isBlank()) return
+    if (!shouldSendOrShowSocialNotification(type = type, actorId = actorId, recipientUid = recipientUid)) {
+        return
+    }
     val localId = deterministicId ?: "${type.code.lowercase()}_${postId}_${System.currentTimeMillis()}"
     LocalNotifications.removeAll { it.id == localId }
     LocalNotifications.add(
@@ -341,6 +741,13 @@ fun togglePostLike(
     val postRef = db.collection("posts").document(effectivePost.id)
     val alreadyLiked = user.uid in effectivePost.likedByIds
     val likeDocId = "like_${effectivePost.id}_${user.uid}"
+    val recipientUid = effectivePost.authorId.trim()
+    val canNotifyOwner = recipientUid.isNotEmpty() &&
+        shouldSendOrShowSocialNotification(
+            type = NotificationType.LIKE,
+            actorId = user.uid,
+            recipientUid = recipientUid,
+        )
 
     // Optimistic update agar UI dan halaman Notifikasi langsung ter-update
     if (alreadyLiked) {
@@ -350,18 +757,20 @@ fun togglePostLike(
     } else {
         LocalLikedByIds[effectivePost.id] = (effectivePost.likedByIds + user.uid).distinct()
         LocalLikedByNames[effectivePost.id] = (effectivePost.likedByNames + actorName).distinct()
-        LocalNotifications.removeAll { it.id == likeDocId }
-        LocalNotifications.add(
-            0,
-            NotificationUiModel(
-                id = likeDocId,
-                actorId = user.uid,
-                actorName = actorName,
-                type = NotificationType.LIKE,
-                postId = effectivePost.id,
-                createdAtMillis = System.currentTimeMillis(),
-            ),
-        )
+        if (canNotifyOwner) {
+            LocalNotifications.removeAll { it.id == likeDocId }
+            LocalNotifications.add(
+                0,
+                NotificationUiModel(
+                    id = likeDocId,
+                    actorId = user.uid,
+                    actorName = actorName,
+                    type = NotificationType.LIKE,
+                    postId = effectivePost.id,
+                    createdAtMillis = System.currentTimeMillis(),
+                ),
+            )
+        }
     }
 
     val updates = if (alreadyLiked) {
@@ -378,23 +787,24 @@ fun togglePostLike(
         )
     }
 
-    val recipientUid = effectivePost.authorId.ifBlank { user.uid }
-    if (alreadyLiked) {
-        db.collection("users")
-            .document(recipientUid)
-            .collection("notifications")
-            .document(likeDocId)
-            .delete()
-    } else {
-        sendPostNotification(
-            db = db,
-            recipientUid = recipientUid,
-            actorId = user.uid,
-            actorName = actorName,
-            postId = effectivePost.id,
-            type = NotificationType.LIKE,
-            deterministicId = likeDocId,
-        )
+    if (canNotifyOwner) {
+        if (alreadyLiked) {
+            db.collection("users")
+                .document(recipientUid)
+                .collection("notifications")
+                .document(likeDocId)
+                .delete()
+        } else {
+            sendPostNotification(
+                db = db,
+                recipientUid = recipientUid,
+                actorId = user.uid,
+                actorName = actorName,
+                postId = effectivePost.id,
+                type = NotificationType.LIKE,
+                deterministicId = likeDocId,
+            )
+        }
     }
 
     postRef.update(updates)
@@ -403,7 +813,10 @@ fun togglePostLike(
                 FirebaseFirestoreException.Code.PERMISSION_DENIED ||
                 e.message?.contains("PERMISSION_DENIED", ignoreCase = true) == true
             if (!isPermissionDenied) {
-                onError(e.localizedMessage ?: "Gagal memperbarui suka.")
+                val fallbackError = AppStringsProvider.get(AppLanguageHolder.currentLanguage)
+                    .feed
+                    .errorUpdateLikeFailed
+                onError(e.localizedMessage ?: fallbackError)
             }
         }
 }
@@ -424,11 +837,23 @@ fun submitNewPost(
     onWaitingUpload: () -> Unit,
     onSuccess: () -> Unit,
     onError: (String) -> Unit,
+    authorUsername: String? = null,
 ) {
     val trimmedCategory = category.trim()
+    val feedStrings = AppStringsProvider.get(context).feed
 
-    fun savePostForUser(uid: String) {
+    fun savePostForUser(
+        uid: String,
+        resolvedDisplayName: String,
+        resolvedUsername: String?,
+    ) {
         val postRef = db.collection("posts").document()
+        val safeDisplayName = normalizeDisplayName(resolvedDisplayName)
+            .ifEmpty { "Pengguna" }
+            .take(DISPLAY_NAME_MAX_LENGTH)
+        val safeUsername = resolvedUsername
+            ?.let(::normalizeUsername)
+            ?.takeIf(::isValidUsernameFormat)
 
         fun notifyTaggedFriendsAndComplete() {
             if (trimmedCategory.isNotEmpty()) {
@@ -439,7 +864,7 @@ fun submitNewPost(
                     db = db,
                     recipientUid = friend.uid,
                     actorId = uid,
-                    actorName = authorName,
+                    actorName = safeDisplayName,
                     postId = postRef.id,
                     type = NotificationType.TAG,
                     deterministicId = "tag_${postRef.id}_${friend.uid}",
@@ -452,13 +877,14 @@ fun submitNewPost(
             val keywords = buildSearchKeywords(
                 caption = caption,
                 category = trimmedCategory,
-                authorName = authorName,
+                authorName = safeDisplayName,
                 taggedFriends = taggedFriends,
                 hasPhoto = imageUrl != null,
+                authorUsername = safeUsername.orEmpty(),
             )
             val basePost = hashMapOf<String, Any>(
                 "authorId" to uid,
-                "authorName" to authorName,
+                "authorName" to safeDisplayName,
                 "caption" to caption,
                 "createdAt" to FieldValue.serverTimestamp(),
             )
@@ -466,6 +892,8 @@ fun submitNewPost(
             basePost.putAll(taggedFriendsFields(taggedFriends))
 
             val fullPost = HashMap(basePost).apply {
+                put("authorDisplayName", safeDisplayName)
+                if (safeUsername != null) put("authorUsername", safeUsername)
                 put("searchKeywords", keywords)
                 if (trimmedCategory.isNotEmpty()) put("category", trimmedCategory)
             }
@@ -479,14 +907,14 @@ fun submitNewPost(
                         FirebaseFirestoreException.Code.PERMISSION_DENIED ||
                         error.message?.contains("PERMISSION_DENIED", ignoreCase = true) == true
                     if (isPermissionDenied) {
-                        // Fallback jika Firestore Rules di server belum mengizinkan field category/searchKeywords
+                        // Fallback jika Firestore Rules di server belum mengizinkan field baru
                         postRef.set(basePost)
                             .addOnSuccessListener { notifyTaggedFriendsAndComplete() }
                             .addOnFailureListener { fallbackError ->
-                                onError("Gagal menyimpan postingan: ${fallbackError.localizedMessage}")
+                                onError(feedStrings.errorSavePostFailed(fallbackError.localizedMessage))
                             }
                     } else {
-                        onError("Gagal menyimpan postingan: ${error.localizedMessage}")
+                        onError(feedStrings.errorSavePostFailed(error.localizedMessage))
                     }
                 }
         }
@@ -505,18 +933,60 @@ fun submitNewPost(
         )
     }
 
+    fun resolveAuthorAndSave(user: FirebaseUser) {
+        val fallbackDisplay = normalizeDisplayName(authorName)
+            .ifEmpty { user.resolveDisplayName("Pengguna") }
+            .take(DISPLAY_NAME_MAX_LENGTH)
+        val preResolvedUsername = authorUsername
+            ?.let(::normalizeUsername)
+            ?.takeIf(::isValidUsernameFormat)
+
+        if (preResolvedUsername != null) {
+            savePostForUser(user.uid, fallbackDisplay, preResolvedUsername)
+            return
+        }
+
+        db.collection("users")
+            .document(user.uid)
+            .get()
+            .addOnSuccessListener { doc ->
+                val displayFromDoc = doc?.getString("displayName")
+                    ?.let(::normalizeDisplayName)
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: doc?.getString("name")
+                        ?.let(::normalizeDisplayName)
+                        ?.takeIf { it.isNotEmpty() }
+                    ?: fallbackDisplay
+                val usernameFromDoc = resolveSafeUsernameFallback(
+                    rawUsername = doc?.getString("usernameLower")?.takeIf { it.isNotBlank() }
+                        ?: doc?.getString("username"),
+                    rawDisplayName = displayFromDoc,
+                    rawEmail = user.email,
+                )
+                savePostForUser(user.uid, displayFromDoc, usernameFromDoc)
+            }
+            .addOnFailureListener {
+                val fallbackUsername = resolveSafeUsernameFallback(
+                    rawUsername = null,
+                    rawDisplayName = fallbackDisplay,
+                    rawEmail = user.email,
+                )
+                savePostForUser(user.uid, fallbackDisplay, fallbackUsername)
+            }
+    }
+
     val currentUser = auth.currentUser
     if (currentUser != null) {
-        savePostForUser(currentUser.uid)
+        resolveAuthorAndSave(currentUser)
     } else {
         auth.signInAnonymously()
             .addOnSuccessListener { result ->
-                val uid = result.user?.uid
-                if (uid != null) savePostForUser(uid)
-                else onError("ID pengguna tidak ditemukan.")
+                val user = result.user
+                if (user != null) resolveAuthorAndSave(user)
+                else onError(feedStrings.errorUserIdNotFound)
             }
             .addOnFailureListener { error ->
-                onError("Login gagal: ${error.message}")
+                onError(feedStrings.errorAnonymousLoginFailed(error.message))
             }
     }
 }
@@ -526,7 +996,10 @@ fun syncCurrentUserToFirestore(onError: (String) -> Unit = {}) {
     val user = currentUserOrNull() ?: return
     ensureUserProfile(user).addOnFailureListener {
         if (currentUserOrNull()?.uid == user.uid) {
-            onError("Profil belum tersimpan di Firestore. Periksa koneksi dan izin database, lalu buka kembali beranda.")
+            val message = AppStringsProvider.get(AppLanguageHolder.currentLanguage)
+                .feed
+                .errorProfileSyncFailed
+            onError(message)
         }
     }
 }
@@ -786,6 +1259,9 @@ fun seedInitialFirestoreCollectionsIfNeeded(onComplete: () -> Unit = {}) {
                         "dateLabel" to "4/11",
                         "participantIds" to listOf(uid, "user_monster_basket", "user_kenangan_terindah"),
                         "participantNames" to listOf(myName, "Monster Basket", "KenanganTerindah"),
+                        "createdBy" to uid,
+                        "ownerId" to uid,
+                        "adminIds" to listOf(uid),
                         "updatedAt" to FieldValue.serverTimestamp(),
                     ),
                     SetOptions.merge(),
@@ -865,7 +1341,10 @@ fun loadFirebaseFriends(
                     }
                     .addOnFailureListener { err ->
                         if (collected.isEmpty()) {
-                            onError(err.localizedMessage ?: "Gagal memuat daftar akun dari Firebase.")
+                            val fallbackError = AppStringsProvider.get(AppLanguageHolder.currentLanguage)
+                                .feed
+                                .errorLoadAccountsFailed
+                            onError(err.localizedMessage ?: fallbackError)
                         } else {
                             publishMerged()
                         }

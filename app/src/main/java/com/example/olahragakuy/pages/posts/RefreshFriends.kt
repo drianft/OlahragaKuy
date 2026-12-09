@@ -1,5 +1,6 @@
 package com.example.olahragakuy.pages.posts
 
+import com.example.olahragakuy.pages.profile.user.resolveSafeUsernameFallback
 import com.example.olahragakuy.ui.components.awaitRefresh
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
@@ -8,6 +9,8 @@ import com.google.firebase.firestore.Source
 suspend fun refreshFirebaseFriends(uid: String?, currentUserName: String): List<FollowingFriend> {
     val db = FirebaseFirestore.getInstance()
     val collected = mutableListOf<FollowingFriend>()
+    val canonicalUsersByUid = LinkedHashMap<String, FollowingFriend>()
+
     if (uid != null) {
         val userRef = db.collection("users").document(uid)
         userRef.collection("following").get(Source.SERVER).awaitRefresh().documents.forEach { doc ->
@@ -16,7 +19,21 @@ suspend fun refreshFirebaseFriends(uid: String?, currentUserName: String): List<
         val user = userRef.get(Source.SERVER).awaitRefresh()
         (user.get("following") as? List<*>).orEmpty().forEachIndexed { index, entry ->
             when (entry) {
-                is String -> if (entry.isNotBlank()) collected.add(FollowingFriend(entry.trim(), entry.trim()))
+                is String -> {
+                    val trimmed = entry.trim()
+                    if (trimmed.isNotBlank()) {
+                        collected.add(
+                            FollowingFriend(
+                                uid = trimmed,
+                                displayName = trimmed,
+                                username = resolveSafeUsernameFallback(
+                                    rawUsername = null,
+                                    rawDisplayName = trimmed,
+                                ),
+                            ),
+                        )
+                    }
+                }
                 is Map<*, *> -> {
                     @Suppress("UNCHECKED_CAST")
                     followingFriendFrom(
@@ -28,22 +45,53 @@ suspend fun refreshFirebaseFriends(uid: String?, currentUserName: String): List<
         }
     }
     db.collection("users").limit(50).get(Source.SERVER).awaitRefresh().documents.forEach { doc ->
-        followingFriendFrom(doc.id, doc.data.orEmpty())?.let(collected::add)
+        followingFriendFrom(doc.id, doc.data.orEmpty())?.let { friend ->
+            canonicalUsersByUid[friend.uid] = friend
+            collected.add(friend)
+        }
     }
     db.collection("posts").limit(50).get(Source.SERVER).awaitRefresh().documents.forEach { doc ->
-        val name = doc.getString("authorName")?.trim().orEmpty()
+        val name = listOf("authorDisplayName", "authorName")
+            .firstNotNullOfOrNull { key -> doc.getString(key)?.trim()?.takeIf { it.isNotEmpty() } }
+            .orEmpty()
         val id = doc.getString("authorId")?.trim().orEmpty().ifEmpty { "author_${name.lowercase()}" }
-        if (name.isNotEmpty()) collected.add(FollowingFriend(id, name))
+        if (name.isNotEmpty()) {
+            val authorUsername = resolveSafeUsernameFallback(
+                rawUsername = doc.getString("authorUsername"),
+                rawDisplayName = name,
+            )
+            collected.add(
+                FollowingFriend(
+                    uid = id,
+                    displayName = name,
+                    username = authorUsername,
+                ),
+            )
+        }
         (doc.get("taggedFriends") as? List<*>).orEmpty().forEach { entry ->
             val data = entry as? Map<*, *> ?: return@forEach
             val friendId = (data["uid"] as? String)?.trim().orEmpty()
             val friendName = (data["displayName"] as? String)?.trim().orEmpty()
             if (friendId.isNotEmpty() && friendName.isNotEmpty()) {
-                collected.add(FollowingFriend(friendId, friendName))
+                val friendUsername = resolveSafeUsernameFallback(
+                    rawUsername = data["username"] as? String,
+                    rawDisplayName = friendName,
+                )
+                collected.add(
+                    FollowingFriend(
+                        uid = friendId,
+                        displayName = friendName,
+                        username = friendUsername,
+                    ),
+                )
             }
         }
     }
-    return sortFollowingFriends(collected.filterNot {
+
+    // Utamakan profil kanonis dari `users/{uid}` bila tersedia agar `usernameLower` dan foto selalu akurat.
+    val enriched = collected.map { friend -> canonicalUsersByUid[friend.uid] ?: friend }
+
+    return sortFollowingFriends(enriched.filterNot {
         it.uid == uid || (currentUserName.isNotBlank() && it.displayName.equals(currentUserName, true))
     })
 }

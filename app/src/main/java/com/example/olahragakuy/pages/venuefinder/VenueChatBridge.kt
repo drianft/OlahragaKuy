@@ -13,16 +13,22 @@ import com.example.olahragakuy.pages.posts.buildChatRoomFirestorePayload
 import com.example.olahragakuy.pages.posts.buildVenueInvitePayload
 import com.example.olahragakuy.pages.posts.canonicalChatRoomId
 import com.example.olahragakuy.pages.posts.ensureDirectChatRoom
+import com.example.olahragakuy.pages.posts.isLocalChatRoomEligibleForUser
 import com.example.olahragakuy.pages.posts.isValidChatUserUid
 import com.example.olahragakuy.pages.posts.parseVenueInvitePayload
 import com.example.olahragakuy.pages.posts.sanitizeChatParticipantIds
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.VenueStrings
+import com.example.olahragakuy.ui.i18n.venue
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.SetOptions
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 private const val TAG_VENUE_CHAT_BRIDGE = "VenueChatBridge"
 
@@ -69,10 +75,11 @@ object VenueChatBridge {
 
     /**
      * Mengirim pesan ajakan venue ke target kontak (DM) atau grup komunitas:
-     * 1. Menyiapkan/memperbarui [ChatRoomUiModel] di [LocalChatRooms] dengan `roomId` kanonis.
-     * 2. Menambahkan [ChatMessageUiModel] dengan [VenueInviteUiModel] ke [LocalChatMessages].
-     * 3. Menyinkronkan dokumen ruang obrolan & pesan ke Firestore memakai builder tunggal `ChatScreen.kt`
-     *    (termasuk field map `venueInvite` langsung sesuai `firestore.rules`).
+     * 1. Memastikan keanggotaan & isolasi cache lokal untuk [currentUserId].
+     * 2. Menyiapkan/memperbarui [ChatRoomUiModel] di [LocalChatRooms] dengan `roomId` kanonis.
+     * 3. Menambahkan [ChatMessageUiModel] dengan [VenueInviteUiModel] ke [LocalChatMessages].
+     * 4. Menyinkronkan dokumen ruang obrolan & pesan ke Firestore secara berurutan
+     *    (dokumen induk terlebih dahulu, lalu subkoleksi `messages` pada `onSuccess`) dengan rollback bila gagal.
      */
     fun sendVenueInvite(
         venue: VenueUiModel,
@@ -81,27 +88,22 @@ object VenueChatBridge {
         currentUserName: String,
         syncToFirestore: Boolean = true,
         nowMillis: Long = System.currentTimeMillis(),
+        language: AppLanguage = AppLanguageHolder.currentLanguage,
     ): VenueChatTarget {
+        val venueStrings = AppStringsProvider.get(language).venue
+        val locale = language.toLocale()
         val activeAuthUid = resolveActiveFirebaseUid()
         val safeUserId: String = when {
             activeAuthUid != null && isValidChatUserUid(activeAuthUid) -> activeAuthUid
             isValidChatUserUid(currentUserId) -> currentUserId.trim()
             else -> currentUserId.trim().ifEmpty { "me" }
         }
-        val safeUserName = currentUserName.trim().ifEmpty { "Anda" }
-        val safeRecipientName = recipient.name.trim().ifEmpty { "Teman" }
+        val safeUserName = currentUserName.trim().ifEmpty { venueStrings.defaultUserYouFormal }
+        val safeRecipientName = recipient.name.trim().ifEmpty { venueStrings.defaultFriendName }
         val resolvedTargetUid = resolveDirectRecipientUid(recipient, safeUserId)
 
-        val timeText = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(nowMillis))
-        val dateLabel = SimpleDateFormat("d/M", Locale.getDefault()).format(Date(nowMillis))
-
-        val resolvedRoom = resolveOrCreateTargetRoom(
-            recipient = recipient,
-            resolvedTargetUid = resolvedTargetUid,
-            recipientName = safeRecipientName,
-            currentUserId = safeUserId,
-            currentUserName = safeUserName,
-        )
+        val timeText = SimpleDateFormat("HH:mm", locale).format(Date(nowMillis))
+        val dateLabel = SimpleDateFormat("d/M", locale).format(Date(nowMillis))
 
         val shortDesc = buildShortDescription(
             shortDescription = venue.shortDescription,
@@ -112,13 +114,82 @@ object VenueChatBridge {
             sport = venue.sportCategory,
             description = shortDesc,
         )
-        val inviteText = buildVenueInviteFallbackText(venue)
+        val inviteText = buildVenueInviteFallbackText(venue, language = language)
         val messageId = "venue_invite_${nowMillis}_${venue.id.take(12)}"
+
+        // Guard ketat keanggotaan Komunitas: jangan sisipkan pesan/room hantu atau menulis ke Firestore bila bukan anggota
+        if (recipient.isGroup) {
+            val canonicalGroupId = canonicalChatRoomId(
+                isGroup = true,
+                currentUserId = safeUserId,
+                targetId = recipient.id,
+                existingRoomId = recipient.roomId,
+            )
+            val recipientMembers = sanitizeChatParticipantIds(recipient.participantIds)
+            val existingEligibleGroup = LocalChatRooms.firstOrNull { candidate ->
+                candidate.isGroup &&
+                    candidate.id == canonicalGroupId &&
+                    isLocalChatRoomEligibleForUser(candidate, safeUserId)
+            }
+            val isAuthorizedGroupMember = isValidChatUserUid(safeUserId) && (
+                (recipientMembers.isNotEmpty() && safeUserId in recipientMembers) ||
+                    (recipientMembers.isEmpty() && existingEligibleGroup != null)
+                )
+            if (!isAuthorizedGroupMember) {
+                try {
+                    Log.w(
+                        TAG_VENUE_CHAT_BRIDGE,
+                        "Batal mengirim ajakan venue ke komunitas room=$canonicalGroupId: uid=$safeUserId bukan anggota sah.",
+                    )
+                } catch (_: Throwable) {
+                    // Abaikan pada environment unit test JVM ketika android.util.Log tidak di-mock
+                }
+                val rejectedRoom = ChatRoomUiModel(
+                    id = canonicalGroupId,
+                    name = safeRecipientName,
+                    isGroup = true,
+                    statusOrMembers = "",
+                    lastMessage = "",
+                    dateLabel = "",
+                    avatarColorHex = recipient.avatarColorHex,
+                    participantIds = recipientMembers,
+                    participantNames = recipient.participantNames,
+                )
+                return VenueChatTarget(
+                    roomId = rejectedRoom.id,
+                    room = rejectedRoom,
+                    recipientId = rejectedRoom.id,
+                    recipientName = safeRecipientName,
+                    isGroup = true,
+                    messageId = messageId,
+                    venue = venue,
+                )
+            }
+        }
+
+        val canonicalRoomId = canonicalChatRoomId(
+            isGroup = recipient.isGroup,
+            currentUserId = safeUserId,
+            targetId = resolvedTargetUid ?: recipient.id,
+            existingRoomId = recipient.roomId,
+        )
+        val previousRoomSnapshot = LocalChatRooms.firstOrNull { candidate ->
+            candidate.id == canonicalRoomId && isLocalChatRoomEligibleForUser(candidate, safeUserId)
+        }
+
+        val resolvedRoom = resolveOrCreateTargetRoom(
+            recipient = recipient,
+            resolvedTargetUid = resolvedTargetUid,
+            recipientName = safeRecipientName,
+            currentUserId = safeUserId,
+            currentUserName = safeUserName,
+            venueStrings = venueStrings,
+        )
 
         val newMessage = ChatMessageUiModel(
             id = messageId,
             senderId = safeUserId,
-            senderName = if (resolvedRoom.isGroup) "Anda" else safeUserName,
+            senderName = if (resolvedRoom.isGroup) venueStrings.defaultUserYouFormal else safeUserName,
             text = inviteText,
             timeText = timeText,
             isFromMe = true,
@@ -130,19 +201,20 @@ object VenueChatBridge {
         LocalChatMessages[resolvedRoom.id] = (existingMessages + newMessage).distinctBy { it.id }
 
         val previewText = if (resolvedRoom.isGroup) {
-            "$safeUserName mengajak olahraga di ${venue.name}"
+            venueStrings.formatInviteGroupPreview(safeUserName, venue.name)
         } else {
-            "Anda mengirim ajakan olahraga bersama"
+            venueStrings.inviteDirectPreview
         }
 
-        val mergedParticipantIds = sanitizeChatParticipantIds(
-            resolvedRoom.participantIds +
-                recipient.participantIds +
-                listOfNotNull(
-                    safeUserId,
-                    resolvedTargetUid.takeUnless { recipient.isGroup },
-                ),
-        )
+        val mergedParticipantIds = if (resolvedRoom.isGroup) {
+            sanitizeChatParticipantIds(resolvedRoom.participantIds + recipient.participantIds)
+        } else {
+            sanitizeChatParticipantIds(
+                resolvedRoom.participantIds +
+                    recipient.participantIds +
+                    listOfNotNull(safeUserId, resolvedTargetUid),
+            )
+        }
 
         val mergedParticipantNames = (
             resolvedRoom.participantNames +
@@ -150,7 +222,12 @@ object VenueChatBridge {
                 listOf(safeUserName, safeRecipientName)
             )
             .map { it.trim() }
-            .filter { it.isNotEmpty() && !it.equals("Anda", ignoreCase = true) }
+            .filter {
+                it.isNotEmpty() &&
+                    !it.equals("Anda", ignoreCase = true) &&
+                    !it.equals("You", ignoreCase = true) &&
+                    !it.equals(venueStrings.defaultUserYouFormal, ignoreCase = true)
+            }
             .distinct()
 
         val updatedRoom = resolvedRoom.copy(
@@ -158,9 +235,12 @@ object VenueChatBridge {
             dateLabel = dateLabel,
             participantIds = mergedParticipantIds,
             participantNames = mergedParticipantNames,
+            updatedAtMillis = nowMillis,
         )
 
-        val existingIndex = LocalChatRooms.indexOfFirst { it.id == updatedRoom.id }
+        val existingIndex = LocalChatRooms.indexOfFirst { candidate ->
+            candidate.id == updatedRoom.id && isLocalChatRoomEligibleForUser(candidate, safeUserId)
+        }
         if (existingIndex >= 0) {
             LocalChatRooms.removeAt(existingIndex)
         }
@@ -186,6 +266,8 @@ object VenueChatBridge {
                 timeText = timeText,
                 venue = venue,
                 shortDescription = shortDesc,
+                venueStrings = venueStrings,
+                previousRoomSnapshot = previousRoomSnapshot,
             )
         }
 
@@ -217,6 +299,7 @@ object VenueChatBridge {
         recipientName: String,
         currentUserId: String,
         currentUserName: String,
+        venueStrings: VenueStrings,
     ): ChatRoomUiModel {
         val roomId = canonicalChatRoomId(
             isGroup = recipient.isGroup,
@@ -225,7 +308,10 @@ object VenueChatBridge {
             existingRoomId = recipient.roomId,
         )
 
-        val existing = LocalChatRooms.firstOrNull { it.id == roomId }
+        // Hanya gunakan room di LocalChatRooms jika benar-benar dimiliki/diikuti oleh currentUserId
+        val existing = LocalChatRooms.firstOrNull { candidate ->
+            candidate.id == roomId && isLocalChatRoomEligibleForUser(candidate, currentUserId)
+        }
         if (existing != null) return existing
 
         if (!recipient.isGroup && resolvedTargetUid != null) {
@@ -239,16 +325,21 @@ object VenueChatBridge {
 
         val statusOrMembers = if (recipient.isGroup) {
             val others = recipient.participantNames.filterNot {
-                it.equals(currentUserName, ignoreCase = true) || it.equals("Anda", ignoreCase = true)
+                it.equals(currentUserName, ignoreCase = true) ||
+                    it.equals("Anda", ignoreCase = true) ||
+                    it.equals("You", ignoreCase = true) ||
+                    it.equals(venueStrings.defaultUserYouFormal, ignoreCase = true)
             }
-            (listOf("Anda") + others).distinct().joinToString(",")
+            (listOf(venueStrings.defaultUserYouFormal) + others).distinct().joinToString(",")
         } else {
-            "Aktif"
+            venueStrings.chatStatusActive
         }
 
-        val cleanParticipants = sanitizeChatParticipantIds(
-            recipient.participantIds + currentUserId,
-        )
+        val cleanParticipants = if (recipient.isGroup) {
+            sanitizeChatParticipantIds(recipient.participantIds)
+        } else {
+            sanitizeChatParticipantIds(recipient.participantIds + currentUserId)
+        }
 
         return ChatRoomUiModel(
             id = roomId,
@@ -271,7 +362,31 @@ object VenueChatBridge {
         timeText: String,
         venue: VenueUiModel,
         shortDescription: String,
+        venueStrings: VenueStrings,
+        previousRoomSnapshot: ChatRoomUiModel? = null,
     ) {
+        val rollbackOptimisticInvite: (Exception) -> Unit = { error ->
+            val remainingMessages = LocalChatMessages[room.id]
+                .orEmpty()
+                .filterNot { it.id == messageId }
+            if (remainingMessages.isEmpty()) {
+                LocalChatMessages.remove(room.id)
+            } else {
+                LocalChatMessages[room.id] = remainingMessages
+            }
+
+            val isPermissionDenied =
+                (error as? FirebaseFirestoreException)?.code ==
+                    FirebaseFirestoreException.Code.PERMISSION_DENIED
+            LocalChatRooms.removeAll { it.id == room.id }
+            if (!isPermissionDenied || !room.isGroup) {
+                previousRoomSnapshot?.let { LocalChatRooms.add(0, it) }
+            }
+            if (pendingTarget?.roomId == room.id) {
+                setPendingTarget(null)
+            }
+        }
+
         val authUid = try {
             FirebaseAuth.getInstance().currentUser?.uid?.trim().orEmpty()
         } catch (error: Exception) {
@@ -283,30 +398,21 @@ object VenueChatBridge {
                 TAG_VENUE_CHAT_BRIDGE,
                 "Batal mengirim ajakan venue ke Firestore: user FirebaseAuth belum login atau UID tidak valid.",
             )
+            rollbackOptimisticInvite(IllegalStateException(venueStrings.errorUserNotLoggedIn))
+            return
+        }
+        if (room.isGroup && authUid !in sanitizeChatParticipantIds(room.participantIds)) {
+            Log.e(
+                TAG_VENUE_CHAT_BRIDGE,
+                "Batal mengirim ajakan venue ke komunitas room=${room.id}: uid=$authUid bukan anggota.",
+            )
+            rollbackOptimisticInvite(IllegalStateException(venueStrings.errorNotCommunityMember))
             return
         }
 
         try {
             val db = FirebaseFirestore.getInstance()
             val chatRef = db.collection(CHAT_COLLECTION).document(room.id)
-            val roomPayload = buildChatRoomFirestorePayload(
-                name = room.name,
-                isGroup = room.isGroup,
-                statusOrMembers = room.statusOrMembers,
-                lastMessage = room.lastMessage,
-                dateLabel = room.dateLabel,
-                participantIds = room.participantIds + authUid,
-                participantNames = room.participantNames + senderName,
-            )
-            chatRef.set(roomPayload, SetOptions.merge())
-                .addOnFailureListener { error ->
-                    Log.e(
-                        TAG_VENUE_CHAT_BRIDGE,
-                        "Gagal menyimpan metadata ruang chat room=${room.id}: ${error.message}",
-                        error,
-                    )
-                }
-
             val messagePayload = buildVenueInviteFirestorePayload(
                 senderId = authUid,
                 senderName = senderName,
@@ -315,15 +421,50 @@ object VenueChatBridge {
                 venue = venue,
                 shortDescription = shortDescription,
             )
-            chatRef.collection(CHAT_MESSAGES_SUBCOLLECTION)
-                .document(messageId)
-                .set(messagePayload)
+
+            // Tahap 1: Tulis/perbarui dokumen induk chats/{roomId} terlebih dahulu
+            val parentWriteTask = if (room.isGroup) {
+                val groupMessageUpdates = mapOf(
+                    "lastMessage" to room.lastMessage.trim(),
+                    "dateLabel" to room.dateLabel.trim(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+                chatRef.update(groupMessageUpdates)
+            } else {
+                val roomPayload = buildChatRoomFirestorePayload(
+                    name = room.name,
+                    isGroup = false,
+                    statusOrMembers = room.statusOrMembers,
+                    lastMessage = room.lastMessage,
+                    dateLabel = room.dateLabel,
+                    participantIds = room.participantIds + authUid,
+                    participantNames = room.participantNames + senderName,
+                )
+                chatRef.set(roomPayload, SetOptions.merge())
+            }
+
+            // Tahap 2: HANYA setelah dokumen induk berhasil ditulis, kirim pesan ke subkoleksi `messages`
+            parentWriteTask
+                .addOnSuccessListener {
+                    chatRef.collection(CHAT_MESSAGES_SUBCOLLECTION)
+                        .document(messageId)
+                        .set(messagePayload)
+                        .addOnFailureListener { error ->
+                            Log.e(
+                                TAG_VENUE_CHAT_BRIDGE,
+                                "Gagal mengirim pesan ajakan venue room=${room.id} msg=$messageId: ${error.message}",
+                                error,
+                            )
+                            rollbackOptimisticInvite(error)
+                        }
+                }
                 .addOnFailureListener { error ->
                     Log.e(
                         TAG_VENUE_CHAT_BRIDGE,
-                        "Gagal mengirim pesan ajakan venue room=${room.id} msg=$messageId: ${error.message}",
+                        "Gagal memperbarui metadata ruang chat room=${room.id}: ${error.message}",
                         error,
                     )
+                    rollbackOptimisticInvite(error)
                 }
         } catch (error: Exception) {
             Log.e(
@@ -331,6 +472,7 @@ object VenueChatBridge {
                 "Exception saat sinkronisasi ajakan venue room=${room.id}: ${error.message}",
                 error,
             )
+            rollbackOptimisticInvite(error)
         }
     }
 }
@@ -338,10 +480,18 @@ object VenueChatBridge {
 /**
  * Membentuk teks ajakan olahraga yang ringkas dan ramah untuk field `text` pesan Firestore.
  */
-fun buildVenueInviteFallbackText(venue: VenueUiModel): String {
-    val category = venue.sportCategory.trim().ifEmpty { "Olahraga" }
+fun buildVenueInviteFallbackText(
+    venue: VenueUiModel,
+    language: AppLanguage = AppLanguage.ID,
+): String {
+    val strings = AppStringsProvider.get(language)
+    val category = localizedVenueCategoryLabel(venue.sportCategory, strings)
     val shareLink = buildVenueShareLink(venue)
-    return "Yuk olahraga bareng di ${venue.name} ($category)! $shareLink"
+    return strings.venue.formatInviteFallbackMessage(
+        venueName = venue.name,
+        sportCategory = category,
+        shareLink = shareLink,
+    )
 }
 
 /**

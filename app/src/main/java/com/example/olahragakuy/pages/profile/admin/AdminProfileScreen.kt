@@ -7,14 +7,22 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.tooling.preview.Preview
 import com.example.olahragakuy.pages.profile.user.ProfileScreen
 import com.example.olahragakuy.pages.profile.user.UserPost
 import com.example.olahragakuy.pages.venuefinder.observePendingBusinessNameRequests
 import com.example.olahragakuy.ui.components.HomeNavTab
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.adminReport
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 
 private enum class AdminProfileSubScreen {
@@ -26,7 +34,10 @@ private enum class AdminProfileSubScreen {
 
 /**
  * Halaman Profil khusus pengguna dengan role Admin.
- * Menggunakan struktur yang sama dengan [ProfileScreen], dengan tambahan:
+ * Menggunakan struktur yang sama dengan [ProfileScreen] (termasuk
+ * [com.example.olahragakuy.pages.profile.user.EditProfileScreen] untuk
+ * pemisahan Nama Tampilan & `@username` unik), dengan tambahan:
+ * - Tombol Permintaan Ubah Nama Bisnis (`Storefront` + badge merah) di kiri tombol Laporan.
  * - Tombol Dashboard Laporan di kanan atas yang mengarah ke [AdminDashboardReportScreen].
  * - Tombol Menu (kanan atas paling ujung) yang mengarah ke [AdminProfileEditScreen] ->
  *   [AdminHistoryActionScreen] -> [AdminHistoryActionDetailScreen].
@@ -38,7 +49,7 @@ private enum class AdminProfileSubScreen {
 @Composable
 fun AdminProfileScreen(
     initialUsername: String = "BibiOlahraga",
-    initialDisplayName: String = "Bibi Olahraga",
+    initialDisplayName: String = initialUsername,
     followers: Int = 4,
     following: Int = 5,
     initialBio: String = "You Can Do it",
@@ -62,8 +73,21 @@ fun AdminProfileScreen(
     onOpenDashboardReport: (() -> Unit)? = null,
     onOpenAdminBusinessNameRequests: (() -> Unit)? = null,
     previewPendingBusinessNameCount: Int = 0,
+    photoUrl: String? = null,
+    unreadChatCount: Int = 0,
+    onProfileSavedWithResult: ((
+        displayName: String,
+        username: String,
+        bio: String,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit,
+    ) -> Unit)? = null,
+    onTaggedFriendClick: ((userId: String, displayName: String) -> Unit)? = null,
 ) {
+    val context = LocalContext.current
     val isPreview = LocalInspectionMode.current
+    val strings = LocalAppStrings.current
+    val currentLanguage by rememberUpdatedState(LocalAppLanguage.current)
     var activeSubScreen by rememberSaveable { mutableStateOf(AdminProfileSubScreen.PROFILE) }
     var deletedPostKeys by rememberSaveable { mutableStateOf(listOf<String>()) }
     var pendingBusinessNameRequestCount by remember(previewPendingBusinessNameCount) {
@@ -81,6 +105,7 @@ fun AdminProfileScreen(
                 onUpdate = { requests ->
                     pendingBusinessNameRequestCount = requests.size
                 },
+                language = AppLanguageHolder.resolve(context),
             )
             onDispose {
                 registration?.remove()
@@ -103,13 +128,21 @@ fun AdminProfileScreen(
                         actionDateShort = formatReportDateShort(now),
                         actionDateLong = formatReportDateIndonesian(now),
                         actionTimestampMillis = now,
-                        resolvedByName = initialUsername,
+                        resolvedByName = initialDisplayName.ifBlank {
+                            initialUsername.ifBlank { strings.adminReport.defaultAdminFallback }
+                        },
                         warningTitle = warningTitle,
                         warningDescription = warningDescription,
                     ),
                 )
             }
         }
+
+    val safeDisplayName = initialDisplayName.ifBlank {
+        initialUsername.ifBlank {
+            AppStringsProvider.get(currentLanguage).adminReport.defaultAdminActorBrand
+        }
+    }
 
     val visibleFeedPosts = feedPosts.filterNot { post ->
         post.documentId in deletedPostKeys || post.caption.lowercase() in deletedPostKeys
@@ -186,7 +219,7 @@ fun AdminProfileScreen(
         AdminProfileSubScreen.PROFILE -> {
             ProfileScreen(
                 initialUsername = initialUsername,
-                initialDisplayName = initialDisplayName,
+                initialDisplayName = safeDisplayName,
                 followers = followers,
                 following = following,
                 initialBio = initialBio,
@@ -217,27 +250,61 @@ fun AdminProfileScreen(
                 onMenuClick = {
                     activeSubScreen = AdminProfileSubScreen.PROFILE_EDIT
                 },
+                photoUrl = photoUrl,
+                showBackButton = false,
+                unreadChatCount = unreadChatCount,
+                onProfileSavedWithResult = onProfileSavedWithResult,
+                onTaggedFriendClick = onTaggedFriendClick,
             )
         }
     }
 }
 
-@Preview(name = "Admin Profile - Feed", showBackground = true, showSystemUi = true)
+@Preview(name = "Admin Profile - Feed (ID)", showBackground = true, showSystemUi = true)
 @Composable
 private fun AdminProfileFeedPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         AdminProfileScreen(
+            initialUsername = "admin.olahragakuy",
+            initialDisplayName = "Admin OlahragaKuy",
             initialTab = 0,
             onOpenAdminBusinessNameRequests = {},
             previewPendingBusinessNameCount = 4,
+            unreadChatCount = 2,
         )
     }
 }
 
-@Preview(name = "Admin Profile - Grid", showBackground = true, showSystemUi = true)
+@Preview(name = "Admin Profile - Feed (EN)", showBackground = true, showSystemUi = true)
+@Composable
+private fun AdminProfileScreenEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        AdminProfileScreen(
+            initialUsername = "admin.olahragakuy",
+            initialDisplayName = "OlahragaKuy Admin",
+            initialBio = "Keeping the fitness community safe and supportive!",
+            initialTab = 0,
+            feedPosts = listOf(
+                UserPost(1, "Morning 5K run done!", "2 jam lalu", category = "Kardio"),
+            ),
+            gridPosts = listOf(
+                UserPost(1, "Morning 5K run done!", "2 jam lalu", category = "Kardio"),
+            ),
+            onOpenAdminBusinessNameRequests = {},
+            previewPendingBusinessNameCount = 4,
+            unreadChatCount = 2,
+        )
+    }
+}
+
+@Preview(name = "Admin Profile - Grid (ID)", showBackground = true, showSystemUi = true)
 @Composable
 private fun AdminProfileGridPreview() {
-    OlahragaKuyTheme {
-        AdminProfileScreen(initialTab = 1)
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        AdminProfileScreen(
+            initialUsername = "admin.olahragakuy",
+            initialDisplayName = "Admin OlahragaKuy",
+            initialTab = 1,
+        )
     }
 }

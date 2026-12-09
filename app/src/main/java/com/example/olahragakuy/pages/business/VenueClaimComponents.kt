@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -79,8 +78,19 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.SubcomposeAsyncImage
 import com.example.olahragakuy.pages.venuefinder.approveVenueClaimRequest
+import com.example.olahragakuy.pages.venuefinder.localizedVenueCategoryLabel
 import com.example.olahragakuy.pages.venuefinder.rejectVenueClaimRequest
-import com.example.olahragakuy.ui.components.KuyBackButton
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.business
+import com.example.olahragakuy.ui.i18n.businessClaimModeration
+import com.example.olahragakuy.ui.i18n.businessVenueUi
+import com.example.olahragakuy.ui.i18n.common
+import com.example.olahragakuy.ui.i18n.venue
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -119,6 +129,9 @@ fun VenueClaimRequestDialog(
 ) {
     val context = LocalContext.current
     val isPreview = LocalInspectionMode.current
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
+    val claimStrings = strings.businessClaimModeration
 
     var proofNote by rememberSaveable(venueId) { mutableStateOf("") }
     var uploadedPhotoUrl by rememberSaveable(venueId) { mutableStateOf("") }
@@ -129,10 +142,11 @@ fun VenueClaimRequestDialog(
     var submitError by remember { mutableStateOf<String?>(null) }
     var showValidationError by rememberSaveable(venueId) { mutableStateOf(false) }
 
-    val validation = remember(proofNote, uploadedPhotoUrl) {
+    val validation = remember(proofNote, uploadedPhotoUrl, language) {
         validateVenueClaimInput(
             proofNote = proofNote,
             proofImageUrl = uploadedPhotoUrl,
+            language = language,
         )
     }
 
@@ -148,14 +162,21 @@ fun VenueClaimRequestDialog(
             return@rememberLauncherForActivityResult
         }
         isUploadingPhoto = true
+        val resolvedLanguage = AppLanguageHolder.resolve(context)
+        val resolvedStrings = AppStringsProvider.get(resolvedLanguage)
         uploadBusinessVenuePhoto(
             context = context,
             uri = uri,
+            language = resolvedLanguage,
             onSuccess = { url ->
                 uploadedPhotoUrl = url
                 isUploadingPhoto = false
                 uploadError = null
-                Toast.makeText(context, "Foto bukti berhasil diunggah", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    context,
+                    resolvedStrings.businessClaimModeration.toastClaimPhotoUploaded,
+                    Toast.LENGTH_SHORT,
+                ).show()
             },
             onError = { message ->
                 isUploadingPhoto = false
@@ -164,7 +185,7 @@ fun VenueClaimRequestDialog(
             onWaiting = {
                 Toast.makeText(
                     context,
-                    "Upload foto tertunda. Menunggu koneksi jaringan...",
+                    resolvedStrings.businessVenueUi.toastPhotoUploadWaiting,
                     Toast.LENGTH_SHORT,
                 ).show()
             },
@@ -224,14 +245,14 @@ fun VenueClaimRequestDialog(
                             }
                             Column {
                                 Text(
-                                    text = "Klaim Kepemilikan Lokasi",
+                                    text = claimStrings.claimDialogTitle,
                                     color = Color.White,
                                     fontFamily = Poppins,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 16.5.sp,
                                 )
                                 Text(
-                                    text = "Verifikasi oleh Admin sebelum dialihkan",
+                                    text = claimStrings.claimDialogSubtitle,
                                     color = HomeText.copy(alpha = 0.72f),
                                     fontFamily = Poppins,
                                     fontSize = 11.5.sp,
@@ -248,7 +269,7 @@ fun VenueClaimRequestDialog(
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Tutup dialog klaim",
+                                    contentDescription = claimStrings.claimDialogCloseContentDescription,
                                     tint = HomeText,
                                     modifier = Modifier.size(16.dp),
                                 )
@@ -272,17 +293,21 @@ fun VenueClaimRequestDialog(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             ClaimReadOnlyMetaRow(
-                                label = "Lokasi",
+                                label = claimStrings.claimMetaVenueLabel,
                                 value = venueName.ifBlank { "-" },
                             )
                             ClaimReadOnlyMetaRow(
-                                label = "Kategori",
-                                value = sportCategory.ifBlank { "Olahraga" },
+                                label = strings.businessVenueUi.detailLabelCategory,
+                                value = if (sportCategory.isBlank()) {
+                                    strings.venue.categoryDefaultSport
+                                } else {
+                                    localizedVenueCategoryLabel(sportCategory, strings)
+                                },
                             )
                             ClaimReadOnlyMetaRow(
-                                label = "Nama Bisnis",
+                                label = claimStrings.claimMetaBusinessNameLabel,
                                 value = cleanBusinessName.ifEmpty {
-                                    "Otomatis dari profil Akun Bisnis Anda"
+                                    claimStrings.claimMetaBusinessNameFallback
                                 },
                                 valueMuted = cleanBusinessName.isEmpty(),
                             )
@@ -293,7 +318,7 @@ fun VenueClaimRequestDialog(
 
                     // Input wajib: Catatan Verifikasi & Kontak WhatsApp
                     Text(
-                        text = "Catatan Verifikasi & Kontak WhatsApp *",
+                        text = "${strings.business.claimProofNoteLabel} *",
                         color = Color.White,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.SemiBold,
@@ -313,7 +338,7 @@ fun VenueClaimRequestDialog(
                         enabled = !isSubmitting,
                         placeholder = {
                             Text(
-                                text = "Contoh: Saya pemilik/pengelola resmi lokasi ini. WA: 0812-xxxx-xxxx, operasional harian sejak 2023.",
+                                text = claimStrings.claimProofNotePlaceholder,
                                 color = KuyText.copy(alpha = 0.5f),
                                 fontFamily = Poppins,
                                 fontSize = 12.sp,
@@ -347,7 +372,8 @@ fun VenueClaimRequestDialog(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = proofNoteError ?: "Minimal $VENUE_CLAIM_PROOF_MIN_LENGTH karakter",
+                            text = proofNoteError
+                                ?: claimStrings.formatClaimProofNoteMinChars(VENUE_CLAIM_PROOF_MIN_LENGTH),
                             color = if (proofNoteError != null) KuyError else HomeText.copy(alpha = 0.6f),
                             fontFamily = Poppins,
                             fontSize = 11.sp,
@@ -370,11 +396,12 @@ fun VenueClaimRequestDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = "Foto Bukti Usaha / Plang (Opsional)",
+                            text = claimStrings.claimProofPhotoLabel,
                             color = Color.White,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp,
+                            modifier = Modifier.weight(1f),
                         )
                         if ((uploadedPhotoUrl.isNotBlank() || localPhotoUri != null) && !isBusy) {
                             TextButton(
@@ -386,7 +413,7 @@ fun VenueClaimRequestDialog(
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                             ) {
                                 Text(
-                                    text = "Hapus Foto",
+                                    text = claimStrings.claimRemovePhotoButton,
                                     color = ClaimRejectedRed,
                                     fontFamily = Poppins,
                                     fontWeight = FontWeight.SemiBold,
@@ -420,7 +447,7 @@ fun VenueClaimRequestDialog(
                         if (previewPhotoModel != null) {
                             SubcomposeAsyncImage(
                                 model = previewPhotoModel,
-                                contentDescription = "Pratinjau foto bukti klaim",
+                                contentDescription = claimStrings.claimProofPhotoPreviewContentDescription,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
                                 loading = {
@@ -453,7 +480,7 @@ fun VenueClaimRequestDialog(
                                             modifier = Modifier.size(18.dp),
                                         )
                                         Text(
-                                            text = "Mengunggah foto...",
+                                            text = strings.businessVenueUi.photoStatusUploading,
                                             color = Color.White,
                                             fontFamily = Poppins,
                                             fontSize = 12.sp,
@@ -470,7 +497,7 @@ fun VenueClaimRequestDialog(
                                         .padding(8.dp),
                                 ) {
                                     Text(
-                                        text = "Ketuk untuk ganti",
+                                        text = claimStrings.claimTapToChangePhoto,
                                         color = Color.White,
                                         fontFamily = Poppins,
                                         fontSize = 10.5.sp,
@@ -492,14 +519,14 @@ fun VenueClaimRequestDialog(
                                 )
                                 Column {
                                     Text(
-                                        text = "Lampirkan Foto Bukti (Opsional)",
+                                        text = claimStrings.claimAttachProofPhotoTitle,
                                         color = Color.White,
                                         fontFamily = Poppins,
                                         fontWeight = FontWeight.Medium,
                                         fontSize = 12.5.sp,
                                     )
                                     Text(
-                                        text = "Foto plang usaha, surat izin, atau area lokasi",
+                                        text = claimStrings.claimAttachProofPhotoSubtitle,
                                         color = HomeText.copy(alpha = 0.65f),
                                         fontFamily = Poppins,
                                         fontSize = 11.sp,
@@ -554,7 +581,7 @@ fun VenueClaimRequestDialog(
                                 .height(46.dp),
                         ) {
                             Text(
-                                text = "Batal",
+                                text = strings.common.cancel,
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.5.sp,
@@ -574,17 +601,19 @@ fun VenueClaimRequestDialog(
                                     return@Button
                                 }
                                 isSubmitting = true
+                                val resolvedLanguage = AppLanguageHolder.resolve(context)
                                 submitVenueClaimRequest(
                                     venueId = venueId,
                                     venueName = venueName,
                                     sportCategory = sportCategory,
                                     proofNote = proofNote,
                                     proofImageUrl = uploadedPhotoUrl,
+                                    language = resolvedLanguage,
                                     onSuccess = {
                                         isSubmitting = false
                                         Toast.makeText(
                                             context,
-                                            "Pengajuan klaim lokasi berhasil dikirim untuk ditinjau Admin",
+                                            AppStringsProvider.get(context).businessClaimModeration.toastClaimSubmitted,
                                             Toast.LENGTH_SHORT,
                                         ).show()
                                         onSubmitted()
@@ -620,14 +649,14 @@ fun VenueClaimRequestDialog(
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = "Mengirim...",
+                                    text = strings.common.sending,
                                     fontFamily = Poppins,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
                                 )
                             } else {
                                 Text(
-                                    text = "Ajukan Klaim",
+                                    text = claimStrings.claimSubmitButton,
                                     fontFamily = Poppins,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.5.sp,
@@ -656,7 +685,7 @@ private fun ClaimReadOnlyMetaRow(
             color = HomeText.copy(alpha = 0.68f),
             fontFamily = Poppins,
             fontSize = 12.sp,
-            modifier = Modifier.width(88.dp),
+            modifier = Modifier.width(104.dp),
         )
         Text(
             text = ": ",
@@ -717,14 +746,18 @@ fun BusinessVenueClaimsTabContent(
                     return@ConfirmCancelClaimDialog
                 }
                 isCancelling = true
+                val resolvedLanguage = AppLanguageHolder.resolve(context)
                 cancelVenueClaimRequest(
                     claim = activeCancelTarget,
+                    language = resolvedLanguage,
                     onSuccess = {
                         isCancelling = false
                         cancellingClaim = null
                         Toast.makeText(
                             context,
-                            "Pengajuan klaim \"${activeCancelTarget.venueName}\" dibatalkan",
+                            AppStringsProvider.get(context).businessClaimModeration.formatToastClaimCancelled(
+                                activeCancelTarget.venueName,
+                            ),
                             Toast.LENGTH_SHORT,
                         ).show()
                     },
@@ -810,12 +843,17 @@ private fun BusinessVenueClaimCard(
     onResubmitClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val (statusLabel, statusColor) = when (claim.status) {
-        VenueClaimRequestStatus.PENDING -> "Menunggu ACC" to ClaimPendingAmber
-        VenueClaimRequestStatus.APPROVED -> "Disetujui" to ClaimApprovedGreen
-        VenueClaimRequestStatus.REJECTED -> "Ditolak" to ClaimRejectedRed
-        VenueClaimRequestStatus.CANCELLED -> "Dibatalkan" to ClaimCancelledGray
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
+    val claimStrings = strings.businessClaimModeration
+    val statusLabel = claim.status.localizedLabel(strings)
+    val statusColor = when (claim.status) {
+        VenueClaimRequestStatus.PENDING -> ClaimPendingAmber
+        VenueClaimRequestStatus.APPROVED -> ClaimApprovedGreen
+        VenueClaimRequestStatus.REJECTED -> ClaimRejectedRed
+        VenueClaimRequestStatus.CANCELLED -> ClaimCancelledGray
     }
+    val localizedCategory = localizedVenueCategoryLabel(claim.sportCategory, strings)
     val displayMillis = maxOf(claim.updatedAtMillis, claim.createdAtMillis)
 
     Box(
@@ -846,7 +884,7 @@ private fun BusinessVenueClaimCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = claim.sportCategory,
+                        text = localizedCategory,
                         color = KuyOrange,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.SemiBold,
@@ -898,7 +936,7 @@ private fun BusinessVenueClaimCard(
                                 modifier = Modifier.size(13.dp),
                             )
                             Text(
-                                text = formatIndonesianDate(displayMillis),
+                                text = formatIndonesianDate(displayMillis, language = language),
                                 color = HomeText.copy(alpha = 0.72f),
                                 fontFamily = Poppins,
                                 fontSize = 11.5.sp,
@@ -917,7 +955,7 @@ private fun BusinessVenueClaimCard(
                                     modifier = Modifier.size(13.dp),
                                 )
                                 Text(
-                                    text = "Foto bukti",
+                                    text = claimStrings.claimProofPhotoTag,
                                     color = ClaimBadgeCyan,
                                     fontFamily = Poppins,
                                     fontWeight = FontWeight.Medium,
@@ -931,7 +969,7 @@ private fun BusinessVenueClaimCard(
                 if (claim.proofImageUrl.isNotBlank()) {
                     SubcomposeAsyncImage(
                         model = claim.proofImageUrl,
-                        contentDescription = "Thumbnail bukti klaim",
+                        contentDescription = claimStrings.claimProofThumbnailContentDescription,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(58.dp)
@@ -978,7 +1016,7 @@ private fun BusinessVenueClaimCard(
                                 .size(15.dp),
                         )
                         Text(
-                            text = "Alasan penolakan: ${claim.rejectionReason}",
+                            text = strings.businessVenueUi.formatRejectionReasonPrefix(claim.rejectionReason),
                             color = ClaimRejectedRed,
                             fontFamily = Poppins,
                             fontSize = 11.5.sp,
@@ -1007,7 +1045,7 @@ private fun BusinessVenueClaimCard(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = "Batalkan Klaim",
+                            text = strings.business.cancelClaimAction,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.5.sp,
@@ -1035,7 +1073,7 @@ private fun BusinessVenueClaimCard(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = "Ajukan Ulang",
+                            text = strings.business.resubmitLocationButton,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.5.sp,
@@ -1057,6 +1095,8 @@ private fun ConfirmCancelClaimDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
+    val claimStrings = strings.businessClaimModeration
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -1097,7 +1137,7 @@ private fun ConfirmCancelClaimDialog(
                     Spacer(Modifier.height(14.dp))
 
                     Text(
-                        text = "Batalkan Klaim Lokasi?",
+                        text = claimStrings.confirmCancelClaimTitle,
                         color = Color.White,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Bold,
@@ -1108,7 +1148,7 @@ private fun ConfirmCancelClaimDialog(
                     Spacer(Modifier.height(8.dp))
 
                     Text(
-                        text = "Pengajuan klaim untuk \"$venueName\" akan dibatalkan dan tidak lagi ditinjau Admin.",
+                        text = claimStrings.formatConfirmCancelClaimMessage(venueName),
                         color = HomeText.copy(alpha = 0.82f),
                         fontFamily = Poppins,
                         fontSize = 13.sp,
@@ -1144,7 +1184,7 @@ private fun ConfirmCancelClaimDialog(
                                 .height(44.dp),
                         ) {
                             Text(
-                                text = "Kembali",
+                                text = strings.common.back,
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.sp,
@@ -1171,7 +1211,7 @@ private fun ConfirmCancelClaimDialog(
                                 )
                             } else {
                                 Text(
-                                    text = "Ya, Batalkan",
+                                    text = claimStrings.confirmCancelClaimConfirmButton,
                                     fontFamily = Poppins,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
@@ -1245,6 +1285,11 @@ private fun AdminVenueClaimCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
+    val claimStrings = strings.businessClaimModeration
+    val localizedCategory = localizedVenueCategoryLabel(claim.sportCategory, strings)
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -1274,7 +1319,7 @@ private fun AdminVenueClaimCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = claim.sportCategory,
+                        text = localizedCategory,
                         color = KuyOrange,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.SemiBold,
@@ -1285,7 +1330,7 @@ private fun AdminVenueClaimCard(
                 Spacer(Modifier.width(8.dp))
 
                 ClaimStatusPill(
-                    label = "Klaim Lokasi",
+                    label = strings.business.claimVenueTitle,
                     color = ClaimBadgeCyan,
                 )
             }
@@ -1322,7 +1367,7 @@ private fun AdminVenueClaimCard(
                     modifier = Modifier.size(14.dp),
                 )
                 Text(
-                    text = "Akun: ${claim.claimantName}",
+                    text = claimStrings.formatAdminClaimAccountPrefix(claim.claimantName),
                     color = HomeText.copy(alpha = 0.8f),
                     fontFamily = Poppins,
                     fontSize = 12.sp,
@@ -1359,7 +1404,7 @@ private fun AdminVenueClaimCard(
                         modifier = Modifier.size(13.dp),
                     )
                     Text(
-                        text = formatIndonesianDate(claim.createdAtMillis),
+                        text = formatIndonesianDate(claim.createdAtMillis, language = language),
                         color = HomeText.copy(alpha = 0.72f),
                         fontFamily = Poppins,
                         fontSize = 11.5.sp,
@@ -1378,7 +1423,7 @@ private fun AdminVenueClaimCard(
                             modifier = Modifier.size(14.dp),
                         )
                         Text(
-                            text = "Ada foto bukti",
+                            text = claimStrings.adminClaimHasProofPhoto,
                             color = ClaimBadgeCyan,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.Medium,
@@ -1404,6 +1449,10 @@ fun AdminVenueClaimDetailScreen(
 ) {
     val context = LocalContext.current
     val isPreview = LocalInspectionMode.current
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
+    val claimStrings = strings.businessClaimModeration
+    val localizedCategory = localizedVenueCategoryLabel(claim.sportCategory, strings)
 
     var isApproving by rememberSaveable(claim.id) { mutableStateOf(false) }
     var isRejecting by rememberSaveable(claim.id) { mutableStateOf(false) }
@@ -1438,15 +1487,19 @@ fun AdminVenueClaimDetailScreen(
                     return@AdminRejectVenueClaimDialog
                 }
                 isRejecting = true
+                val resolvedLanguage = AppLanguageHolder.resolve(context)
                 rejectVenueClaimRequest(
                     claim = claim,
                     rejectionReason = reason,
+                    language = resolvedLanguage,
                     onSuccess = {
                         isRejecting = false
                         showRejectDialog = false
                         Toast.makeText(
                             context,
-                            "Pengajuan klaim \"${claim.venueName}\" telah ditolak",
+                            AppStringsProvider.get(context).businessClaimModeration.formatToastClaimRejected(
+                                claim.venueName,
+                            ),
                             Toast.LENGTH_SHORT,
                         ).show()
                         onModerationCompleted()
@@ -1471,264 +1524,270 @@ fun AdminVenueClaimDetailScreen(
         modifier = modifier
             .fillMaxSize()
             .background(HomeNavy)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
+            .navigationBarsPadding(),
     ) {
-        Spacer(Modifier.height(14.dp))
-
-        KuyBackButton(onClick = { if (!isProcessing) onBack() })
-
-        Spacer(Modifier.height(16.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = "Tinjau Klaim Lokasi",
-                color = Color.White,
-                fontFamily = Poppins,
-                fontWeight = FontWeight.Bold,
-                fontSize = 22.sp,
-                modifier = Modifier.weight(1f),
-            )
-            ClaimStatusPill(
-                label = "Klaim Lokasi",
-                color = ClaimBadgeCyan,
-            )
-        }
-
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = "Pastikan bukti kepemilikan valid sebelum mengalihkan lokasi ke Akun Bisnis.",
-            color = HomeText.copy(alpha = 0.76f),
-            fontFamily = Poppins,
-            fontSize = 12.5.sp,
-        )
-
-        Spacer(Modifier.height(18.dp))
-
-        // Kartu informasi lengkap klaim
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = KuyNavy,
-            border = BorderStroke(1.1.dp, HomeBlue),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                ClaimDetailInfoRow(label = "Nama lokasi", value = claim.venueName)
-                ClaimDetailInfoRow(label = "Kategori", value = claim.sportCategory)
-                HorizontalDivider(color = HomeBlue.copy(alpha = 0.45f))
-                ClaimDetailInfoRow(label = "Nama Bisnis", value = claim.claimantBusinessName)
-                ClaimDetailInfoRow(label = "Nama Akun", value = claim.claimantName)
-                ClaimDetailInfoRow(
-                    label = "Diajukan pada",
-                    value = formatIndonesianDateTime(claim.createdAtMillis),
-                )
-                HorizontalDivider(color = HomeBlue.copy(alpha = 0.45f))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "Catatan & Kontak WA",
-                        color = HomeText.copy(alpha = 0.7f),
-                        fontFamily = Poppins,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 12.sp,
-                    )
-                    Text(
-                        text = claim.proofNote.ifBlank { "-" },
-                        color = Color.White,
-                        fontFamily = Poppins,
-                        fontSize = 13.sp,
-                        lineHeight = 20.sp,
-                    )
-                }
-            }
-        }
-
-        if (claim.proofImageUrl.isNotBlank()) {
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = "Foto Bukti Kepemilikan",
-                color = Color.White,
-                fontFamily = Poppins,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp,
-            )
-            Spacer(Modifier.height(8.dp))
-            SubcomposeAsyncImage(
-                model = claim.proofImageUrl,
-                contentDescription = "Foto bukti klaim ${claim.venueName}",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(210.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .border(1.dp, HomeBlue, RoundedCornerShape(16.dp)),
-                loading = {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(KuyNavy),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(color = HomeOrange)
-                    }
-                },
-                error = {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(KuyNavy),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "Gagal memuat foto bukti",
-                            color = HomeText.copy(alpha = 0.7f),
-                            fontFamily = Poppins,
-                            fontSize = 12.sp,
-                        )
-                    }
-                },
-            )
-        }
-
-        if (!actionError.isNullOrBlank()) {
-            Spacer(Modifier.height(14.dp))
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = KuyError.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, KuyError.copy(alpha = 0.6f)),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = actionError.orEmpty(),
-                    color = KuyError,
-                    fontFamily = Poppins,
-                    fontSize = 12.5.sp,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                )
-            }
-        }
-
-        Spacer(Modifier.height(22.dp))
-
-        // Tombol 1: Setujui (ACC)
-        Button(
-            onClick = {
-                if (isProcessing) return@Button
-                actionError = null
-                if (isPreview) {
-                    onModerationCompleted()
-                    return@Button
-                }
-                isApproving = true
-                approveVenueClaimRequest(
-                    claim = claim,
-                    onSuccess = {
-                        isApproving = false
-                        Toast.makeText(
-                            context,
-                            "Klaim \"${claim.venueName}\" disetujui dan dialihkan ke ${claim.claimantBusinessName}",
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                        onModerationCompleted()
-                    },
-                    onError = { message ->
-                        isApproving = false
-                        actionError = message
-                    },
-                    onConflict = { conflictMessage ->
-                        isApproving = false
-                        Toast.makeText(context, conflictMessage, Toast.LENGTH_LONG).show()
-                        onBack()
-                    },
+        KuySubScreenTopBar(
+            title = claimStrings.adminClaimReviewTitle,
+            onBackClick = { if (!isProcessing) onBack() },
+            backEnabled = !isProcessing,
+            containerColor = HomeNavy,
+            showDivider = true,
+            actions = {
+                ClaimStatusPill(
+                    label = strings.business.claimVenueTitle,
+                    color = ClaimBadgeCyan,
                 )
             },
-            enabled = !isProcessing,
-            shape = RoundedCornerShape(24.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = HomeOrange,
-                contentColor = Color.White,
-                disabledContainerColor = KuyButton.copy(alpha = 0.55f),
-                disabledContentColor = Color.White.copy(alpha = 0.7f),
-            ),
-            contentPadding = PaddingValues(vertical = 12.dp),
+        )
+
+        Column(
             modifier = Modifier
+                .weight(1f)
                 .fillMaxWidth()
-                .height(50.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
         ) {
-            if (isApproving) {
-                CircularProgressIndicator(
-                    color = Color.White,
-                    strokeWidth = 2.2.dp,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                text = claimStrings.adminClaimReviewSubtitle,
+                color = HomeText.copy(alpha = 0.76f),
+                fontFamily = Poppins,
+                fontSize = 12.5.sp,
+            )
+
+            Spacer(Modifier.height(18.dp))
+
+            // Kartu informasi lengkap klaim
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = KuyNavy,
+                border = BorderStroke(1.1.dp, HomeBlue),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    ClaimDetailInfoRow(label = strings.businessVenueUi.detailLabelVenueName, value = claim.venueName)
+                    ClaimDetailInfoRow(label = strings.businessVenueUi.detailLabelCategory, value = localizedCategory)
+                    HorizontalDivider(color = HomeBlue.copy(alpha = 0.45f))
+                    ClaimDetailInfoRow(
+                        label = claimStrings.claimMetaBusinessNameLabel,
+                        value = claim.claimantBusinessName,
+                    )
+                    ClaimDetailInfoRow(
+                        label = claimStrings.adminClaimDetailAccountNameLabel,
+                        value = claim.claimantName,
+                    )
+                    ClaimDetailInfoRow(
+                        label = strings.businessVenueUi.detailLabelSubmittedAt,
+                        value = formatIndonesianDateTime(claim.createdAtMillis, language = language),
+                    )
+                    HorizontalDivider(color = HomeBlue.copy(alpha = 0.45f))
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = claimStrings.adminClaimDetailNoteLabel,
+                            color = HomeText.copy(alpha = 0.7f),
+                            fontFamily = Poppins,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 12.sp,
+                        )
+                        Text(
+                            text = claim.proofNote.ifBlank { "-" },
+                            color = Color.White,
+                            fontFamily = Poppins,
+                            fontSize = 13.sp,
+                            lineHeight = 20.sp,
+                        )
+                    }
+                }
+            }
+
+            if (claim.proofImageUrl.isNotBlank()) {
+                Spacer(Modifier.height(16.dp))
                 Text(
-                    text = "Menyetujui...",
+                    text = claimStrings.adminClaimDetailPhotoHeader,
+                    color = Color.White,
                     fontFamily = Poppins,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
                 )
-            } else {
+                Spacer(Modifier.height(8.dp))
+                SubcomposeAsyncImage(
+                    model = claim.proofImageUrl,
+                    contentDescription = claimStrings.formatAdminClaimDetailPhotoContentDescription(claim.venueName),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(210.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .border(1.dp, HomeBlue, RoundedCornerShape(16.dp)),
+                    loading = {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(KuyNavy),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(color = HomeOrange)
+                        }
+                    },
+                    error = {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(KuyNavy),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = claimStrings.adminClaimDetailPhotoLoadError,
+                                color = HomeText.copy(alpha = 0.7f),
+                                fontFamily = Poppins,
+                                fontSize = 12.sp,
+                            )
+                        }
+                    },
+                )
+            }
+
+            if (!actionError.isNullOrBlank()) {
+                Spacer(Modifier.height(14.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = KuyError.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, KuyError.copy(alpha = 0.6f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = actionError.orEmpty(),
+                        color = KuyError,
+                        fontFamily = Poppins,
+                        fontSize = 12.5.sp,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(22.dp))
+
+            // Tombol 1: Setujui (ACC)
+            Button(
+                onClick = {
+                    if (isProcessing) return@Button
+                    actionError = null
+                    if (isPreview) {
+                        onModerationCompleted()
+                        return@Button
+                    }
+                    isApproving = true
+                    val resolvedLanguage = AppLanguageHolder.resolve(context)
+                    approveVenueClaimRequest(
+                        claim = claim,
+                        language = resolvedLanguage,
+                        onSuccess = {
+                            isApproving = false
+                            Toast.makeText(
+                                context,
+                                AppStringsProvider.get(context).businessClaimModeration.formatToastClaimApproved(
+                                    venueName = claim.venueName,
+                                    businessName = claim.claimantBusinessName,
+                                ),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                            onModerationCompleted()
+                        },
+                        onError = { message ->
+                            isApproving = false
+                            actionError = message
+                        },
+                        onConflict = { conflictMessage ->
+                            isApproving = false
+                            Toast.makeText(context, conflictMessage, Toast.LENGTH_LONG).show()
+                            onBack()
+                        },
+                    )
+                },
+                enabled = !isProcessing,
+                shape = RoundedCornerShape(24.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = HomeOrange,
+                    contentColor = Color.White,
+                    disabledContainerColor = KuyButton.copy(alpha = 0.55f),
+                    disabledContentColor = Color.White.copy(alpha = 0.7f),
+                ),
+                contentPadding = PaddingValues(vertical = 12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+            ) {
+                if (isApproving) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 2.2.dp,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = claimStrings.adminApprovingLabel,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.5.sp,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        modifier = Modifier.size(19.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = strings.business.approveActionButton,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.5.sp,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // Tombol 2: Tolak
+            OutlinedButton(
+                onClick = {
+                    if (!isProcessing) {
+                        actionError = null
+                        rejectDialogError = null
+                        showRejectDialog = true
+                    }
+                },
+                enabled = !isProcessing,
+                shape = RoundedCornerShape(24.dp),
+                border = BorderStroke(1.4.dp, ClaimActionRed.copy(alpha = 0.85f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = ClaimActionRed),
+                contentPadding = PaddingValues(vertical = 12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+            ) {
                 Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
+                    imageVector = Icons.Rounded.Cancel,
                     contentDescription = null,
                     modifier = Modifier.size(19.dp),
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Setujui (ACC)",
+                    text = strings.business.rejectActionButton,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.5.sp,
                 )
             }
+
+            Spacer(Modifier.height(28.dp))
         }
-
-        Spacer(Modifier.height(12.dp))
-
-        // Tombol 2: Tolak
-        OutlinedButton(
-            onClick = {
-                if (!isProcessing) {
-                    actionError = null
-                    rejectDialogError = null
-                    showRejectDialog = true
-                }
-            },
-            enabled = !isProcessing,
-            shape = RoundedCornerShape(24.dp),
-            border = BorderStroke(1.4.dp, ClaimActionRed.copy(alpha = 0.85f)),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = ClaimActionRed),
-            contentPadding = PaddingValues(vertical = 12.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(50.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Cancel,
-                contentDescription = null,
-                modifier = Modifier.size(19.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = "Tolak",
-                fontFamily = Poppins,
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.5.sp,
-            )
-        }
-
-        Spacer(Modifier.height(28.dp))
     }
 }
 
@@ -1741,6 +1800,8 @@ private fun AdminRejectVenueClaimDialog(
     onDismiss: () -> Unit,
     onConfirmReject: (String) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
+    val claimStrings = strings.businessClaimModeration
     var reason by rememberSaveable(venueName, businessName) { mutableStateOf("") }
     var localError by rememberSaveable(venueName, businessName) { mutableStateOf<String?>(null) }
     val displayError = localError ?: serverError
@@ -1768,7 +1829,7 @@ private fun AdminRejectVenueClaimDialog(
                         .padding(horizontal = 20.dp, vertical = 22.dp),
                 ) {
                     Text(
-                        text = "Tolak Klaim Lokasi?",
+                        text = claimStrings.adminRejectClaimDialogTitle,
                         color = Color.White,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Bold,
@@ -1776,7 +1837,10 @@ private fun AdminRejectVenueClaimDialog(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Berikan alasan penolakan klaim \"$venueName\" dari $businessName agar pengaju dapat memperbaikinya.",
+                        text = claimStrings.formatAdminRejectClaimDialogMessage(
+                            venueName = venueName,
+                            businessName = businessName,
+                        ),
                         color = HomeText.copy(alpha = 0.8f),
                         fontFamily = Poppins,
                         fontSize = 12.5.sp,
@@ -1796,7 +1860,7 @@ private fun AdminRejectVenueClaimDialog(
                         enabled = !isSubmitting,
                         placeholder = {
                             Text(
-                                text = "Tulis alasan penolakan klaim (wajib)...",
+                                text = claimStrings.adminRejectClaimPlaceholder,
                                 color = KuyText.copy(alpha = 0.5f),
                                 fontFamily = Poppins,
                                 fontSize = 12.5.sp,
@@ -1828,7 +1892,7 @@ private fun AdminRejectVenueClaimDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = displayError ?: "Alasan wajib diisi",
+                            text = displayError ?: claimStrings.adminRejectReasonRequiredHint,
                             color = if (displayError != null) KuyError else HomeText.copy(alpha = 0.6f),
                             fontFamily = Poppins,
                             fontSize = 11.sp,
@@ -1859,7 +1923,7 @@ private fun AdminRejectVenueClaimDialog(
                                 .height(44.dp),
                         ) {
                             Text(
-                                text = "Batal",
+                                text = strings.common.cancel,
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.sp,
@@ -1870,7 +1934,7 @@ private fun AdminRejectVenueClaimDialog(
                             onClick = {
                                 val clean = reason.trim()
                                 if (clean.isEmpty()) {
-                                    localError = "Alasan penolakan wajib diisi."
+                                    localError = strings.business.errRejectionReasonRequired
                                     return@Button
                                 }
                                 onConfirmReject(clean)
@@ -1893,7 +1957,7 @@ private fun AdminRejectVenueClaimDialog(
                                 )
                             } else {
                                 Text(
-                                    text = "Kirim Penolakan",
+                                    text = claimStrings.adminSendRejectionButton,
                                     fontFamily = Poppins,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
@@ -1969,6 +2033,7 @@ private fun ClaimDetailInfoRow(
 private fun BusinessClaimEmptyState(
     modifier: Modifier = Modifier,
 ) {
+    val claimStrings = LocalAppStrings.current.businessClaimModeration
     Box(
         modifier = modifier,
         contentAlignment = Alignment.Center,
@@ -1993,7 +2058,7 @@ private fun BusinessClaimEmptyState(
             }
             Spacer(Modifier.height(14.dp))
             Text(
-                text = "Belum Ada Pengajuan Klaim",
+                text = claimStrings.businessClaimEmptyTitle,
                 color = Color.White,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.Bold,
@@ -2002,7 +2067,7 @@ private fun BusinessClaimEmptyState(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "Belum ada pengajuan klaim. Buka Peta, pilih lokasi bertanda Belum diklaim, lalu ketuk Klaim Lokasi.",
+                text = claimStrings.businessClaimEmptyBody,
                 color = HomeText.copy(alpha = 0.76f),
                 fontFamily = Poppins,
                 fontSize = 12.5.sp,
@@ -2017,6 +2082,7 @@ private fun BusinessClaimEmptyState(
 private fun AdminClaimEmptyState(
     modifier: Modifier = Modifier,
 ) {
+    val claimStrings = LocalAppStrings.current.businessClaimModeration
     Box(
         modifier = modifier,
         contentAlignment = Alignment.Center,
@@ -2041,7 +2107,7 @@ private fun AdminClaimEmptyState(
             }
             Spacer(Modifier.height(14.dp))
             Text(
-                text = "Tidak Ada Klaim Menunggu",
+                text = claimStrings.adminClaimEmptyTitle,
                 color = Color.White,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.Bold,
@@ -2050,7 +2116,7 @@ private fun AdminClaimEmptyState(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "Semua pengajuan klaim kepemilikan lokasi dari akun bisnis telah ditinjau.",
+                text = claimStrings.adminClaimEmptyBody,
                 color = HomeText.copy(alpha = 0.76f),
                 fontFamily = Poppins,
                 fontSize = 12.5.sp,
@@ -2067,6 +2133,7 @@ private fun ClaimTabErrorState(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val claimStrings = LocalAppStrings.current.businessClaimModeration
     Box(
         modifier = modifier,
         contentAlignment = Alignment.Center,
@@ -2090,7 +2157,7 @@ private fun ClaimTabErrorState(
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = HomeOrange),
             ) {
                 Text(
-                    text = "Muat Ulang",
+                    text = claimStrings.reloadButton,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 13.sp,
@@ -2100,10 +2167,10 @@ private fun ClaimTabErrorState(
     }
 }
 
-@Preview(name = "Dialog Klaim Lokasi", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Dialog Klaim Lokasi (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun VenueClaimRequestDialogPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -2121,10 +2188,31 @@ private fun VenueClaimRequestDialogPreview() {
     }
 }
 
-@Preview(name = "Detail Review Klaim - Admin", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Claim Venue Dialog (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun VenueClaimRequestDialogEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(HomeNavy),
+        ) {
+            VenueClaimRequestDialog(
+                venueId = "venue_gor_cikal_usu",
+                venueName = "GOR Cikal USU",
+                sportCategory = "Basket",
+                currentBusinessName = "Cikal Sport Management",
+                onDismiss = {},
+                onSubmitted = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "Detail Review Klaim - Admin (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun AdminVenueClaimDetailScreenPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         AdminVenueClaimDetailScreen(
             claim = SampleVenueClaimRequests.first(),
             onBack = {},
@@ -2133,10 +2221,41 @@ private fun AdminVenueClaimDetailScreenPreview() {
     }
 }
 
-@Preview(name = "Tab Klaim Lokasi - Business", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Review Venue Claim - Admin (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun AdminVenueClaimDetailScreenEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        AdminVenueClaimDetailScreen(
+            claim = SampleVenueClaimRequests.first(),
+            onBack = {},
+            onModerationCompleted = {},
+        )
+    }
+}
+
+@Preview(name = "Tab Klaim Lokasi - Business (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun BusinessVenueClaimsTabPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(HomeNavy)
+                .padding(20.dp),
+        ) {
+            BusinessVenueClaimsTabContent(
+                claims = SampleVenueClaimRequests,
+                currentBusinessName = "Cikal Sport Management",
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+@Preview(name = "Venue Claims Tab - Business (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun BusinessVenueClaimsTabEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
         Box(
             modifier = Modifier
                 .fillMaxSize()

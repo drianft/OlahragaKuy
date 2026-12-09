@@ -2,6 +2,9 @@ package com.example.olahragakuy.pages.venuefinder
 
 import com.example.olahragakuy.pages.business.BusinessVenueApprovalStatus
 import com.example.olahragakuy.pages.business.PENDING_EDIT_STATUS_REJECTED
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.business
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.GeoPoint
@@ -102,51 +105,56 @@ fun validateAdminVenueForm(
     description: String,
     coordinate: GeoCoordinate?,
     operatingHours: String? = null,
+    language: AppLanguage = AppLanguage.ID,
 ): AdminVenueFormValidationResult {
+    val strings = AppStringsProvider.get(language).business
     val cleanName = name.trim()
     val cleanCategory = sportCategory.trim()
     val cleanDescription = description.trim()
     val wordCount = countVenueDescriptionWords(cleanDescription)
 
     val nameError = when {
-        cleanName.isEmpty() -> "Nama lokasi wajib diisi."
+        cleanName.isEmpty() -> strings.errVenueNameRequired
         cleanName.length > ADMIN_VENUE_NAME_MAX_LENGTH ->
-            "Nama lokasi maksimal $ADMIN_VENUE_NAME_MAX_LENGTH karakter."
+            strings.formatVenueNameMaxLength(ADMIN_VENUE_NAME_MAX_LENGTH)
         else -> null
     }
     val categoryError = when {
-        cleanCategory.isEmpty() -> "Pilih kategori olahraga terlebih dahulu."
+        cleanCategory.isEmpty() -> strings.errCategoryRequired
         cleanCategory.length > ADMIN_VENUE_CATEGORY_MAX_LENGTH ->
-            "Kategori maksimal $ADMIN_VENUE_CATEGORY_MAX_LENGTH karakter."
+            strings.formatCategoryMaxLength(ADMIN_VENUE_CATEGORY_MAX_LENGTH)
         else -> null
     }
     val descriptionError = when {
-        cleanDescription.isEmpty() -> "Deskripsi lokasi wajib diisi."
+        cleanDescription.isEmpty() -> strings.errDescriptionRequired
         !isVenueDescriptionWithinLimit(cleanDescription) -> when {
             wordCount > ADMIN_VENUE_DESCRIPTION_MAX_WORDS &&
                 cleanDescription.length > ADMIN_VENUE_DESCRIPTION_MAX_LENGTH ->
-                "Deskripsi maksimal $ADMIN_VENUE_DESCRIPTION_MAX_WORDS kata dan $ADMIN_VENUE_DESCRIPTION_MAX_LENGTH karakter."
+                strings.formatAdminDescriptionMaxWordsAndChars(
+                    ADMIN_VENUE_DESCRIPTION_MAX_WORDS,
+                    ADMIN_VENUE_DESCRIPTION_MAX_LENGTH,
+                )
             wordCount > ADMIN_VENUE_DESCRIPTION_MAX_WORDS ->
-                "Deskripsi maksimal $ADMIN_VENUE_DESCRIPTION_MAX_WORDS kata."
+                strings.formatAdminDescriptionMaxWords(ADMIN_VENUE_DESCRIPTION_MAX_WORDS)
             else ->
-                "Deskripsi maksimal $ADMIN_VENUE_DESCRIPTION_MAX_LENGTH karakter."
+                strings.formatAdminDescriptionMaxChars(ADMIN_VENUE_DESCRIPTION_MAX_LENGTH)
         }
         else -> null
     }
     val operatingHoursError = if (operatingHours != null) {
         val collapsed = operatingHours.trim().replace(Regex("\\s+"), " ")
         when {
-            collapsed.isEmpty() -> "Jam operasional wajib diisi."
+            collapsed.isEmpty() -> strings.errOperatingHoursRequired
             collapsed.length > ADMIN_VENUE_OPERATING_HOURS_MAX_LENGTH ->
-                "Jam operasional maksimal $ADMIN_VENUE_OPERATING_HOURS_MAX_LENGTH karakter."
+                strings.formatOperatingHoursMaxLength(ADMIN_VENUE_OPERATING_HOURS_MAX_LENGTH)
             else -> null
         }
     } else {
         null
     }
     val coordinateError = when {
-        coordinate == null -> "Pilih titik lokasi di peta terlebih dahulu."
-        !isValidVenueCoordinate(coordinate) -> "Koordinat lokasi di peta tidak valid."
+        coordinate == null -> strings.errCoordinateRequired
+        !isValidVenueCoordinate(coordinate) -> strings.errCoordinateInvalid
         else -> null
     }
 

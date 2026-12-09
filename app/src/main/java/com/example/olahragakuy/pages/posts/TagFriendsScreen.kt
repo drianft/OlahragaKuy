@@ -7,17 +7,22 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -29,46 +34,101 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.olahragakuy.pages.profile.user.formatUsernameHandle
+import com.example.olahragakuy.pages.profile.user.normalizeUsername
+import com.example.olahragakuy.pages.profile.user.resolveSafeUsernameFallback
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.components.KuyUserAvatar
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.common
+import com.example.olahragakuy.ui.i18n.feed
+import com.example.olahragakuy.ui.i18n.search
 import com.example.olahragakuy.ui.theme.HomeBlue
+import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.HomeText
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
+
+private val MutedHandleColor = Color(0xFF9EB0C7)
 
 /** Akun yang diikuti pengguna dan dapat ditandai pada postingan. */
 data class FollowingFriend(
     val uid: String,
     val displayName: String,
     val photoUrl: String? = null,
+    val username: String = "",
 )
 
-/** Membaca dokumen `users/{uid}/following/{friendId}` secara toleran terhadap nama field. */
-fun followingFriendFrom(documentId: String, data: Map<String, Any?>): FollowingFriend? {
+/** Membaca dokumen `users/{uid}/following/{friendId}` atau `users/{uid}` secara toleran. */
+fun followingFriendFrom(
+    documentId: String,
+    data: Map<String, Any?>,
+    language: AppLanguage = AppLanguage.ID,
+): FollowingFriend? {
     val uid = (data["uid"] as? String)?.takeIf { it.isNotBlank() } ?: documentId.takeIf { it.isNotBlank() }
     uid ?: return null
     val name = listOf("displayName", "name", "username")
         .firstNotNullOfOrNull { key -> (data[key] as? String)?.trim()?.takeIf { it.isNotEmpty() } }
-        ?: "Teman"
+        ?: AppStringsProvider.get(language).commonDefaultUserName
     val photo = listOf("photoUrl", "avatarUrl")
         .firstNotNullOfOrNull { key -> (data[key] as? String)?.takeIf { it.isNotBlank() } }
-    return FollowingFriend(uid = uid, displayName = name, photoUrl = photo)
+    val rawUsername = listOf("usernameLower", "username")
+        .firstNotNullOfOrNull { key -> (data[key] as? String)?.trim()?.takeIf { it.isNotEmpty() } }
+    val resolvedUsername = resolveSafeUsernameFallback(
+        rawUsername = rawUsername,
+        rawDisplayName = name,
+    )
+    return FollowingFriend(
+        uid = uid,
+        displayName = name,
+        photoUrl = photo,
+        username = resolvedUsername,
+    )
 }
 
 /** Mengurutkan teman berdasarkan nama dan membuang uid ganda. */
 fun sortFollowingFriends(friends: List<FollowingFriend>): List<FollowingFriend> =
     friends.distinctBy { it.uid }.sortedBy { it.displayName.lowercase() }
+
+/** Mencocokkan query pencarian terhadap Display Name atau @username secara case-insensitive. */
+fun matchesTagFriendQuery(friend: FollowingFriend, query: String): Boolean {
+    val trimmed = query.trim()
+    if (trimmed.isEmpty()) return true
+    val lowerQuery = trimmed.lowercase()
+    val normalizedHandleQuery = normalizeUsername(trimmed)
+    val effectiveUsername = resolveSafeUsernameFallback(
+        rawUsername = friend.username.takeIf { it.isNotBlank() },
+        rawDisplayName = friend.displayName,
+    )
+    val handleWithAt = "@$effectiveUsername"
+    val matchesDisplayName = friend.displayName.lowercase().contains(lowerQuery)
+    val matchesUsername =
+        (normalizedHandleQuery.isNotEmpty() && effectiveUsername.contains(normalizedHandleQuery)) ||
+            handleWithAt.contains(lowerQuery)
+    return matchesDisplayName || matchesUsername
+}
+
+/** Memfilter daftar teman berdasarkan query Display Name atau @username. */
+fun filterTagFriends(friends: List<FollowingFriend>, query: String): List<FollowingFriend> {
+    if (query.isBlank()) return friends
+    return friends.filter { matchesTagFriendQuery(it, query) }
+}
 
 /** Menambah atau menghapus teman dari daftar tanda. */
 fun toggleTaggedFriend(selected: List<FollowingFriend>, friend: FollowingFriend): List<FollowingFriend> =
@@ -97,27 +157,39 @@ fun taggedFriendsFrom(raw: Any?): List<FollowingFriend> =
         val uid = (map["uid"] as? String)?.trim().orEmpty()
         val name = (map["displayName"] as? String)?.trim().orEmpty()
         if (uid.isNotEmpty() && name.isNotEmpty()) {
-            FollowingFriend(uid = uid, displayName = name)
+            val rawUsername = (map["username"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+            FollowingFriend(
+                uid = uid,
+                displayName = name,
+                username = rawUsername?.let { resolveSafeUsernameFallback(it, name) }.orEmpty(),
+            )
         } else {
             null
         }
     }.distinctBy { it.uid }
 
 val TaggedFriendsSaver: Saver<List<FollowingFriend>, Any> = listSaver(
-    save = { friends -> friends.flatMap { listOf(it.uid, it.displayName, it.photoUrl.orEmpty()) } },
+    save = { friends ->
+        friends.flatMap { listOf(it.uid, it.displayName, it.photoUrl.orEmpty(), it.username) }
+    },
     restore = { values ->
-        values.chunked(3).mapNotNull { chunk ->
-            if (chunk.size < 3) null
-            else FollowingFriend(chunk[0], chunk[1], chunk[2].takeIf { it.isNotEmpty() })
+        values.chunked(4).mapNotNull { chunk ->
+            if (chunk.size < 4) null
+            else FollowingFriend(
+                uid = chunk[0],
+                displayName = chunk[1],
+                photoUrl = chunk[2].takeIf { it.isNotEmpty() },
+                username = chunk[3],
+            )
         }
     },
 )
 
 private val SampleFriends = listOf(
-    FollowingFriend("sample-1", "Gurita bola"),
-    FollowingFriend("sample-2", "Monster basket"),
-    FollowingFriend("sample-3", "Kucing padel"),
-    FollowingFriend("sample-4", "Kenanganindah"),
+    FollowingFriend("sample-1", "Budi Siregar", username = "budi_lari"),
+    FollowingFriend("sample-2", "Budi Siregar", username = "budi.basket"),
+    FollowingFriend("sample-3", "Kucing padel", username = "kucing_padel"),
+    FollowingFriend("sample-4", "Kenanganindah", username = "kenanganindah"),
 )
 
 private val AvatarColors = listOf(
@@ -140,6 +212,7 @@ fun TagFriendsScreen(
     var loading by remember { mutableStateOf(!inPreview) }
     var error by remember { mutableStateOf<String?>(null) }
     var reloadKey by remember { mutableIntStateOf(0) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
 
     com.example.olahragakuy.ui.components.RegisterKuyRefresh {
         if (!inPreview) {
@@ -174,6 +247,8 @@ fun TagFriendsScreen(
 
     TagFriendsContent(
         friends = friends,
+        searchQuery = searchQuery,
+        onSearchQueryChange = { searchQuery = it },
         selectedIds = selected.map { it.uid }.toSet(),
         loading = loading,
         error = error,
@@ -187,6 +262,8 @@ fun TagFriendsScreen(
 @Composable
 private fun TagFriendsContent(
     friends: List<FollowingFriend>,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
     selectedIds: Set<String>,
     loading: Boolean,
     error: String?,
@@ -195,49 +272,70 @@ private fun TagFriendsContent(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
+    val feed = strings.feed
+    val common = strings.common
+    val filteredFriends = remember(friends, searchQuery) {
+        filterTagFriends(friends, searchQuery)
+    }
+
     Surface(modifier = modifier.fillMaxSize(), color = HomeBlue, contentColor = HomeText) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(onClick = onBack) {
-                    Text("↶", color = HomeText, fontSize = 20.sp)
-                    Text(
-                        "  Tandai Teman",
-                        color = HomeText,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                if (selectedIds.isNotEmpty()) {
-                    Text(
-                        "${selectedIds.size} dipilih",
-                        color = HomeOrange,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(end = 16.dp),
-                    )
-                }
+        Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+            KuySubScreenTopBar(
+                title = feed.tagFriendsTitle,
+                onBackClick = onBack,
+                showDivider = true,
+                actions = {
+                    if (selectedIds.isNotEmpty()) {
+                        Text(
+                            text = feed.tagFriendsSelectedCount(selectedIds.size),
+                            color = HomeOrange,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                },
+            )
+
+            if (!loading && error == null && friends.isNotEmpty()) {
+                TagFriendsSearchBar(
+                    query = searchQuery,
+                    onQueryChange = onSearchQueryChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                )
             }
+
             when {
                 loading -> CenterMessage {
                     CircularProgressIndicator(color = HomeOrange)
                 }
                 error != null -> CenterMessage {
                     Text(error, color = HomeText, textAlign = TextAlign.Center)
-                    TextButton(onClick = onRetry) { Text("Coba lagi", color = HomeOrange) }
+                    TextButton(onClick = onRetry) { Text(common.retry, color = HomeOrange) }
                 }
                 friends.isEmpty() -> CenterMessage {
                     Text(
-                        "Kamu belum mengikuti siapa pun.\nIkuti teman agar bisa menandai mereka.",
+                        feed.tagFriendsEmptyFollowing,
                         color = HomeText,
                         textAlign = TextAlign.Center,
                         fontSize = 13.sp,
                     )
                 }
+                filteredFriends.isEmpty() -> CenterMessage {
+                    Text(
+                        feed.tagFriendsNotFound(searchQuery.trim()),
+                        color = HomeText,
+                        textAlign = TextAlign.Center,
+                        fontSize = 13.sp,
+                    )
+                    TextButton(onClick = { onSearchQueryChange("") }) {
+                        Text(feed.tagFriendsResetSearch, color = HomeOrange)
+                    }
+                }
                 else -> LazyColumn(Modifier.fillMaxSize()) {
-                    itemsIndexed(friends, key = { _, friend -> friend.uid }) { index, friend ->
+                    itemsIndexed(filteredFriends, key = { _, friend -> friend.uid }) { index, friend ->
                         FriendRow(
                             friend = friend,
                             index = index,
@@ -249,6 +347,64 @@ private fun TagFriendsContent(
             }
         }
     }
+}
+
+@Composable
+private fun TagFriendsSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val strings = LocalAppStrings.current
+    val feed = strings.feed
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        modifier = modifier,
+        singleLine = true,
+        shape = RoundedCornerShape(12.dp),
+        textStyle = TextStyle(color = HomeText, fontSize = 13.sp),
+        placeholder = {
+            Text(
+                text = feed.tagFriendsSearchPlaceholder,
+                color = MutedHandleColor,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        leadingIcon = {
+            Icon(
+                imageVector = Icons.Outlined.Search,
+                contentDescription = feed.tagFriendsSearchDesc,
+                tint = MutedHandleColor,
+                modifier = Modifier.size(18.dp),
+            )
+        },
+        trailingIcon = if (query.isNotEmpty()) {
+            {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = strings.search.clearSearchDesc,
+                        tint = MutedHandleColor,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        } else {
+            null
+        },
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = HomeNavy,
+            unfocusedContainerColor = HomeNavy,
+            focusedBorderColor = HomeOrange,
+            unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
+            cursorColor = HomeOrange,
+            focusedTextColor = HomeText,
+            unfocusedTextColor = HomeText,
+        ),
+    )
 }
 
 @Composable
@@ -267,30 +423,48 @@ private fun FriendRow(
     checked: Boolean,
     onToggle: () -> Unit,
 ) {
+    val handleText = remember(friend.username, friend.displayName) {
+        formatUsernameHandle(
+            rawUsername = friend.username.takeIf { it.isNotBlank() },
+            fallbackDisplayName = friend.displayName,
+        )
+    }
+
     Row(
         Modifier
             .fillMaxWidth()
             .clickable(role = Role.Checkbox, onClick = onToggle)
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         KuyUserAvatar(
             name = friend.displayName,
-            size = 36.dp,
+            size = 38.dp,
             fontSize = 15.sp,
             photoUrl = friend.photoUrl,
             backgroundColor = AvatarColors[index.mod(AvatarColors.size)],
         )
-        Text(
-            friend.displayName,
+        Column(
             modifier = Modifier.weight(1f),
-            color = HomeText,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            Text(
+                text = friend.displayName,
+                color = HomeText,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = handleText,
+                color = MutedHandleColor,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         TagCheckbox(checked)
     }
 }
@@ -311,10 +485,22 @@ private fun TagCheckbox(checked: Boolean) {
     }
 }
 
-@Preview(showBackground = true, widthDp = 360, heightDp = 640)
+@Preview(name = "Tag Friends (ID)", showBackground = true, widthDp = 360, heightDp = 640)
 @Composable
 private fun TagFriendsScreenPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        TagFriendsScreen(
+            selected = listOf(SampleFriends[1]),
+            onSelectedChange = {},
+            onBack = {},
+        )
+    }
+}
+
+@Preview(name = "Tag Friends (EN)", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun TagFriendsScreenEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
         TagFriendsScreen(
             selected = listOf(SampleFriends[1]),
             onSelectedChange = {},

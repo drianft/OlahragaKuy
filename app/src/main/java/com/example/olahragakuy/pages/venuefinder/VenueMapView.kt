@@ -67,12 +67,18 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import coil.compose.SubcomposeAsyncImage
 import com.example.olahragakuy.ui.components.KuyUserAvatar
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppStrings
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.venue
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.HomeText
 import com.example.olahragakuy.ui.theme.KuyNavy
 import com.example.olahragakuy.ui.theme.KuyOrange
+import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -152,18 +158,24 @@ fun VenueMapView(
     onVenueClick: (VenueUiModel) -> Unit,
     onVenueDetailClick: (VenueUiModel) -> Unit,
     modifier: Modifier = Modifier,
-    userName: String = "Kamu",
+    userName: String = "",
     userPhotoUrl: String? = null,
     initialUserCenterCoordinate: GeoCoordinate? = null,
     recenterToUserRequest: Int = 0,
     onUserLocationClick: () -> Unit = {},
 ) {
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
+    val resolvedUserName = userName.trim().ifEmpty { strings.venue.defaultUserYouCasual }
+
     if (LocalInspectionMode.current) {
         VenueMapInspectionPlaceholder(
             venues = venues,
             selectedVenue = selectedVenue,
-            userName = userName,
+            userName = resolvedUserName,
             userPhotoUrl = userPhotoUrl,
+            strings = strings,
+            language = language,
             modifier = modifier,
         )
         return
@@ -444,8 +456,9 @@ fun VenueMapView(
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
 
         UserLocationPin(
-            userName = userName,
+            userName = resolvedUserName,
             userPhotoUrl = userPhotoUrl,
+            strings = strings,
             onClick = onUserLocationClick,
             modifier = Modifier.anchoredToGeo(
                 mapView = mapView,
@@ -460,6 +473,8 @@ fun VenueMapView(
                 VenueMarkerCard(
                     venue = venue,
                     isSelected = venue.id == selectedVenue?.id,
+                    strings = strings,
+                    language = language,
                     onClick = { onVenueClick(venue) },
                     onDetailClick = { onVenueDetailClick(venue) },
                     modifier = Modifier.anchoredToGeo(
@@ -473,7 +488,10 @@ fun VenueMapView(
             }
         }
 
-        MapAttribution(Modifier.align(Alignment.BottomEnd))
+        MapAttribution(
+            strings = strings,
+            modifier = Modifier.align(Alignment.BottomEnd),
+        )
     }
 }
 
@@ -481,10 +499,13 @@ fun VenueMapView(
 private fun VenueMarkerCard(
     venue: VenueUiModel,
     isSelected: Boolean,
+    strings: AppStrings,
+    language: AppLanguage,
     onClick: () -> Unit,
     onDetailClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val localizedCategory = localizedVenueCategoryLabel(venue.sportCategory, strings)
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Surface(
             onClick = onClick,
@@ -504,7 +525,12 @@ private fun VenueMarkerCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                VenueThumbnail(venue, Modifier.size(48.dp))
+                VenueThumbnail(
+                    venue = venue,
+                    strings = strings,
+                    language = language,
+                    modifier = Modifier.size(48.dp),
+                )
                 Column(Modifier.weight(1f)) {
                     Text(
                         venue.name,
@@ -515,7 +541,7 @@ private fun VenueMarkerCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        venue.sportCategory,
+                        localizedCategory,
                         color = HomeOrange,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
@@ -525,15 +551,25 @@ private fun VenueMarkerCard(
                 }
                 Button(
                     onClick = onDetailClick,
-                    modifier = Modifier.height(32.dp),
+                    modifier = Modifier
+                        .height(32.dp)
+                        .semantics {
+                            contentDescription = "${strings.venue.markerDetailButton} ${venue.name}"
+                        },
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = KuyOrange,
                         contentColor = Color.White,
                     ),
-                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
                 ) {
-                    Text("Detail", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = strings.venue.markerDetailButton,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
             }
         }
@@ -550,37 +586,67 @@ private fun VenueMarkerCard(
 }
 
 @Composable
-private fun VenueThumbnail(venue: VenueUiModel, modifier: Modifier = Modifier) {
+private fun VenueThumbnail(
+    venue: VenueUiModel,
+    strings: AppStrings,
+    language: AppLanguage,
+    modifier: Modifier = Modifier,
+) {
     val shape = RoundedCornerShape(12.dp)
+    val photoDescription = strings.venue.formatVenuePhotoDesc(venue.name)
     SubcomposeAsyncImage(
         model = venue.imageUrl.takeIf { it.isNotBlank() },
-        contentDescription = "Foto ${venue.name}",
+        contentDescription = photoDescription,
         contentScale = ContentScale.Crop,
         modifier = modifier
             .clip(shape)
             .background(HomeBlue),
-        loading = { VenueThumbnailFallback(venue, isLoading = true) },
-        error = { VenueThumbnailFallback(venue, isLoading = false) },
+        loading = {
+            VenueThumbnailFallback(
+                venue = venue,
+                strings = strings,
+                language = language,
+                isLoading = true,
+            )
+        },
+        error = {
+            VenueThumbnailFallback(
+                venue = venue,
+                strings = strings,
+                language = language,
+                isLoading = false,
+            )
+        },
     )
 }
 
 @Composable
-private fun VenueThumbnailFallback(venue: VenueUiModel, isLoading: Boolean) {
+private fun VenueThumbnailFallback(
+    venue: VenueUiModel,
+    strings: AppStrings,
+    language: AppLanguage,
+    isLoading: Boolean,
+) {
+    val localizedCategory = localizedVenueCategoryLabel(venue.sportCategory, strings)
+    val photoDescription = strings.venue.formatVenuePhotoDesc(venue.name)
     Box(
         Modifier
             .fillMaxSize()
-            .background(HomeBlue),
+            .background(HomeBlue)
+            .semantics { contentDescription = photoDescription },
         contentAlignment = Alignment.Center,
     ) {
         if (isLoading) {
             CircularProgressIndicator(
                 color = HomeOrange,
                 strokeWidth = 2.dp,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier
+                    .size(18.dp)
+                    .semantics { contentDescription = strings.commonLoading },
             )
         } else {
             Text(
-                venue.sportCategory.ifBlank { venue.name }.take(1).uppercase(),
+                localizedCategory.ifBlank { venue.name }.take(1).uppercase(language.toLocale()),
                 color = HomeOrange,
                 fontWeight = FontWeight.Bold,
                 fontSize = 18.sp,
@@ -593,13 +659,17 @@ private fun VenueThumbnailFallback(venue: VenueUiModel, isLoading: Boolean) {
 private fun UserLocationPin(
     userName: String,
     userPhotoUrl: String?,
+    strings: AppStrings,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
         modifier
-            .semantics { contentDescription = "Lokasi kamu" }
-            .clickable(onClickLabel = "Pusatkan ke lokasi kamu", onClick = onClick),
+            .semantics { contentDescription = strings.venue.userLocationPinContentDescription }
+            .clickable(
+                onClickLabel = strings.venue.centerOnUserLocationActionLabel,
+                onClick = onClick,
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -636,9 +706,12 @@ private fun MarkerPointer(color: Color) {
 }
 
 @Composable
-private fun MapAttribution(modifier: Modifier = Modifier) {
+private fun MapAttribution(
+    strings: AppStrings,
+    modifier: Modifier = Modifier,
+) {
     Text(
-        "© OpenFreeMap • © OpenStreetMap contributors",
+        strings.venue.mapAttribution,
         color = HomeText.copy(alpha = 0.75f),
         fontSize = 9.sp,
         modifier = modifier
@@ -655,6 +728,8 @@ private fun VenueMapInspectionPlaceholder(
     selectedVenue: VenueUiModel?,
     userName: String,
     userPhotoUrl: String?,
+    strings: AppStrings,
+    language: AppLanguage,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier.background(HomeNavy).clipToBounds()) {
@@ -673,7 +748,7 @@ private fun VenueMapInspectionPlaceholder(
             }
         }
         Text(
-            "Pratinjau peta MapLibre",
+            strings.venue.mapPreviewPlaceholderLabel,
             color = HomeText.copy(alpha = 0.6f),
             fontSize = 11.sp,
             modifier = Modifier
@@ -685,6 +760,8 @@ private fun VenueMapInspectionPlaceholder(
             VenueMarkerCard(
                 venue = previewVenue,
                 isSelected = true,
+                strings = strings,
+                language = language,
                 onClick = {},
                 onDetailClick = {},
                 modifier = Modifier.align(Alignment.Center),
@@ -693,12 +770,16 @@ private fun VenueMapInspectionPlaceholder(
         UserLocationPin(
             userName = userName,
             userPhotoUrl = userPhotoUrl,
+            strings = strings,
             onClick = {},
             modifier = Modifier
                 .align(Alignment.Center)
                 .offset(y = 120.dp),
         )
-        MapAttribution(Modifier.align(Alignment.BottomEnd))
+        MapAttribution(
+            strings = strings,
+            modifier = Modifier.align(Alignment.BottomEnd),
+        )
     }
 }
 
@@ -967,17 +1048,36 @@ internal fun Context.findLifecycleOwner(): LifecycleOwner? {
     return null
 }
 
-@Preview(widthDp = 360, heightDp = 480)
+@Preview(name = "Venue Map (ID)", widthDp = 360, heightDp = 480)
 @Composable
 private fun VenueMapViewPreview() {
-    VenueMapView(
-        venues = DefaultUsuVenues,
-        userLocation = DefaultUsuCoordinate,
-        selectedVenue = DefaultUsuVenues.first(),
-        routeInfo = null,
-        mode = VenueFinderMode.DETAIL,
-        onVenueClick = {},
-        onVenueDetailClick = {},
-        userName = "Andi",
-    )
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        VenueMapView(
+            venues = DefaultUsuVenues,
+            userLocation = DefaultUsuCoordinate,
+            selectedVenue = DefaultUsuVenues.first(),
+            routeInfo = null,
+            mode = VenueFinderMode.DETAIL,
+            onVenueClick = {},
+            onVenueDetailClick = {},
+            userName = "Andi",
+        )
+    }
+}
+
+@Preview(name = "Venue Map (EN)", widthDp = 360, heightDp = 480)
+@Composable
+private fun VenueMapViewEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        VenueMapView(
+            venues = DefaultUsuVenues,
+            userLocation = DefaultUsuCoordinate,
+            selectedVenue = DefaultUsuVenues.first(),
+            routeInfo = null,
+            mode = VenueFinderMode.DETAIL,
+            onVenueClick = {},
+            onVenueDetailClick = {},
+            userName = "Andi",
+        )
+    }
 }

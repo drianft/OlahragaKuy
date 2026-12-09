@@ -9,11 +9,17 @@ import com.example.olahragakuy.pages.posts.ChatRoomUiModel
 import com.example.olahragakuy.pages.posts.FollowingFriend
 import com.example.olahragakuy.pages.posts.LocalChatRooms
 import com.example.olahragakuy.pages.posts.directChatRoomId
+import com.example.olahragakuy.pages.posts.filterLocalChatRoomsForUser
 import com.example.olahragakuy.pages.posts.followingFriendFrom
+import com.example.olahragakuy.pages.posts.isLocalChatRoomEligibleForUser
 import com.example.olahragakuy.pages.posts.isValidChatUserUid
 import com.example.olahragakuy.pages.posts.loadFirebaseFriends
 import com.example.olahragakuy.pages.posts.resolveChatRoomDisplayName
 import com.example.olahragakuy.pages.posts.sanitizeChatParticipantIds
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.venue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
@@ -41,6 +47,8 @@ private val RecipientAvatarPalette = listOf(
  */
 fun observeActiveVenues(
     refreshRegistry: RefreshRegistry? = null,
+    @Suppress("UNUSED_PARAMETER")
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
     onResult: (venues: List<VenueUiModel>, isFallback: Boolean) -> Unit,
 ): ListenerRegistration? {
     return try {
@@ -84,6 +92,32 @@ fun observeActiveVenues(
 }
 
 /**
+ * Memvalidasi apakah ruang obrolan layak ditampilkan di modal "Ajak Teman" untuk [currentUserId]:
+ * - Jika [currentUserId] tidak valid -> `false`.
+ * - Komunitas (`isGroup == true`): wajib `currentUserId in participantIds` (tanpa fallback nama / role admin).
+ * - DM (`!isGroup`): wajib `currentUserId in participantIds` atau ID kanonis `dm_<uidA>_<uidB>` memuat `currentUserId`.
+ */
+fun isVenueShareRoomEligibleForUser(
+    roomId: String,
+    isGroup: Boolean,
+    currentUserId: String,
+    participantIds: List<String>,
+): Boolean {
+    return isLocalChatRoomEligibleForUser(
+        room = ChatRoomUiModel(
+            id = roomId,
+            name = "",
+            isGroup = isGroup,
+            statusOrMembers = "",
+            lastMessage = "",
+            dateLabel = "",
+            participantIds = participantIds,
+        ),
+        currentUserId = currentUserId,
+    )
+}
+
+/**
  * Memuat daftar kontak (teman DM dan grup komunitas) secara read-only dari Firestore
  * untuk ditampilkan di bottom sheet "Bagikan ke:".
  *
@@ -94,12 +128,19 @@ fun loadVenueShareRecipients(
     currentUserId: String?,
     currentUserName: String,
     onResult: (List<ShareRecipient>) -> Unit,
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val venueStrings = AppStringsProvider.get(language).venue
     val safeUid = currentUserId?.trim().orEmpty()
-    val safeName = currentUserName.trim().ifEmpty { "Anda" }
+    val safeName = currentUserName.trim().ifEmpty { venueStrings.defaultUserYouFormal }
     var loadedUsers: List<FollowingFriend> = emptyList()
     var loadedFriends: List<FollowingFriend> = emptyList()
-    var loadedRooms: List<ChatRoomUiModel> = LocalChatRooms.toList()
+    var loadedRooms: List<ChatRoomUiModel> = filterLocalChatRoomsForUser(
+        localRooms = LocalChatRooms.toList(),
+        currentUserId = safeUid,
+        remoteRooms = emptyList(),
+        hasLoadedRemoteRooms = false,
+    )
 
     fun publish() {
         onResult(
@@ -109,6 +150,7 @@ fun loadVenueShareRecipients(
                 currentUserId = safeUid,
                 currentUserName = safeName,
                 canonicalUsers = loadedUsers,
+                language = language,
             ),
         )
     }
@@ -193,9 +235,12 @@ fun loadVenueShareRecipients(
                         .orEmpty()
                         .mapNotNull { it as? String }
 
-                    val isParticipant = memberIds.isEmpty() ||
-                        (isValidChatUserUid(safeUid) && safeUid in memberIds) ||
-                        memberNames.any { it.equals(safeName, ignoreCase = true) }
+                    val isParticipant = isVenueShareRoomEligibleForUser(
+                        roomId = doc.id,
+                        isGroup = isGroup,
+                        currentUserId = safeUid,
+                        participantIds = memberIds,
+                    )
                     if (!isParticipant) return@mapNotNull null
 
                     val displayName = resolveChatRoomDisplayName(
@@ -216,7 +261,13 @@ fun loadVenueShareRecipients(
                         participantNames = memberNames,
                     )
                 }
-                loadedRooms = (remoteRooms + LocalChatRooms.toList()).distinctBy { it.id }
+                val eligibleLocalRooms = filterLocalChatRoomsForUser(
+                    localRooms = LocalChatRooms.toList(),
+                    currentUserId = safeUid,
+                    remoteRooms = remoteRooms,
+                    hasLoadedRemoteRooms = true,
+                )
+                loadedRooms = (remoteRooms + eligibleLocalRooms).distinctBy { it.id }
                 publish()
             }
             .addOnFailureListener { error ->
@@ -250,9 +301,11 @@ fun mergeShareRecipients(
     currentUserId: String,
     currentUserName: String,
     canonicalUsers: List<FollowingFriend> = emptyList(),
+    language: AppLanguage = AppLanguage.ID,
 ): List<ShareRecipient> {
+    val venueStrings = AppStringsProvider.get(language).venue
     val cleanCurrentUid = currentUserId.trim()
-    val cleanCurrentName = currentUserName.trim().ifEmpty { "Anda" }
+    val cleanCurrentName = currentUserName.trim().ifEmpty { venueStrings.defaultUserYouFormal }
 
     // Bangun peta pengguna valid berdasarkan nama (prioritaskan koleksi kanonis `users`).
     val validUsersOrdered = (canonicalUsers + friends)
@@ -287,10 +340,17 @@ fun mergeShareRecipients(
         if (cleanRoomId.isEmpty() || cleanRoomName.isEmpty()) return@forEach
 
         if (room.isGroup) {
+            if (!isVenueShareRoomEligibleForUser(
+                    roomId = cleanRoomId,
+                    isGroup = true,
+                    currentUserId = cleanCurrentUid,
+                    participantIds = room.participantIds,
+                )
+            ) {
+                return@forEach
+            }
             if (!seenRoomIds.add(cleanRoomId)) return@forEach
-            val cleanParticipants = sanitizeChatParticipantIds(
-                room.participantIds + listOfNotNull(cleanCurrentUid.takeIf { isValidChatUserUid(it) }),
-            )
+            val cleanParticipants = sanitizeChatParticipantIds(room.participantIds)
             result.add(
                 ShareRecipient(
                     id = cleanRoomId,
@@ -308,9 +368,16 @@ fun mergeShareRecipients(
             return@forEach
         }
 
-        // Untuk DM: wajib menemukan UID pengguna asli (tanpa fallback ke room.id / nama / author_...).
+        // Untuk DM: tolak room yang secara eksplisit milik pengguna lain, dan wajib menemukan UID asli.
+        val sanitizedRoomParticipants = sanitizeChatParticipantIds(room.participantIds)
+        if (sanitizedRoomParticipants.isNotEmpty() &&
+            isValidChatUserUid(cleanCurrentUid) &&
+            cleanCurrentUid !in sanitizedRoomParticipants
+        ) {
+            return@forEach
+        }
         val lowerName = cleanRoomName.lowercase(Locale.ROOT)
-        val targetUidFromParticipants = sanitizeChatParticipantIds(room.participantIds)
+        val targetUidFromParticipants = sanitizedRoomParticipants
             .firstOrNull { it != cleanCurrentUid }
         val resolvedUser = targetUidFromParticipants?.let { validUsersByUid[it] }
             ?: validUsersByLowerName[lowerName]
@@ -335,7 +402,11 @@ fun mergeShareRecipients(
             room.participantNames + listOf(cleanCurrentName, cleanRoomName)
             )
             .map { it.trim() }
-            .filter { it.isNotEmpty() && !it.equals("Anda", ignoreCase = true) }
+            .filter {
+                it.isNotEmpty() &&
+                    !it.equals("Anda", ignoreCase = true) &&
+                    !it.equals(venueStrings.defaultUserYouFormal, ignoreCase = true)
+            }
             .distinct()
 
         result.add(
@@ -377,7 +448,11 @@ fun mergeShareRecipients(
                 participantIds = sanitizeChatParticipantIds(listOf(cleanCurrentUid, user.uid)),
                 participantNames = listOf(cleanCurrentName, cleanName)
                     .map { it.trim() }
-                    .filter { it.isNotEmpty() && !it.equals("Anda", ignoreCase = true) }
+                    .filter {
+                        it.isNotEmpty() &&
+                            !it.equals("Anda", ignoreCase = true) &&
+                            !it.equals(venueStrings.defaultUserYouFormal, ignoreCase = true)
+                    }
                     .distinct(),
             ),
         )

@@ -7,6 +7,14 @@ import com.example.olahragakuy.pages.posts.PostUiModel
 import com.example.olahragakuy.pages.posts.currentUserOrNull
 import com.example.olahragakuy.pages.posts.resolveDisplayName
 import com.example.olahragakuy.pages.profile.user.UserPost
+import com.example.olahragakuy.pages.profile.user.isValidUsernameFormat
+import com.example.olahragakuy.pages.profile.user.normalizeDisplayName
+import com.example.olahragakuy.pages.profile.user.normalizeUsername
+import com.example.olahragakuy.pages.profile.user.validateDisplayName
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.adminReport
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FieldValue
@@ -165,52 +173,81 @@ internal fun isWithinLastHour(
     return diff in 0L..ONE_HOUR_MILLIS
 }
 
-internal fun formatReportDateIndonesian(millis: Long): String {
+internal fun formatReportDateIndonesian(
+    millis: Long,
+    language: AppLanguage = AppLanguage.ID,
+): String {
     if (millis <= 0L) return "-"
-    val formatter = SimpleDateFormat("d MMMM yyyy", Locale.forLanguageTag("id-ID"))
+    val locale = if (language == AppLanguage.EN) Locale.ENGLISH else Locale.forLanguageTag("id-ID")
+    val formatter = SimpleDateFormat("d MMMM yyyy", locale)
     return formatter.format(Date(millis))
 }
 
-internal fun formatReportDateShort(millis: Long): String {
+internal fun formatReportDateShort(
+    millis: Long,
+    language: AppLanguage = AppLanguage.ID,
+): String {
     if (millis <= 0L) return "-"
-    val formatter = SimpleDateFormat("dd/MM/yyyy", Locale.forLanguageTag("id-ID"))
+    val locale = if (language == AppLanguage.EN) Locale.ENGLISH else Locale.forLanguageTag("id-ID")
+    val formatter = SimpleDateFormat("dd/MM/yyyy", locale)
     return formatter.format(Date(millis))
 }
 
-internal fun formatAdminActionLabel(status: String, type: AdminReportType): String =
-    when (status.trim().uppercase()) {
-        REPORT_STATUS_RESOLVED_DELETED -> when (type) {
-            AdminReportType.POST -> "Removed Post"
-            AdminReportType.COMMENT -> "Removed Comment"
-            AdminReportType.LOCATION -> "Removed Location"
-            AdminReportType.ACCOUNT -> "Removed Account"
+internal fun formatAdminActionLabel(
+    status: String,
+    type: AdminReportType,
+    language: AppLanguage? = null,
+): String {
+    if (language == null) {
+        return when (status.trim().uppercase()) {
+            REPORT_STATUS_RESOLVED_DELETED -> when (type) {
+                AdminReportType.POST -> "Removed Post"
+                AdminReportType.COMMENT -> "Removed Comment"
+                AdminReportType.LOCATION -> "Removed Location"
+                AdminReportType.ACCOUNT -> "Removed Account"
+            }
+            REPORT_STATUS_RESOLVED_WARNED -> "Warning sent"
+            REPORT_STATUS_IGNORED -> "Ignored Report"
+            else -> "Handled"
         }
-        REPORT_STATUS_RESOLVED_WARNED -> "Warning sent"
-        REPORT_STATUS_IGNORED -> "Ignored Report"
-        else -> "Handled"
     }
+    val reportStrings = AppStringsProvider.get(language).adminReport
+    return when (status.trim().uppercase()) {
+        REPORT_STATUS_RESOLVED_DELETED -> when (type) {
+            AdminReportType.POST -> reportStrings.actionRemovedPost
+            AdminReportType.COMMENT -> reportStrings.actionRemovedComment
+            AdminReportType.LOCATION -> reportStrings.actionRemovedLocation
+            AdminReportType.ACCOUNT -> reportStrings.actionRemovedAccount
+        }
+        REPORT_STATUS_RESOLVED_WARNED -> reportStrings.actionWarningSent
+        REPORT_STATUS_IGNORED -> reportStrings.actionIgnoredReport
+        else -> reportStrings.actionHandledFallback
+    }
+}
 
 internal fun parseAdminReportItem(
     id: String,
     data: Map<String, Any?>,
     nowMillis: Long = System.currentTimeMillis(),
+    language: AppLanguage = AppLanguage.ID,
 ): AdminReportItem {
+    val reportStrings = AppStringsProvider.get(language).adminReport
     val createdAtMillis = (data["createdAt"] as? Timestamp)?.toDate()?.time
         ?: (data["createdAtMillis"] as? Number)?.toLong()
         ?: 0L
     val reportedUserId = (data["reportedUserId"] as? String)?.trim().orEmpty()
     val reportedUsername = (data["reportedUsername"] as? String)?.trim()
         ?.takeIf { it.isNotEmpty() }
-        ?: "Pengguna"
+        ?: reportStrings.defaultUserFallback
     val reporterUsername = (data["reporterUsername"] as? String)?.trim()
         ?.takeIf { it.isNotEmpty() }
-        ?: "Pengguna"
+        ?: reportStrings.defaultUserFallback
     val reportCategory = (data["reportCategory"] as? String)?.trim()
         ?.takeIf { it.isNotEmpty() }
         ?: DefaultAdminReportCategories.first()
     val reportDescription = (data["reportDescription"] as? String)?.trim()
         ?.takeIf { it.isNotEmpty() }
-        ?: "Tidak ada deskripsi tambahan."
+        ?: reportStrings.noAdditionalDescriptionFallback
     val contentPreview = (data["contentPreview"] as? String)?.trim().orEmpty()
     val thumbnailUrl = (data["thumbnailUrl"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
     val postDocumentId = (data["postDocumentId"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
@@ -225,7 +262,7 @@ internal fun parseAdminReportItem(
         reportedUsername = reportedUsername,
         reporterUsername = reporterUsername,
         reportCategory = reportCategory,
-        reportDate = formatReportDateIndonesian(createdAtMillis),
+        reportDate = formatReportDateIndonesian(createdAtMillis, language),
         type = parseAdminReportType(data["type"] as? String),
         withinLastHour = isWithinLastHour(createdAtMillis, nowMillis),
         thumbnailUrl = thumbnailUrl,
@@ -244,18 +281,26 @@ internal fun parseAdminActionHistoryItem(
     id: String,
     data: Map<String, Any?>,
     nowMillis: Long = System.currentTimeMillis(),
+    language: AppLanguage? = null,
 ): AdminActionHistoryItem? {
     val status = (data["status"] as? String)?.trim().orEmpty()
     if (status !in RESOLVED_REPORT_STATUSES) return null
 
-    val report = parseAdminReportItem(id = id, data = data, nowMillis = nowMillis)
+    val effectiveLanguage = language ?: AppLanguage.ID
+    val reportStrings = AppStringsProvider.get(effectiveLanguage).adminReport
+    val report = parseAdminReportItem(
+        id = id,
+        data = data,
+        nowMillis = nowMillis,
+        language = effectiveLanguage,
+    )
     val resolvedAtMillis = (data["resolvedAt"] as? Timestamp)?.toDate()?.time
         ?: (data["resolvedAtMillis"] as? Number)?.toLong()
         ?: report.createdAtMillis
     val resolvedByUid = (data["resolvedBy"] as? String)?.trim().orEmpty()
     val resolvedByName = (data["resolvedByName"] as? String)?.trim()
         ?.takeIf { it.isNotEmpty() }
-        ?: "Admin"
+        ?: reportStrings.defaultAdminFallback
     val warningTitle = (data["warningTitle"] as? String)?.trim().orEmpty()
     val warningDescription = (data["warningDescription"] as? String)?.trim().orEmpty()
     val warningNotificationId = (data["warningNotificationId"] as? String)?.trim().orEmpty()
@@ -271,9 +316,9 @@ internal fun parseAdminActionHistoryItem(
         id = id,
         report = report,
         actionStatus = status,
-        actionLabel = formatAdminActionLabel(status, report.type),
-        actionDateShort = formatReportDateShort(resolvedAtMillis),
-        actionDateLong = formatReportDateIndonesian(resolvedAtMillis),
+        actionLabel = formatAdminActionLabel(status, report.type, language),
+        actionDateShort = formatReportDateShort(resolvedAtMillis, effectiveLanguage),
+        actionDateLong = formatReportDateIndonesian(resolvedAtMillis, effectiveLanguage),
         actionTimestampMillis = resolvedAtMillis,
         resolvedByUid = resolvedByUid,
         resolvedByName = resolvedByName,
@@ -301,9 +346,11 @@ internal fun buildCreateReportPayload(
     commentsCount: Int = 0,
     sharesCount: Int = 0,
     createdAt: Any = FieldValue.serverTimestamp(),
+    language: AppLanguage = AppLanguage.ID,
 ): Map<String, Any> {
-    val cleanReportedUsername = reportedUsername.trim().ifEmpty { "Pengguna" }.take(100)
-    val cleanReporterUsername = reporterUsername.trim().ifEmpty { "Pengguna" }.take(100)
+    val defaultUser = AppStringsProvider.get(language).adminReport.defaultUserFallback
+    val cleanReportedUsername = reportedUsername.trim().ifEmpty { defaultUser }.take(100)
+    val cleanReporterUsername = reporterUsername.trim().ifEmpty { defaultUser }.take(100)
     val cleanCategory = reportCategory.trim().ifEmpty { DefaultAdminReportCategories.first() }.take(120)
     val cleanDescription = reportDescription.trim().take(1000)
     val cleanPreview = contentPreview.trim().take(500)
@@ -344,10 +391,12 @@ internal fun buildResolveReportPayload(
     warningRecipientUid: String? = null,
     deletedPostBackup: Map<String, Any>? = null,
     resolvedAt: Any = FieldValue.serverTimestamp(),
+    language: AppLanguage = AppLanguage.ID,
 ): Map<String, Any> = buildMap {
+    val defaultAdmin = AppStringsProvider.get(language).adminReport.defaultAdminFallback
     put("status", status)
     put("resolvedBy", resolvedBy.trim())
-    put("resolvedByName", resolvedByName.trim().ifEmpty { "Admin" }.take(100))
+    put("resolvedByName", resolvedByName.trim().ifEmpty { defaultAdmin }.take(100))
     put("resolvedAt", resolvedAt)
     if (warningTitle != null) {
         put("warningTitle", warningTitle.trim().take(120))
@@ -369,7 +418,8 @@ internal fun buildResolveReportPayload(
 internal fun sanitizePostBackupMap(raw: Map<String, Any?>?): Map<String, Any>? {
     if (raw.isNullOrEmpty()) return null
     val allowedKeys = setOf(
-        "authorId", "authorName", "caption", "category", "searchKeywords",
+        "authorId", "authorName", "authorDisplayName", "authorUsername",
+        "caption", "category", "searchKeywords",
         "imageUrl", "taggedFriendIds", "taggedFriends",
         "likes", "likedByIds", "likedByNames", "comment", "Share",
     )
@@ -385,22 +435,37 @@ internal fun sanitizePostBackupMap(raw: Map<String, Any?>?): Map<String, Any>? {
 internal fun buildRestorePostPayload(
     item: AdminActionHistoryItem,
     restoredAt: Any = FieldValue.serverTimestamp(),
+    language: AppLanguage = AppLanguage.ID,
 ): Map<String, Any>? {
     val postId = item.report.postDocumentId?.trim().orEmpty()
     if (postId.isEmpty()) return null
 
+    val defaultUser = AppStringsProvider.get(language).adminReport.defaultUserFallback
     val backup = item.deletedPostBackup
     val authorId = ((backup?.get("authorId") as? String)?.trim()?.takeIf { it.isNotEmpty() })
         ?: item.report.reportedUserId.trim()
     val authorName = ((backup?.get("authorName") as? String)?.trim()?.takeIf { it.isNotEmpty() })
-        ?: item.report.reportedUsername.trim().ifEmpty { "Pengguna" }
+        ?: item.report.reportedUsername.trim().ifEmpty { defaultUser }
     val caption = ((backup?.get("caption") as? String) ?: item.report.contentPreview).take(2000)
 
     if (authorId.isEmpty()) return null
 
+    val restoredDisplayName = (backup?.get("authorDisplayName") as? String)
+        ?.let(::normalizeDisplayName)
+        ?.takeIf { validateDisplayName(it) == null }
+    val restoredUsername = (backup?.get("authorUsername") as? String)
+        ?.let(::normalizeUsername)
+        ?.takeIf(::isValidUsernameFormat)
+
     return buildMap {
         put("authorId", authorId.take(128))
         put("authorName", authorName.take(100))
+        if (restoredDisplayName != null) {
+            put("authorDisplayName", restoredDisplayName)
+        }
+        if (restoredUsername != null) {
+            put("authorUsername", restoredUsername)
+        }
         put("caption", caption)
         (backup?.get("category") as? String)?.takeIf { it.isNotBlank() }?.let {
             put("category", it.take(200))
@@ -459,10 +524,12 @@ internal fun buildAdminWarningNotificationPayload(
     title: String,
     description: String,
     createdAt: Any = FieldValue.serverTimestamp(),
+    language: AppLanguage = AppLanguage.ID,
 ): Map<String, Any> {
-    val cleanTitle = title.trim().ifEmpty { "Notifikasi Warning" }.take(120)
+    val reportStrings = AppStringsProvider.get(language).adminReport
+    val cleanTitle = title.trim().ifEmpty { reportStrings.defaultWarningTitle }.take(120)
     val cleanDescription = description.trim().take(1000)
-    val cleanAdminName = adminDisplayName.trim().ifEmpty { "Admin" }.take(100)
+    val cleanAdminName = adminDisplayName.trim().ifEmpty { reportStrings.defaultAdminFallback }.take(100)
     return buildMap {
         put("actorId", adminUid.trim())
         put("actorName", cleanAdminName)
@@ -482,19 +549,21 @@ internal fun buildReportSubmittedNotificationPayload(
     postId: String?,
     reportCategory: String,
     createdAt: Any = FieldValue.serverTimestamp(),
+    language: AppLanguage = AppLanguage.ID,
 ): Map<String, Any> {
-    val cleanReported = reportedUsername.trim().ifEmpty { "Pengguna" }.take(100)
+    val reportStrings = AppStringsProvider.get(language).adminReport
+    val cleanReported = reportedUsername.trim().ifEmpty { reportStrings.defaultUserFallback }.take(100)
     val cleanCategory = reportCategory.trim().ifEmpty { DefaultAdminReportCategories.first() }.take(120)
-    val description =
-        "Laporanmu terhadap postingan @$cleanReported ($cleanCategory) telah diterima dan akan segera ditinjau serta ditindaklanjuti oleh Admin."
+    val localizedCategory = reportStrings.localizeReportCategory(cleanCategory)
+    val description = reportStrings.formatReportSubmittedNotifBody(cleanReported, localizedCategory)
     return buildMap {
         put("actorId", reporterUid.trim())
-        put("actorName", "Admin OlahragaKuy")
+        put("actorName", reportStrings.defaultAdminActorBrand)
         if (!postId.isNullOrBlank()) {
             put("postId", postId.trim().take(100))
         }
         put("type", NotificationType.REPORT_SENT.code)
-        put("title", "Laporan Berhasil Dikirim")
+        put("title", reportStrings.reportSubmittedTitle)
         put("description", description.take(1000))
         put("createdAt", createdAt)
     }
@@ -507,15 +576,17 @@ internal fun recordReportSubmittedNotification(
     reportedUsername: String,
     postId: String?,
     reportCategory: String,
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
     val cleanUid = reporterUid.trim()
     if (cleanUid.isEmpty()) return
-    val cleanReported = reportedUsername.trim().ifEmpty { "Pengguna" }.take(100)
+    val reportStrings = AppStringsProvider.get(language).adminReport
+    val cleanReported = reportedUsername.trim().ifEmpty { reportStrings.defaultUserFallback }.take(100)
     val cleanCategory = reportCategory.trim().ifEmpty { DefaultAdminReportCategories.first() }.take(120)
+    val localizedCategory = reportStrings.localizeReportCategory(cleanCategory)
     val notifId = "report_sent_${reportDocId.ifBlank { System.currentTimeMillis().toString() }}"
-    val title = "Laporan Berhasil Dikirim"
-    val description =
-        "Laporanmu terhadap postingan @$cleanReported ($cleanCategory) telah diterima dan akan segera ditinjau serta ditindaklanjuti oleh Admin."
+    val title = reportStrings.reportSubmittedTitle
+    val description = reportStrings.formatReportSubmittedNotifBody(cleanReported, localizedCategory)
 
     LocalNotifications.removeAll { it.id == notifId }
     LocalNotifications.add(
@@ -523,7 +594,7 @@ internal fun recordReportSubmittedNotification(
         NotificationUiModel(
             id = notifId,
             actorId = cleanUid,
-            actorName = "Admin OlahragaKuy",
+            actorName = reportStrings.defaultAdminActorBrand,
             type = NotificationType.REPORT_SENT,
             postId = postId?.trim().orEmpty(),
             createdAtMillis = System.currentTimeMillis(),
@@ -537,6 +608,7 @@ internal fun recordReportSubmittedNotification(
         reportedUsername = cleanReported,
         postId = postId,
         reportCategory = cleanCategory,
+        language = language,
     )
     db.collection("users")
         .document(cleanUid)
@@ -545,19 +617,20 @@ internal fun recordReportSubmittedNotification(
         .set(payload)
 }
 
-internal fun mapAdminFirestoreError(error: Throwable, fallback: String): String {
+internal fun mapAdminFirestoreError(
+    error: Throwable,
+    fallback: String,
+    language: AppLanguage = AppLanguage.ID,
+): String {
     val isDenied = (error as? FirebaseFirestoreException)?.code ==
         FirebaseFirestoreException.Code.PERMISSION_DENIED ||
         error.message?.contains("PERMISSION_DENIED", ignoreCase = true) == true
     return if (isDenied) {
-        "Akses ditolak oleh Firestore. Pastikan akun memiliki role 'admin' dan Firestore Rules terbaru sudah dipublikasikan."
+        AppStringsProvider.get(language).adminReport.errPermissionDeniedAdmin
     } else {
         error.localizedMessage?.takeIf { it.isNotBlank() } ?: fallback
     }
 }
-
-private const val SELF_MODERATION_ERROR =
-    "Anda tidak dapat menindak laporan terhadap akun atau postingan Anda sendiri. Laporan ini hanya dapat ditinjau oleh admin lain."
 
 /**
  * Menentukan apakah sebuah laporan menargetkan akun/postingan milik admin yang sedang login.
@@ -608,9 +681,12 @@ private fun initialAdminAliases(admin: FirebaseUser?): Set<String> =
 private fun resolveAdminActorName(
     db: FirebaseFirestore,
     admin: FirebaseUser,
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
     onResolved: (String) -> Unit,
 ) {
-    val fallback = admin.resolveDisplayName("Admin")
+    val fallback = admin.resolveDisplayName(
+        AppStringsProvider.get(language).adminReport.defaultAdminFallback,
+    )
     db.collection("users")
         .document(admin.uid)
         .get()
@@ -634,6 +710,7 @@ fun observePendingAdminReports(
     db: FirebaseFirestore = FirebaseFirestore.getInstance(),
     onReportsChanged: (List<AdminReportItem>) -> Unit,
     onError: (String) -> Unit,
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ): ListenerRegistration {
     val currentAdmin = currentUserOrNull()
     val currentAdminUid = currentAdmin?.uid
@@ -669,12 +746,13 @@ fun observePendingAdminReports(
         .addSnapshotListener { snapshot, error ->
             if (disposed) return@addSnapshotListener
             if (error != null) {
-                onError(mapAdminFirestoreError(error, "Gagal memuat daftar laporan."))
+                val reportStrings = AppStringsProvider.get(language).adminReport
+                onError(mapAdminFirestoreError(error, reportStrings.errLoadReports, language))
                 return@addSnapshotListener
             }
             val nowMillis = System.currentTimeMillis()
             val rawItems = snapshot?.documents.orEmpty()
-                .map { doc -> parseAdminReportItem(doc.id, doc.data.orEmpty(), nowMillis) }
+                .map { doc -> parseAdminReportItem(doc.id, doc.data.orEmpty(), nowMillis, language) }
                 .sortedByDescending { it.createdAtMillis }
             latestRawItems = rawItems
             onReportsChanged(
@@ -697,6 +775,7 @@ fun observeAdminActionHistory(
     db: FirebaseFirestore = FirebaseFirestore.getInstance(),
     onHistoryChanged: (List<AdminActionHistoryItem>) -> Unit,
     onError: (String) -> Unit,
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ): ListenerRegistration {
     val currentAdmin = currentUserOrNull()
     val currentAdminUid = currentAdmin?.uid
@@ -732,12 +811,15 @@ fun observeAdminActionHistory(
         .addSnapshotListener { snapshot, error ->
             if (disposed) return@addSnapshotListener
             if (error != null) {
-                onError(mapAdminFirestoreError(error, "Gagal memuat riwayat aksi admin."))
+                val reportStrings = AppStringsProvider.get(language).adminReport
+                onError(mapAdminFirestoreError(error, reportStrings.errLoadHistory, language))
                 return@addSnapshotListener
             }
             val nowMillis = System.currentTimeMillis()
             val rawItems = snapshot?.documents.orEmpty()
-                .mapNotNull { doc -> parseAdminActionHistoryItem(doc.id, doc.data.orEmpty(), nowMillis) }
+                .mapNotNull { doc ->
+                    parseAdminActionHistoryItem(doc.id, doc.data.orEmpty(), nowMillis, language)
+                }
                 .sortedByDescending { it.actionTimestampMillis }
             latestRawItems = rawItems
             onHistoryChanged(
@@ -759,10 +841,12 @@ fun submitPostReport(
     onSuccess: () -> Unit,
     onError: (String) -> Unit,
     db: FirebaseFirestore = FirebaseFirestore.getInstance(),
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val reportStrings = AppStringsProvider.get(language).adminReport
     val user = currentUserOrNull()
     if (user == null) {
-        onError("Silakan masuk terlebih dahulu untuk melaporkan postingan.")
+        onError(reportStrings.errSignInToReport)
         return
     }
     val payload = buildCreateReportPayload(
@@ -770,7 +854,7 @@ fun submitPostReport(
         reportedUserId = post.authorId,
         reportedUsername = post.authorName,
         reporterUserId = user.uid,
-        reporterUsername = user.resolveDisplayName("Pengguna"),
+        reporterUsername = user.resolveDisplayName(reportStrings.defaultUserFallback),
         reportCategory = reportCategory,
         reportDescription = reportDescription,
         contentPreview = post.caption,
@@ -780,6 +864,7 @@ fun submitPostReport(
         likesCount = post.likesCount.toInt(),
         commentsCount = post.commentsCount.toInt(),
         sharesCount = post.sharesCount.toInt(),
+        language = language,
     )
     db.collection(REPORTS_COLLECTION)
         .add(payload)
@@ -791,11 +876,12 @@ fun submitPostReport(
                 reportedUsername = post.authorName,
                 postId = post.id,
                 reportCategory = reportCategory,
+                language = language,
             )
             onSuccess()
         }
         .addOnFailureListener { e ->
-            onError(e.localizedMessage ?: "Gagal mengirim laporan ke server.")
+            onError(e.localizedMessage ?: reportStrings.errSubmitReportServer)
         }
 }
 
@@ -809,10 +895,12 @@ fun submitUserPostReport(
     onSuccess: () -> Unit,
     onError: (String) -> Unit,
     db: FirebaseFirestore = FirebaseFirestore.getInstance(),
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val reportStrings = AppStringsProvider.get(language).adminReport
     val user = currentUserOrNull()
     if (user == null) {
-        onError("Silakan masuk terlebih dahulu untuk melaporkan postingan.")
+        onError(reportStrings.errSignInToReport)
         return
     }
     val payload = buildCreateReportPayload(
@@ -820,13 +908,14 @@ fun submitUserPostReport(
         reportedUserId = reportedUserId,
         reportedUsername = reportedUsername,
         reporterUserId = user.uid,
-        reporterUsername = user.resolveDisplayName("Pengguna"),
+        reporterUsername = user.resolveDisplayName(reportStrings.defaultUserFallback),
         reportCategory = reportCategory,
         reportDescription = reportDescription,
         contentPreview = post.caption,
         thumbnailUrl = post.imageUrl,
         postDocumentId = post.documentId,
         postTime = post.time,
+        language = language,
     )
     db.collection(REPORTS_COLLECTION)
         .add(payload)
@@ -838,11 +927,12 @@ fun submitUserPostReport(
                 reportedUsername = reportedUsername,
                 postId = post.documentId,
                 reportCategory = reportCategory,
+                language = language,
             )
             onSuccess()
         }
         .addOnFailureListener { e ->
-            onError(e.localizedMessage ?: "Gagal mengirim laporan ke server.")
+            onError(e.localizedMessage ?: reportStrings.errSubmitReportServer)
         }
 }
 
@@ -852,28 +942,31 @@ fun ignoreAdminReport(
     onSuccess: () -> Unit,
     onError: (String) -> Unit,
     db: FirebaseFirestore = FirebaseFirestore.getInstance(),
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val reportStrings = AppStringsProvider.get(language).adminReport
     val admin = currentUserOrNull()
     if (admin == null) {
-        onError("Sesi admin tidak ditemukan. Silakan masuk kembali.")
+        onError(reportStrings.errAdminSessionExpired)
         return
     }
     if (isSelfReportedByAdmin(report, admin.uid, initialAdminAliases(admin))) {
-        onError(SELF_MODERATION_ERROR)
+        onError(reportStrings.errSelfModeration)
         return
     }
-    resolveAdminActorName(db, admin) { adminName ->
+    resolveAdminActorName(db, admin, language) { adminName ->
         val updates = buildResolveReportPayload(
             status = REPORT_STATUS_IGNORED,
             resolvedBy = admin.uid,
             resolvedByName = adminName,
+            language = language,
         )
         db.collection(REPORTS_COLLECTION)
             .document(report.id)
             .update(updates)
             .addOnSuccessListener { onSuccess() }
             .addOnFailureListener { e ->
-                onError(mapAdminFirestoreError(e, "Gagal mengabaikan laporan."))
+                onError(mapAdminFirestoreError(e, reportStrings.errIgnoreReport, language))
             }
     }
 }
@@ -888,14 +981,16 @@ fun deleteReportedPost(
     onSuccess: () -> Unit,
     onError: (String) -> Unit,
     db: FirebaseFirestore = FirebaseFirestore.getInstance(),
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val reportStrings = AppStringsProvider.get(language).adminReport
     val admin = currentUserOrNull()
     if (admin == null) {
-        onError("Sesi admin tidak ditemukan. Silakan masuk kembali.")
+        onError(reportStrings.errAdminSessionExpired)
         return
     }
     if (isSelfReportedByAdmin(report, admin.uid, initialAdminAliases(admin))) {
-        onError(SELF_MODERATION_ERROR)
+        onError(reportStrings.errSelfModeration)
         return
     }
     val postId = report.postDocumentId?.trim().orEmpty()
@@ -913,16 +1008,17 @@ fun deleteReportedPost(
                 resolvedBy = admin.uid,
                 resolvedByName = adminName,
                 deletedPostBackup = backup,
+                language = language,
             ),
         )
         batch.commit()
             .addOnSuccessListener { onSuccess() }
             .addOnFailureListener { e ->
-                onError(mapAdminFirestoreError(e, "Gagal menghapus postingan yang dilaporkan."))
+                onError(mapAdminFirestoreError(e, reportStrings.errDeleteReportedPost, language))
             }
     }
 
-    resolveAdminActorName(db, admin) { adminName ->
+    resolveAdminActorName(db, admin, language) { adminName ->
         if (postId.isEmpty()) {
             commitDelete(adminName, null)
         } else {
@@ -951,21 +1047,23 @@ fun sendAdminWarningNotification(
     onSuccess: () -> Unit,
     onError: (String) -> Unit,
     db: FirebaseFirestore = FirebaseFirestore.getInstance(),
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val reportStrings = AppStringsProvider.get(language).adminReport
     val admin = currentUserOrNull()
     if (admin == null) {
-        onError("Sesi admin tidak ditemukan. Silakan masuk kembali.")
+        onError(reportStrings.errAdminSessionExpired)
         return
     }
     if (isSelfReportedByAdmin(report, admin.uid, initialAdminAliases(admin))) {
-        onError(SELF_MODERATION_ERROR)
+        onError(reportStrings.errSelfModeration)
         return
     }
 
-    resolveAdminActorName(db, admin) { adminName ->
+    resolveAdminActorName(db, admin, language) { adminName ->
         fun commitWarningForUser(targetUid: String) {
             if (targetUid.trim() == admin.uid) {
-                onError(SELF_MODERATION_ERROR)
+                onError(reportStrings.errSelfModeration)
                 return
             }
             val batch = db.batch()
@@ -979,6 +1077,7 @@ fun sendAdminWarningNotification(
                 postId = report.postDocumentId,
                 title = title,
                 description = description,
+                language = language,
             )
             batch.set(notifRef, notifPayload)
 
@@ -993,12 +1092,13 @@ fun sendAdminWarningNotification(
                     warningDescription = description,
                     warningNotificationId = notifRef.id,
                     warningRecipientUid = targetUid,
+                    language = language,
                 ),
             )
             batch.commit()
                 .addOnSuccessListener { onSuccess() }
                 .addOnFailureListener { e ->
-                    onError(mapAdminFirestoreError(e, "Gagal mengirim notifikasi peringatan."))
+                    onError(mapAdminFirestoreError(e, reportStrings.errSendWarning, language))
                 }
         }
 
@@ -1019,14 +1119,32 @@ fun sendAdminWarningNotification(
                     if (authorId.isNotEmpty()) {
                         commitWarningForUser(authorId)
                     } else {
-                        resolveUserIdByUsername(db, report.reportedUsername, ::commitWarningForUser, onError)
+                        resolveUserIdByUsername(
+                            db,
+                            report.reportedUsername,
+                            ::commitWarningForUser,
+                            onError,
+                            language,
+                        )
                     }
                 }
                 .addOnFailureListener {
-                    resolveUserIdByUsername(db, report.reportedUsername, ::commitWarningForUser, onError)
+                    resolveUserIdByUsername(
+                        db,
+                        report.reportedUsername,
+                        ::commitWarningForUser,
+                        onError,
+                        language,
+                    )
                 }
         } else {
-            resolveUserIdByUsername(db, report.reportedUsername, ::commitWarningForUser, onError)
+            resolveUserIdByUsername(
+                db,
+                report.reportedUsername,
+                ::commitWarningForUser,
+                onError,
+                language,
+            )
         }
     }
 }
@@ -1039,14 +1157,16 @@ fun permanentlyDeleteAdminHistoryItem(
     onSuccess: () -> Unit,
     onError: (String) -> Unit,
     db: FirebaseFirestore = FirebaseFirestore.getInstance(),
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val reportStrings = AppStringsProvider.get(language).adminReport
     val admin = currentUserOrNull()
     if (admin == null) {
-        onError("Sesi admin tidak ditemukan. Silakan masuk kembali.")
+        onError(reportStrings.errAdminSessionExpired)
         return
     }
     if (isSelfReportedByAdmin(item.report, admin.uid, initialAdminAliases(admin))) {
-        onError(SELF_MODERATION_ERROR)
+        onError(reportStrings.errSelfModeration)
         return
     }
     val batch = db.batch()
@@ -1058,7 +1178,7 @@ fun permanentlyDeleteAdminHistoryItem(
     batch.commit()
         .addOnSuccessListener { onSuccess() }
         .addOnFailureListener { e ->
-            onError(mapAdminFirestoreError(e, "Gagal menghapus riwayat secara permanen."))
+            onError(mapAdminFirestoreError(e, reportStrings.errPermanentDeleteHistory, language))
         }
 }
 
@@ -1073,20 +1193,22 @@ fun restoreAdminHistoryItem(
     onSuccess: () -> Unit,
     onError: (String) -> Unit,
     db: FirebaseFirestore = FirebaseFirestore.getInstance(),
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val reportStrings = AppStringsProvider.get(language).adminReport
     val admin = currentUserOrNull()
     if (admin == null) {
-        onError("Sesi admin tidak ditemukan. Silakan masuk kembali.")
+        onError(reportStrings.errAdminSessionExpired)
         return
     }
     if (isSelfReportedByAdmin(item.report, admin.uid, initialAdminAliases(admin))) {
-        onError(SELF_MODERATION_ERROR)
+        onError(reportStrings.errSelfModeration)
         return
     }
     val batch = db.batch()
     if (item.actionStatus == REPORT_STATUS_RESOLVED_DELETED) {
         val postId = item.report.postDocumentId?.trim().orEmpty()
-        val restorePayload = buildRestorePostPayload(item)
+        val restorePayload = buildRestorePostPayload(item, language = language)
         if (postId.isNotEmpty() && restorePayload != null) {
             batch.set(db.collection("posts").document(postId), restorePayload)
         }
@@ -1110,7 +1232,7 @@ fun restoreAdminHistoryItem(
     batch.commit()
         .addOnSuccessListener { onSuccess() }
         .addOnFailureListener { e ->
-            onError(mapAdminFirestoreError(e, "Gagal memulihkan tindakan admin."))
+            onError(mapAdminFirestoreError(e, reportStrings.errRestoreHistory, language))
         }
 }
 
@@ -1119,10 +1241,12 @@ private fun resolveUserIdByUsername(
     username: String,
     onFound: (String) -> Unit,
     onError: (String) -> Unit,
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val reportStrings = AppStringsProvider.get(language).adminReport
     val cleanName = username.trim()
     if (cleanName.isEmpty()) {
-        onError("Akun pengguna yang dilaporkan tidak memiliki ID tujuan.")
+        onError(reportStrings.errMissingReportedUserId)
         return
     }
     db.collection("users")
@@ -1143,15 +1267,15 @@ private fun resolveUserIdByUsername(
                         if (!fallbackId.isNullOrBlank()) {
                             onFound(fallbackId)
                         } else {
-                            onError("Akun @$cleanName tidak ditemukan di database untuk menerima peringatan.")
+                            onError(reportStrings.formatTargetUserNotFound(cleanName))
                         }
                     }
                     .addOnFailureListener { e ->
-                        onError(mapAdminFirestoreError(e, "Gagal mencari akun tujuan peringatan."))
+                        onError(mapAdminFirestoreError(e, reportStrings.errFindTargetUser, language))
                     }
             }
         }
         .addOnFailureListener { e ->
-            onError(mapAdminFirestoreError(e, "Gagal mencari akun tujuan peringatan."))
+            onError(mapAdminFirestoreError(e, reportStrings.errFindTargetUser, language))
         }
 }

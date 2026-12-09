@@ -6,22 +6,28 @@ import com.cloudinary.android.MediaManager
 import com.cloudinary.android.callback.ErrorInfo
 import com.cloudinary.android.callback.UploadCallback
 import com.example.olahragakuy.R
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.feed
+import java.io.FileNotFoundException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 
 object PostPhotoUploader {
     private var isInitialized = false
 
-    private fun initIfNeeded(context: Context) {
-        if (!isInitialized) {
-            try {
-                val cloudName = context.getString(R.string.cloudinary_cloud_name)
-                val config = HashMap<String, Any>()
-                config["cloud_name"] = cloudName
-                MediaManager.init(context, config)
-                isInitialized = true
-            } catch (_: Exception) {
-                isInitialized = true
-            }
+    private fun initIfNeeded(context: Context): Boolean {
+        if (isInitialized) return true
+        val cloudName = context.getString(R.string.cloudinary_cloud_name).trim()
+        if (cloudName.isEmpty()) return false
+        try {
+            val config = HashMap<String, Any>()
+            config["cloud_name"] = cloudName
+            MediaManager.init(context, config)
+            isInitialized = true
+        } catch (_: Exception) {
+            isInitialized = true
         }
+        return true
     }
 
     fun upload(
@@ -31,9 +37,15 @@ object PostPhotoUploader {
         onError: (String) -> Unit,
         onWaiting: () -> Unit
     ) {
+        val appContext = context.applicationContext
+        val feedStrings = { AppStringsProvider.get(appContext).feed }
         try {
-            initIfNeeded(context.applicationContext)
-            val uploadPreset = context.getString(R.string.cloudinary_upload_preset)
+            val initialized = initIfNeeded(appContext)
+            val uploadPreset = appContext.getString(R.string.cloudinary_upload_preset).trim()
+            if (!initialized || uploadPreset.isEmpty()) {
+                onError(feedStrings().uploadErrorMissingConfig)
+                return
+            }
             val uniquePublicId = "post_${System.currentTimeMillis()}_${(1000..9999).random()}"
 
             MediaManager.get().upload(uri)
@@ -49,12 +61,26 @@ object PostPhotoUploader {
                         if (url != null) {
                             onSuccess(url)
                         } else {
-                            onError("Gagal mendapatkan URL foto dari hasil upload.")
+                            onError(feedStrings().uploadErrorMissingUrl)
                         }
                     }
 
                     override fun onError(requestId: String, error: ErrorInfo) {
-                        onError("Upload gagal: ${error.description}")
+                        val description = error.description?.trim().orEmpty()
+                        val strings = feedStrings()
+                        val message = when {
+                            description.contains("timeout", ignoreCase = true) ||
+                                description.contains("network", ignoreCase = true) ||
+                                description.contains("unable to resolve host", ignoreCase = true) -> {
+                                strings.uploadErrorNetworkTimeout
+                            }
+                            description.contains("file", ignoreCase = true) &&
+                                description.contains("not found", ignoreCase = true) -> {
+                                strings.uploadErrorReadFileFailed
+                            }
+                            else -> strings.uploadErrorFailed(description)
+                        }
+                        onError(message)
                     }
 
                     override fun onReschedule(requestId: String, error: ErrorInfo) {
@@ -62,8 +88,14 @@ object PostPhotoUploader {
                     }
                 })
                 .dispatch()
+        } catch (_: FileNotFoundException) {
+            onError(feedStrings().uploadErrorReadFileFailed)
+        } catch (_: SocketTimeoutException) {
+            onError(feedStrings().uploadErrorNetworkTimeout)
+        } catch (_: UnknownHostException) {
+            onError(feedStrings().uploadErrorNetworkTimeout)
         } catch (e: Exception) {
-            onError("Gagal mengunggah foto: ${e.localizedMessage}")
+            onError(feedStrings().uploadErrorException(e.localizedMessage))
         }
     }
 }

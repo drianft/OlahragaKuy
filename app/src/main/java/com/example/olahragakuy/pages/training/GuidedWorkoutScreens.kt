@@ -49,8 +49,18 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.olahragakuy.ui.components.HomeNavTab
-import com.example.olahragakuy.ui.components.KuyBackButton
 import com.example.olahragakuy.ui.components.KuyBottomNavBar
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.TrainingStrings
+import com.example.olahragakuy.ui.i18n.common
+import com.example.olahragakuy.ui.i18n.localizedExerciseDescription
+import com.example.olahragakuy.ui.i18n.localizedExerciseInstructions
+import com.example.olahragakuy.ui.i18n.localizedExerciseName
+import com.example.olahragakuy.ui.i18n.localizedGuidedDayDescription
+import com.example.olahragakuy.ui.i18n.localizedGuidedDayTitle
+import com.example.olahragakuy.ui.i18n.training
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.HomeText
@@ -80,7 +90,11 @@ fun GuidedWorkoutDaysScreen(
     onTabSelected: (HomeNavTab) -> Unit = {},
     onDayClick: (Int) -> Unit = {},
     onSeedClick: () -> Unit = { WorkoutCatalogSeeder.seedToFirestore(onlyIfEmpty = false) },
+    unreadChatCount: Int = 0,
 ) {
+    val strings = LocalAppStrings.current
+    val trainingStrings = strings.training
+    val commonStrings = strings.common
     var lockedNotice by rememberSaveable(currentUserId) { mutableStateOf<String?>(null) }
     val columns = 7
     val dayRows = days.sortedBy { it.dayNumber }.chunked(columns)
@@ -89,10 +103,19 @@ fun GuidedWorkoutDaysScreen(
         modifier = modifier,
         containerColor = HomeNavy,
         contentColor = HomeText,
+        topBar = {
+            KuySubScreenTopBar(
+                title = trainingStrings.guidedWorkoutTitle,
+                onBackClick = onBack,
+                containerColor = HomeNavy,
+                showDivider = true,
+            )
+        },
         bottomBar = {
             KuyBottomNavBar(
-                selectedTab = HomeNavTab.LATIHAN,
-                onTabSelected = onTabSelected,
+                selectedTab = HomeNavTab.TRAINING,
+                onSelectTab = onTabSelected,
+                unreadChatCount = unreadChatCount,
             )
         },
     ) { insets ->
@@ -101,23 +124,10 @@ fun GuidedWorkoutDaysScreen(
                 .fillMaxSize()
                 .padding(insets)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(horizontal = 20.dp, vertical = 16.dp),
         ) {
-            KuyBackButton(onClick = onBack)
-
-            Spacer(modifier = Modifier.height(22.dp))
-
             Text(
-                text = "Latihan Terarah",
-                color = HomeText,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-            )
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Text(
-                text = "Selesaikan latihan sebelumnya untuk membuka latihan berikutnya",
+                text = trainingStrings.guidedDaysSubtitle,
                 color = HomeText.copy(alpha = 0.72f),
                 fontSize = 11.sp,
                 lineHeight = 15.sp,
@@ -128,8 +138,8 @@ fun GuidedWorkoutDaysScreen(
             when {
                 (isLoading && days.isEmpty()) || isLoadingProgress -> {
                     FirestoreStatusCard(
-                        title = "Memuat dari Firestore...",
-                        description = "Mengambil daftar hari dan progres akun dari Cloud Firestore.",
+                        title = trainingStrings.loadingFromFirestoreTitle,
+                        description = trainingStrings.loadingGuidedDaysDescription,
                         showProgress = true,
                         actionLabel = null,
                         onActionClick = {},
@@ -139,15 +149,15 @@ fun GuidedWorkoutDaysScreen(
                 days.isEmpty() -> {
                     FirestoreStatusCard(
                         title = if (errorMessage != null) {
-                            "Gagal Memuat Data Firestore"
+                            trainingStrings.firestoreLoadFailedTitle
                         } else {
-                            "Belum Ada Data di Firestore"
+                            trainingStrings.firestoreEmptyDataTitle
                         },
                         description = buildString {
                             if (errorMessage != null) {
                                 append(errorMessage)
                             } else {
-                                append("Koleksi `workout_exercises` dan `guided_workout_days` di Firestore masih kosong.")
+                                append(trainingStrings.firestoreEmptyGuidedDescription)
                             }
                             if (!seedMessage.isNullOrBlank()) {
                                 append("\n\n")
@@ -155,7 +165,11 @@ fun GuidedWorkoutDaysScreen(
                             }
                         },
                         showProgress = isSeeding,
-                        actionLabel = if (isSeeding) "Mengunggah..." else "Seed Data Latihan ke Firestore",
+                        actionLabel = if (isSeeding) {
+                            trainingStrings.uploadingLabel
+                        } else {
+                            trainingStrings.seedWorkoutDataButton
+                        },
                         actionEnabled = !isSeeding,
                         onActionClick = onSeedClick,
                     )
@@ -179,11 +193,14 @@ fun GuidedWorkoutDaysScreen(
                                     GuidedDayTile(
                                         dayNumber = day.dayNumber,
                                         status = status,
+                                        trainingStrings = trainingStrings,
                                         modifier = Modifier.weight(1f),
                                         onClick = {
                                             if (status == GuidedDayStatus.LOCKED) {
-                                                lockedNotice =
-                                                    "Selesaikan Hari $highestUnlockedDay terlebih dahulu untuk membuka Hari ${day.dayNumber}."
+                                                lockedNotice = trainingStrings.formatLockedDayMessage(
+                                                    requiredDay = highestUnlockedDay,
+                                                    targetDay = day.dayNumber,
+                                                )
                                             } else {
                                                 onDayClick(day.dayNumber)
                                             }
@@ -206,11 +223,11 @@ fun GuidedWorkoutDaysScreen(
     lockedNotice?.let { message ->
         AlertDialog(
             onDismissRequest = { lockedNotice = null },
-            title = { Text("Latihan Terkunci") },
+            title = { Text(trainingStrings.lockedDayDialogTitle) },
             text = { Text(message) },
             confirmButton = {
                 TextButton(onClick = { lockedNotice = null }) {
-                    Text("Mengerti", color = HomeOrange)
+                    Text(commonStrings.gotIt, color = HomeOrange)
                 }
             },
         )
@@ -285,6 +302,7 @@ internal fun FirestoreStatusCard(
 private fun GuidedDayTile(
     dayNumber: Int,
     status: GuidedDayStatus,
+    trainingStrings: TrainingStrings,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -311,7 +329,7 @@ private fun GuidedDayTile(
         if (status == GuidedDayStatus.LOCKED) {
             Icon(
                 imageVector = Icons.Rounded.Lock,
-                contentDescription = "Hari $dayNumber terkunci",
+                contentDescription = trainingStrings.formatLockedDayContentDescription(dayNumber),
                 tint = HomeText.copy(alpha = 0.85f),
                 modifier = Modifier.size(18.dp),
             )
@@ -321,7 +339,7 @@ private fun GuidedDayTile(
                 verticalArrangement = Arrangement.Center,
             ) {
                 Text(
-                    text = "Hari",
+                    text = trainingStrings.dayWordLabel,
                     color = HomeText.copy(alpha = 0.72f),
                     fontSize = 9.sp,
                     lineHeight = 11.sp,
@@ -337,7 +355,7 @@ private fun GuidedDayTile(
             if (status == GuidedDayStatus.COMPLETED) {
                 Icon(
                     imageVector = Icons.Rounded.Check,
-                    contentDescription = "Selesai",
+                    contentDescription = trainingStrings.statusCompletedLabel,
                     tint = HomeOrange,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -359,12 +377,28 @@ fun GuidedWorkoutDetailScreen(
     onExerciseClick: (String) -> Unit = {},
     onStartWorkoutClick: (() -> Unit)? = null,
 ) {
+    val strings = LocalAppStrings.current
+    val trainingStrings = strings.training
+    val commonStrings = strings.common
     var startNotice by rememberSaveable { mutableStateOf<String?>(null) }
+    val resolvedDayTitle = localizedGuidedDayTitle(
+        dayNumber = dayNumber,
+        fallbackTitle = dayPlan?.title.orEmpty(),
+        strings = strings,
+    )
 
     Scaffold(
         modifier = modifier,
         containerColor = HomeNavy,
         contentColor = HomeText,
+        topBar = {
+            KuySubScreenTopBar(
+                title = resolvedDayTitle,
+                onBackClick = onBack,
+                containerColor = HomeNavy,
+                showDivider = true,
+            )
+        },
         bottomBar = {
             if (dayPlan != null) {
                 Box(
@@ -379,7 +413,7 @@ fun GuidedWorkoutDetailScreen(
                             if (onStartWorkoutClick != null) {
                                 onStartWorkoutClick()
                             } else {
-                                startNotice = "Sesi latihan ${dayPlan.title} segera hadir."
+                                startNotice = trainingStrings.formatWorkoutSessionComingSoon(resolvedDayTitle)
                             }
                         },
                         modifier = Modifier
@@ -392,7 +426,7 @@ fun GuidedWorkoutDetailScreen(
                         ),
                     ) {
                         Text(
-                            text = "Mulai",
+                            text = trainingStrings.startButton,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -406,44 +440,36 @@ fun GuidedWorkoutDetailScreen(
                 .fillMaxSize()
                 .padding(insets)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(horizontal = 20.dp, vertical = 16.dp),
         ) {
-            KuyBackButton(onClick = onBack)
-
-            Spacer(modifier = Modifier.height(22.dp))
-
             if (dayPlan == null) {
                 FirestoreStatusCard(
-                    title = "Data Hari $dayNumber Belum Tersedia",
-                    description = "Jadwal latihan hari ini belum ditemukan di koleksi `guided_workout_days` Firestore.",
+                    title = trainingStrings.formatDayDataUnavailableTitle(dayNumber),
+                    description = trainingStrings.dayDataUnavailableDescription,
                     showProgress = WorkoutFirestoreStore.isLoading,
-                    actionLabel = "Kembali",
+                    actionLabel = commonStrings.back,
                     onActionClick = onBack,
                 )
                 return@Column
             }
 
-            Text(
-                text = dayPlan.title,
-                color = HomeText,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
+            val resolvedDayDescription = localizedGuidedDayDescription(
+                dayNumber = dayPlan.dayNumber,
+                fallbackDescription = dayPlan.description,
+                strings = strings,
             )
-
-            if (dayPlan.description.isNotBlank()) {
-                Spacer(modifier = Modifier.height(4.dp))
+            if (resolvedDayDescription.isNotBlank()) {
                 Text(
-                    text = dayPlan.description,
+                    text = resolvedDayDescription,
                     color = HomeText.copy(alpha = 0.72f),
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
                 )
+                Spacer(modifier = Modifier.height(14.dp))
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
-
             Text(
-                text = "Estimasi Latihan",
+                text = trainingStrings.workoutEstimateHeading,
                 color = HomeText,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -458,15 +484,15 @@ fun GuidedWorkoutDetailScreen(
             ) {
                 WorkoutMetricColumn(
                     value = dayPlan.calories.toString(),
-                    label = "KKAL",
+                    label = trainingStrings.metricKcalLabel,
                 )
                 WorkoutMetricColumn(
                     value = dayPlan.durationLabel,
-                    label = "Menit",
+                    label = trainingStrings.metricMinutesLabel,
                 )
                 WorkoutMetricColumn(
-                    value = "Kesulitan",
-                    label = dayPlan.difficultyLabel,
+                    value = trainingStrings.metricDifficultyLabel,
+                    label = localizedWorkoutDifficultyLabel(dayPlan.difficultyLabel, strings),
                 )
             }
 
@@ -477,9 +503,14 @@ fun GuidedWorkoutDetailScreen(
             ) {
                 dayPlan.exercises.forEach { step ->
                     val detail = exerciseLookup(step.exerciseId)
+                    val exerciseName = localizedExerciseName(
+                        exerciseId = step.exerciseId,
+                        fallbackName = detail?.name ?: step.exerciseId,
+                        strings = strings,
+                    )
                     GuidedExerciseCard(
-                        exerciseName = detail?.name ?: step.exerciseId,
-                        targetLabel = step.targetLabel,
+                        exerciseName = exerciseName,
+                        targetLabel = step.localizedTargetLabel(strings),
                         exerciseType = detail?.type ?: step.exerciseType,
                         onClick = { onExerciseClick(step.exerciseId) },
                     )
@@ -493,11 +524,11 @@ fun GuidedWorkoutDetailScreen(
     startNotice?.let { message ->
         AlertDialog(
             onDismissRequest = { startNotice = null },
-            title = { Text("Informasi") },
+            title = { Text(commonStrings.information) },
             text = { Text(message) },
             confirmButton = {
                 TextButton(onClick = { startNotice = null }) {
-                    Text("Mengerti", color = HomeOrange)
+                    Text(commonStrings.gotIt, color = HomeOrange)
                 }
             },
         )
@@ -537,6 +568,7 @@ internal fun GuidedExerciseCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val trainingStrings = LocalAppStrings.current.training
     val shape = RoundedCornerShape(14.dp)
     Row(
         modifier = modifier
@@ -582,7 +614,7 @@ internal fun GuidedExerciseCard(
 
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-            contentDescription = "Lihat panduan $exerciseName",
+            contentDescription = trainingStrings.formatViewExerciseGuideContentDescription(exerciseName),
             tint = HomeText.copy(alpha = 0.9f),
             modifier = Modifier.size(24.dp),
         )
@@ -596,10 +628,30 @@ fun ExerciseDetailScreen(
     detail: WorkoutExerciseDetail? = WorkoutFirestoreStore.exerciseOrNull(exerciseKey),
     onBack: () -> Unit = {},
 ) {
+    val strings = LocalAppStrings.current
+    val trainingStrings = strings.training
+    val commonStrings = strings.common
+    val effectiveExerciseId = detail?.id?.takeIf { it.isNotBlank() } ?: exerciseKey
+    val resolvedExerciseTitle = detail?.name?.takeIf { it.isNotBlank() }?.let { rawName ->
+        localizedExerciseName(
+            exerciseId = effectiveExerciseId,
+            fallbackName = rawName,
+            strings = strings,
+        )
+    } ?: trainingStrings.exerciseGuideTitle
+
     Scaffold(
         modifier = modifier,
         containerColor = HomeNavy,
         contentColor = HomeText,
+        topBar = {
+            KuySubScreenTopBar(
+                title = resolvedExerciseTitle,
+                onBackClick = onBack,
+                containerColor = HomeNavy,
+                showDivider = true,
+            )
+        },
     ) { insets ->
         Column(
             modifier = Modifier
@@ -611,31 +663,16 @@ fun ExerciseDetailScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 14.dp),
             ) {
-                KuyBackButton(onClick = onBack)
-
-                Spacer(modifier = Modifier.height(22.dp))
-
                 if (detail == null) {
                     FirestoreStatusCard(
-                        title = "Panduan Gerakan Belum Tersedia",
-                        description = "Dokumen `$exerciseKey` tidak ditemukan di koleksi `workout_exercises` Firestore.",
+                        title = trainingStrings.exerciseGuideUnavailableTitle,
+                        description = trainingStrings.formatExerciseGuideUnavailableDescription(exerciseKey),
                         showProgress = WorkoutFirestoreStore.isLoading,
-                        actionLabel = "Kembali",
+                        actionLabel = commonStrings.back,
                         onActionClick = onBack,
                     )
                     return@Column
                 }
-
-                Text(
-                    text = detail.name,
-                    color = HomeText,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
 
                 Box(
                     modifier = Modifier
@@ -651,6 +688,17 @@ fun ExerciseDetailScreen(
             }
 
             if (detail == null) return@Column
+
+            val resolvedDescription = localizedExerciseDescription(
+                exerciseId = effectiveExerciseId,
+                fallbackDescription = detail.description,
+                strings = strings,
+            )
+            val resolvedSteps = localizedExerciseInstructions(
+                exerciseId = effectiveExerciseId,
+                fallbackInstructions = detail.steps,
+                strings = strings,
+            )
 
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -670,22 +718,22 @@ fun ExerciseDetailScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Text(
-                        text = "Panduan Gerakkan",
+                        text = trainingStrings.exerciseGuideTitle,
                         color = HomeOrange,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                     )
 
-                    if (detail.description.isNotBlank()) {
+                    if (resolvedDescription.isNotBlank()) {
                         Text(
-                            text = detail.description,
+                            text = resolvedDescription,
                             color = HomeText.copy(alpha = 0.85f),
                             fontSize = 12.sp,
                             lineHeight = 18.sp,
                         )
                     }
 
-                    detail.steps.forEachIndexed { index, stepText ->
+                    resolvedSteps.forEachIndexed { index, stepText ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -716,10 +764,10 @@ private val PreviewExercisesMap by lazy {
     WorkoutCatalogSeeder.buildSeedExercises().associateBy { it.id.uppercase() }
 }
 
-@Preview(name = "Latihan Terarah - Hari", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Latihan Terarah - Hari (ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun GuidedWorkoutDaysScreenPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         GuidedWorkoutDaysScreen(
             days = WorkoutCatalogSeeder.buildSeedGuidedDays(),
             isLoading = false,
@@ -731,10 +779,27 @@ private fun GuidedWorkoutDaysScreenPreview() {
     }
 }
 
-@Preview(name = "Detail Latihan Terarah", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Guided Workout - Days (EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun GuidedWorkoutDaysEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        GuidedWorkoutDaysScreen(
+            days = WorkoutCatalogSeeder.buildSeedGuidedDays(),
+            isLoading = false,
+            isLoadingProgress = false,
+            errorMessage = null,
+            isSeeding = false,
+            seedMessage = null,
+            highestUnlockedDay = 3,
+            completedDays = setOf(1, 2),
+        )
+    }
+}
+
+@Preview(name = "Detail Latihan Terarah (ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun GuidedWorkoutDetailScreenPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         GuidedWorkoutDetailScreen(
             dayNumber = 1,
             dayPlan = WorkoutCatalogSeeder.buildSeedGuidedDays().first(),
@@ -743,10 +808,33 @@ private fun GuidedWorkoutDetailScreenPreview() {
     }
 }
 
-@Preview(name = "Detail Gerakkan - Sit Up", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Guided Workout Detail (EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun GuidedWorkoutDetailEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        GuidedWorkoutDetailScreen(
+            dayNumber = 1,
+            dayPlan = WorkoutCatalogSeeder.buildSeedGuidedDays().first(),
+            exerciseLookup = { PreviewExercisesMap[it.uppercase()] },
+        )
+    }
+}
+
+@Preview(name = "Detail Gerakan - Sit Up (ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun ExerciseDetailScreenPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        ExerciseDetailScreen(
+            exerciseKey = ExerciseType.SIT_UP.name,
+            detail = PreviewExercisesMap[ExerciseType.SIT_UP.name],
+        )
+    }
+}
+
+@Preview(name = "Exercise Guide - Sit Up (EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun ExerciseDetailEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
         ExerciseDetailScreen(
             exerciseKey = ExerciseType.SIT_UP.name,
             detail = PreviewExercisesMap[ExerciseType.SIT_UP.name],

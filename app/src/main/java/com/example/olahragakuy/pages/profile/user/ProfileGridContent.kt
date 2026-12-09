@@ -21,6 +21,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.profile
+import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 
 @Composable
 internal fun ProfileGridContent(
@@ -30,6 +34,7 @@ internal fun ProfileGridContent(
     modifier: Modifier = Modifier,
     header: @Composable () -> Unit,
 ) {
+    val profileStrings = LocalAppStrings.current.profile
     val rows = posts.chunked(3)
     val cornerRadius = 18.dp
     val gridGap = 2.dp
@@ -46,7 +51,11 @@ internal fun ProfileGridContent(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = if (tagged) "Tidak ada postingan yang ditandai" else "Belum ada postingan",
+                        text = if (tagged) {
+                            profileStrings.emptyTaggedPostsMessage
+                        } else {
+                            profileStrings.emptyPostsMessage
+                        },
                         color = TextWhite.copy(alpha = 0.6f),
                         fontFamily = Poppins,
                         fontSize = 15.sp,
@@ -75,6 +84,7 @@ internal fun ProfileGridContent(
                             bottomStart = if (isLastRow && colIndex == 0) cornerRadius else 0.dp,
                             bottomEnd = if (isLastRow && (colIndex == rowPosts.lastIndex)) cornerRadius else 0.dp,
                         )
+                        val postDesc = post.caption.ifBlank { profileStrings.statPostsLabel }
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -88,7 +98,7 @@ internal fun ProfileGridContent(
                             if (post.imageUrl != null) {
                                 SubcomposeAsyncImage(
                                     model = post.imageUrl,
-                                    contentDescription = post.caption,
+                                    contentDescription = postDesc,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize(),
                                     loading = {
@@ -104,7 +114,7 @@ internal fun ProfileGridContent(
                                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                             Icon(
                                                 imageVector = Icons.Default.FitnessCenter,
-                                                contentDescription = post.caption,
+                                                contentDescription = postDesc,
                                                 tint = OrangeBright,
                                                 modifier = Modifier.size(40.dp),
                                             )
@@ -114,7 +124,7 @@ internal fun ProfileGridContent(
                             } else {
                                 Icon(
                                     imageVector = Icons.Default.FitnessCenter,
-                                    contentDescription = post.caption,
+                                    contentDescription = postDesc,
                                     tint = OrangeBright,
                                     modifier = Modifier.size(40.dp),
                                 )
@@ -130,15 +140,45 @@ internal fun ProfileGridContent(
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF0A1D3D)
+@Preview(name = "Grid Profil (ID)", showBackground = true, backgroundColor = 0xFF0A1D3D)
 @Composable
 private fun ProfileGridContentPreview() {
-    ProfileGridContent(
-        posts = List(5) { idx ->
-            UserPost(id = idx + 1, caption = "Post ${idx + 1}", time = "Baru saja")
-        },
-        tagged = false,
-        onPostClick = {},
-        header = {},
-    )
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        ProfileGridContent(
+            posts = List(5) { idx ->
+                UserPost(id = idx + 1, caption = "Post ${idx + 1}", time = "Baru saja")
+            },
+            tagged = false,
+            onPostClick = {},
+            header = {},
+        )
+    }
+}
+
+@Preview(name = "Profile Grid (EN)", showBackground = true, backgroundColor = 0xFF0A1D3D)
+@Composable
+private fun ProfileGridContentEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        ProfileGridContent(
+            posts = List(5) { idx ->
+                UserPost(id = idx + 1, caption = "Post ${idx + 1}", time = "Baru saja")
+            },
+            tagged = false,
+            onPostClick = {},
+            header = {},
+        )
+    }
+}
+
+@Preview(name = "Profile Grid Empty Tagged (EN)", showBackground = true, backgroundColor = 0xFF0A1D3D)
+@Composable
+private fun ProfileGridContentEmptyEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        ProfileGridContent(
+            posts = emptyList(),
+            tagged = true,
+            onPostClick = {},
+            header = {},
+        )
+    }
 }

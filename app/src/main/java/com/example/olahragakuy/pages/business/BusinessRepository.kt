@@ -10,6 +10,10 @@ import com.example.olahragakuy.pages.posts.currentUserOrNull
 import com.example.olahragakuy.pages.posts.resolveDisplayName
 import com.example.olahragakuy.ui.components.RefreshRegistry
 import com.example.olahragakuy.ui.components.addRefreshableSnapshotListener
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.business
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
@@ -40,21 +44,23 @@ fun switchAccountRole(
     businessName: String? = null,
     onSuccess: () -> Unit,
     onError: (String) -> Unit,
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val strings = AppStringsProvider.get(language).business
     val cleanTarget = targetRole.trim().lowercase(Locale.ROOT)
     if (cleanTarget == ACCOUNT_ROLE_ADMIN) {
-        runOnMainThread { onError("Role admin tidak dapat diatur dari pengaturan akun.") }
+        runOnMainThread { onError(strings.repoAdminRoleBlocked) }
         return
     }
     if (cleanTarget != ACCOUNT_ROLE_BUSINESS && cleanTarget != ACCOUNT_ROLE_MEMBER) {
-        runOnMainThread { onError("Jenis akun tujuan tidak valid.") }
+        runOnMainThread { onError(strings.repoInvalidTargetRole) }
         return
     }
 
     val currentUser = currentUserOrNull()
     val uid = currentUser?.uid?.trim().orEmpty()
     if (uid.isEmpty()) {
-        runOnMainThread { onError("Sesi pengguna tidak ditemukan. Silakan masuk kembali.") }
+        runOnMainThread { onError(strings.repoSessionExpired) }
         return
     }
 
@@ -67,7 +73,7 @@ fun switchAccountRole(
                 val currentRole = snapshot.getString("role")
                 if (isAdminRole(currentRole)) {
                     runOnMainThread {
-                        onError("Akun Admin tidak dapat dialihkan melalui menu ini.")
+                        onError(strings.repoAdminCannotSwitchHere)
                     }
                     return@addOnSuccessListener
                 }
@@ -78,13 +84,13 @@ fun switchAccountRole(
                         val cleanBusinessName = businessName?.trim().orEmpty()
                         if (cleanBusinessName.isEmpty()) {
                             runOnMainThread {
-                                onError("Nama bisnis wajib diisi saat aktivasi Akun Bisnis pertama kali.")
+                                onError(strings.repoFirstBusinessNameRequired)
                             }
                             return@addOnSuccessListener
                         }
                         if (cleanBusinessName.length > BUSINESS_NAME_MAX_LENGTH) {
                             runOnMainThread {
-                                onError("Nama bisnis maksimal $BUSINESS_NAME_MAX_LENGTH karakter.")
+                                onError(strings.formatBusinessNameMaxLength(BUSINESS_NAME_MAX_LENGTH))
                             }
                             return@addOnSuccessListener
                         }
@@ -111,7 +117,8 @@ fun switchAccountRole(
                             onError(
                                 mapBusinessFirestoreError(
                                     error = error,
-                                    fallbackMessage = "Gagal memperbarui tipe akun.",
+                                    fallbackMessage = strings.repoFailUpdateRole,
+                                    language = language,
                                 ),
                             )
                         }
@@ -127,14 +134,15 @@ fun switchAccountRole(
                     onError(
                         mapBusinessFirestoreError(
                             error = error,
-                            fallbackMessage = "Gagal memverifikasi status akun.",
+                            fallbackMessage = strings.repoFailVerifyAccount,
+                            language = language,
                         ),
                     )
                 }
             }
     } catch (error: Exception) {
         Log.e(TAG_BUSINESS_REPO, "Exception saat switch role akun: ${error.message}", error)
-        runOnMainThread { onError("Gagal memperbarui tipe akun.") }
+        runOnMainThread { onError(strings.repoFailUpdateRole) }
     }
 }
 
@@ -148,7 +156,9 @@ fun observeOwnedBusinessVenues(
     refreshRegistry: RefreshRegistry? = null,
     onUpdate: (List<BusinessVenueItem>) -> Unit,
     onError: (String) -> Unit = {},
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ): ListenerRegistration? {
+    val strings = AppStringsProvider.get(language).business
     val cleanUid = ownerUid.trim()
     if (cleanUid.isEmpty()) {
         runOnMainThread { onUpdate(emptyList()) }
@@ -170,7 +180,8 @@ fun observeOwnedBusinessVenues(
                         onError(
                             mapBusinessFirestoreError(
                                 error = error,
-                                fallbackMessage = "Gagal memuat daftar lokasi milik Anda.",
+                                fallbackMessage = strings.repoFailLoadMyVenues,
+                                language = language,
                             ),
                         )
                     }
@@ -183,7 +194,7 @@ fun observeOwnedBusinessVenues(
             }
     } catch (error: Exception) {
         Log.e(TAG_BUSINESS_REPO, "Exception mengamati venue milik $cleanUid: ${error.message}", error)
-        runOnMainThread { onError("Gagal memuat daftar lokasi milik Anda.") }
+        runOnMainThread { onError(strings.repoFailLoadMyVenues) }
         null
     }
 }
@@ -198,7 +209,9 @@ fun observeVenueHistories(
     refreshRegistry: RefreshRegistry? = null,
     onUpdate: (List<VenueHistoryItem>) -> Unit,
     onError: (String) -> Unit = {},
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ): ListenerRegistration? {
+    val strings = AppStringsProvider.get(language).business
     val cleanUid = ownerUid.trim()
     if (cleanUid.isEmpty()) {
         runOnMainThread { onUpdate(emptyList()) }
@@ -220,7 +233,8 @@ fun observeVenueHistories(
                         onError(
                             mapBusinessFirestoreError(
                                 error = error,
-                                fallbackMessage = "Gagal memuat riwayat pengajuan lokasi.",
+                                fallbackMessage = strings.repoFailLoadHistories,
+                                language = language,
                             ),
                         )
                     }
@@ -237,7 +251,7 @@ fun observeVenueHistories(
             "Exception mengamati riwayat venue milik $cleanUid: ${error.message}",
             error,
         )
-        runOnMainThread { onError("Gagal memuat riwayat pengajuan lokasi.") }
+        runOnMainThread { onError(strings.repoFailLoadHistories) }
         null
     }
 }
@@ -252,14 +266,16 @@ fun uploadBusinessVenuePhoto(
     onSuccess: (String) -> Unit,
     onError: (String) -> Unit,
     onWaiting: () -> Unit = {},
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val strings = AppStringsProvider.get(language).business
     PostPhotoUploader.upload(
         context = context.applicationContext,
         uri = uri,
         onSuccess = { url -> runOnMainThread { onSuccess(url) } },
         onError = { message ->
             Log.e(TAG_BUSINESS_REPO, "Gagal mengunggah foto venue ke Cloudinary: $message")
-            runOnMainThread { onError(message) }
+            runOnMainThread { onError(message.ifBlank { strings.repoUploadPhotoFailed }) }
         },
         onWaiting = { runOnMainThread { onWaiting() } },
     )
@@ -276,20 +292,26 @@ fun submitBusinessVenue(
     note: String = "Pengajuan lokasi baru dikirim untuk ditinjau Admin.",
     onSuccess: (venueId: String) -> Unit,
     onError: (String) -> Unit,
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
-    val validation = validateBusinessVenueForm(input = input, allowPendingLocalPhoto = false)
+    val strings = AppStringsProvider.get(language).business
+    val validation = validateBusinessVenueForm(
+        input = input,
+        allowPendingLocalPhoto = false,
+        language = language,
+    )
     if (!validation.isValid) {
-        runOnMainThread { onError(validation.firstError ?: "Lengkapi data lokasi terlebih dahulu.") }
+        runOnMainThread { onError(validation.firstError ?: strings.repoCompleteVenueFormFirst) }
         return
     }
 
     val currentUser = currentUserOrNull()
     val uid = currentUser?.uid?.trim().orEmpty()
     if (uid.isEmpty()) {
-        runOnMainThread { onError("Sesi pengguna tidak ditemukan. Silakan masuk kembali.") }
+        runOnMainThread { onError(strings.repoSessionExpired) }
         return
     }
-    val resolvedOwnerName = ownerName.trim().ifEmpty { currentUser.resolveDisplayName("Pemilik Bisnis") }
+    val resolvedOwnerName = ownerName.trim().ifEmpty { currentUser.resolveDisplayName(strings.defaultOwnerLabel) }
 
     try {
         val db = FirebaseFirestore.getInstance()
@@ -325,14 +347,15 @@ fun submitBusinessVenue(
                     onError(
                         mapBusinessFirestoreError(
                             error = error,
-                            fallbackMessage = "Gagal mengirim pengajuan lokasi.",
+                            fallbackMessage = strings.repoFailSubmitVenue,
+                            language = language,
                         ),
                     )
                 }
             }
     } catch (error: Exception) {
         Log.e(TAG_BUSINESS_REPO, "Exception saat mengajukan venue baru: ${error.message}", error)
-        runOnMainThread { onError("Gagal mengirim pengajuan lokasi.") }
+        runOnMainThread { onError(strings.repoFailSubmitVenue) }
     }
 }
 
@@ -349,25 +372,31 @@ fun editAndResubmitBusinessVenue(
     onSuccess: () -> Unit,
     onError: (String) -> Unit,
     onConflict: ((String) -> Unit)? = null,
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val strings = AppStringsProvider.get(language).business
     val cleanVenueId = venueId.trim()
     if (cleanVenueId.isEmpty()) {
-        runOnMainThread { onError("ID lokasi tidak valid.") }
+        runOnMainThread { onError(strings.repoInvalidVenueId) }
         return
     }
-    val validation = validateBusinessVenueForm(input = input, allowPendingLocalPhoto = false)
+    val validation = validateBusinessVenueForm(
+        input = input,
+        allowPendingLocalPhoto = false,
+        language = language,
+    )
     if (!validation.isValid) {
-        runOnMainThread { onError(validation.firstError ?: "Lengkapi data lokasi terlebih dahulu.") }
+        runOnMainThread { onError(validation.firstError ?: strings.repoCompleteVenueFormFirst) }
         return
     }
 
     val currentUser = currentUserOrNull()
     val uid = currentUser?.uid?.trim().orEmpty()
     if (uid.isEmpty()) {
-        runOnMainThread { onError("Sesi pengguna tidak ditemukan. Silakan masuk kembali.") }
+        runOnMainThread { onError(strings.repoSessionExpired) }
         return
     }
-    val resolvedOwnerName = ownerName.trim().ifEmpty { currentUser.resolveDisplayName("Pemilik Bisnis") }
+    val resolvedOwnerName = ownerName.trim().ifEmpty { currentUser.resolveDisplayName(strings.defaultOwnerLabel) }
 
     try {
         val db = FirebaseFirestore.getInstance()
@@ -393,13 +422,13 @@ fun editAndResubmitBusinessVenue(
             val snap = transaction.get(venueRef)
             if (!snap.exists()) {
                 throw VenueTransactionConflictException(
-                    "Pengajuan lokasi tidak ditemukan atau sudah dibatalkan sebelumnya.",
+                    strings.conflictSubmissionMissingOrCancelled,
                 )
             }
             val serverOwner = snap.getString("createdBy")?.trim().orEmpty()
             if (serverOwner != uid) {
                 throw VenueTransactionConflictException(
-                    "Lokasi ini tidak lagi dimiliki oleh akun bisnis Anda.",
+                    strings.conflictVenueNotOwnedByYou,
                 )
             }
             val serverIsActive = snap.getBoolean("isActive") == true
@@ -410,7 +439,7 @@ fun editAndResubmitBusinessVenue(
                 )
             if (!isEditableSubmission) {
                 throw VenueTransactionConflictException(
-                    "Pengajuan tidak dapat diperbarui karena baru saja diproses Admin.",
+                    strings.conflictSubmissionProcessedByAdmin,
                 )
             }
 
@@ -425,14 +454,15 @@ fun editAndResubmitBusinessVenue(
                 handleBusinessTransactionFailure(
                     error = error,
                     logContext = "Gagal memperbarui venue $cleanVenueId",
-                    fallbackMessage = "Gagal menyimpan perubahan lokasi.",
+                    fallbackMessage = strings.repoFailSaveVenueChanges,
                     onError = onError,
                     onConflict = onConflict,
+                    language = language,
                 )
             }
     } catch (error: Exception) {
         Log.e(TAG_BUSINESS_REPO, "Exception saat memperbarui venue $cleanVenueId: ${error.message}", error)
-        runOnMainThread { onError("Gagal menyimpan perubahan lokasi.") }
+        runOnMainThread { onError(strings.repoFailSaveVenueChanges) }
     }
 }
 
@@ -448,22 +478,24 @@ fun softDeleteBusinessVenue(
     onSuccess: () -> Unit,
     onError: (String) -> Unit,
     onConflict: ((String) -> Unit)? = null,
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val strings = AppStringsProvider.get(language).business
     val cleanVenueId = venue.id.trim()
     if (cleanVenueId.isEmpty()) {
-        runOnMainThread { onError("ID lokasi tidak valid.") }
+        runOnMainThread { onError(strings.repoInvalidVenueId) }
         return
     }
 
     val currentUser = currentUserOrNull()
     val uid = currentUser?.uid?.trim().orEmpty()
     if (uid.isEmpty()) {
-        runOnMainThread { onError("Sesi pengguna tidak ditemukan. Silakan masuk kembali.") }
+        runOnMainThread { onError(strings.repoSessionExpired) }
         return
     }
     val resolvedActorName = actorName.trim()
         .ifEmpty { venue.ownerName.trim() }
-        .ifEmpty { currentUser.resolveDisplayName("Pemilik Bisnis") }
+        .ifEmpty { currentUser.resolveDisplayName(strings.defaultOwnerLabel) }
 
     try {
         val db = FirebaseFirestore.getInstance()
@@ -475,20 +507,20 @@ fun softDeleteBusinessVenue(
             val snap = transaction.get(venueRef)
             if (!snap.exists()) {
                 throw VenueTransactionConflictException(
-                    "Lokasi tidak ditemukan atau sudah dinonaktifkan sebelumnya.",
+                    strings.conflictVenueMissingOrDeactivated,
                 )
             }
             val serverOwner = snap.getString("createdBy")?.trim().orEmpty()
             if (serverOwner != uid) {
                 throw VenueTransactionConflictException(
-                    "Lokasi ini tidak lagi dimiliki oleh akun bisnis Anda.",
+                    strings.conflictVenueNotOwnedByYou,
                 )
             }
             val serverIsActive = snap.getBoolean("isActive") == true
             val serverStatus = snap.getString("approvalStatus")?.trim()?.lowercase(Locale.ROOT).orEmpty()
             if (!serverIsActive || serverStatus != BusinessVenueApprovalStatus.APPROVED.firestoreValue) {
                 throw VenueTransactionConflictException(
-                    "Lokasi sudah tidak aktif atau telah dinonaktifkan sebelumnya.",
+                    strings.conflictVenueAlreadyInactive,
                 )
             }
 
@@ -517,9 +549,10 @@ fun softDeleteBusinessVenue(
                 handleBusinessTransactionFailure(
                     error = error,
                     logContext = "Gagal menghapus (soft delete) venue $cleanVenueId",
-                    fallbackMessage = "Gagal menghapus lokasi.",
+                    fallbackMessage = strings.repoFailDeleteVenue,
                     onError = onError,
                     onConflict = onConflict,
+                    language = language,
                 )
             }
     } catch (error: Exception) {
@@ -528,7 +561,7 @@ fun softDeleteBusinessVenue(
             "Exception saat menghapus (soft delete) venue $cleanVenueId: ${error.message}",
             error,
         )
-        runOnMainThread { onError("Gagal menghapus lokasi.") }
+        runOnMainThread { onError(strings.repoFailDeleteVenue) }
     }
 }
 
@@ -545,26 +578,28 @@ fun cancelPendingBusinessVenue(
     onSuccess: () -> Unit,
     onError: (String) -> Unit,
     onConflict: ((String) -> Unit)? = null,
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val strings = AppStringsProvider.get(language).business
     val cleanVenueId = venue.id.trim()
     if (cleanVenueId.isEmpty()) {
-        runOnMainThread { onError("ID pengajuan lokasi tidak valid.") }
+        runOnMainThread { onError(strings.repoInvalidRequestId) }
         return
     }
     if (venue.approvalStatus != BusinessVenueApprovalStatus.PENDING) {
-        runOnMainThread { onError("Hanya pengajuan berstatus menunggu ACC yang dapat dibatalkan.") }
+        runOnMainThread { onError(strings.repoOnlyPendingCanBeCancelled) }
         return
     }
 
     val currentUser = currentUserOrNull()
     val uid = currentUser?.uid?.trim().orEmpty()
     if (uid.isEmpty()) {
-        runOnMainThread { onError("Sesi pengguna tidak ditemukan. Silakan masuk kembali.") }
+        runOnMainThread { onError(strings.repoSessionExpired) }
         return
     }
     val resolvedActorName = actorName.trim()
         .ifEmpty { venue.ownerName.trim() }
-        .ifEmpty { currentUser.resolveDisplayName("Pemilik Bisnis") }
+        .ifEmpty { currentUser.resolveDisplayName(strings.defaultOwnerLabel) }
 
     try {
         val db = FirebaseFirestore.getInstance()
@@ -575,20 +610,20 @@ fun cancelPendingBusinessVenue(
             val snap = transaction.get(venueRef)
             if (!snap.exists()) {
                 throw VenueTransactionConflictException(
-                    "Pengajuan tidak ditemukan atau sudah dibatalkan sebelumnya.",
+                    strings.conflictSubmissionMissingOrCancelled,
                 )
             }
             val serverOwner = snap.getString("createdBy")?.trim().orEmpty()
             if (serverOwner != uid) {
                 throw VenueTransactionConflictException(
-                    "Pengajuan ini tidak dimiliki oleh akun bisnis Anda.",
+                    strings.conflictRequestNotOwnedByYou,
                 )
             }
             val serverIsActive = snap.getBoolean("isActive") == true
             val serverStatus = snap.getString("approvalStatus")?.trim()?.lowercase(Locale.ROOT).orEmpty()
             if (serverIsActive || serverStatus != BusinessVenueApprovalStatus.PENDING.firestoreValue) {
                 throw VenueTransactionConflictException(
-                    "Pengajuan tidak dapat dibatalkan karena baru saja diproses Admin.",
+                    strings.conflictCancelProcessedByAdmin,
                 )
             }
 
@@ -617,9 +652,10 @@ fun cancelPendingBusinessVenue(
                 handleBusinessTransactionFailure(
                     error = error,
                     logContext = "Gagal membatalkan pengajuan venue $cleanVenueId",
-                    fallbackMessage = "Gagal membatalkan pengajuan lokasi.",
+                    fallbackMessage = strings.repoFailCancelSubmission,
                     onError = onError,
                     onConflict = onConflict,
+                    language = language,
                 )
             }
     } catch (error: Exception) {
@@ -628,7 +664,7 @@ fun cancelPendingBusinessVenue(
             "Exception saat membatalkan pengajuan venue $cleanVenueId: ${error.message}",
             error,
         )
-        runOnMainThread { onError("Gagal membatalkan pengajuan lokasi.") }
+        runOnMainThread { onError(strings.repoFailCancelSubmission) }
     }
 }
 
@@ -645,31 +681,37 @@ fun submitPendingEditForActiveVenue(
     onSuccess: () -> Unit,
     onError: (String) -> Unit,
     onConflict: ((String) -> Unit)? = null,
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val strings = AppStringsProvider.get(language).business
     val cleanVenueId = venue.id.trim()
     if (cleanVenueId.isEmpty()) {
-        runOnMainThread { onError("ID lokasi tidak valid.") }
+        runOnMainThread { onError(strings.repoInvalidVenueId) }
         return
     }
     if (!venue.isActive || venue.approvalStatus != BusinessVenueApprovalStatus.APPROVED) {
-        runOnMainThread { onError("Hanya lokasi aktif yang dapat menggunakan alur draft edit.") }
+        runOnMainThread { onError(strings.repoOnlyActiveCanDraftEdit) }
         return
     }
-    val validation = validateBusinessVenueForm(input = input, allowPendingLocalPhoto = false)
+    val validation = validateBusinessVenueForm(
+        input = input,
+        allowPendingLocalPhoto = false,
+        language = language,
+    )
     if (!validation.isValid) {
-        runOnMainThread { onError(validation.firstError ?: "Lengkapi data lokasi terlebih dahulu.") }
+        runOnMainThread { onError(validation.firstError ?: strings.repoCompleteVenueFormFirst) }
         return
     }
 
     val currentUser = currentUserOrNull()
     val uid = currentUser?.uid?.trim().orEmpty()
     if (uid.isEmpty()) {
-        runOnMainThread { onError("Sesi pengguna tidak ditemukan. Silakan masuk kembali.") }
+        runOnMainThread { onError(strings.repoSessionExpired) }
         return
     }
     val resolvedActorName = actorName.trim()
         .ifEmpty { venue.ownerName.trim() }
-        .ifEmpty { currentUser.resolveDisplayName("Pemilik Bisnis") }
+        .ifEmpty { currentUser.resolveDisplayName(strings.defaultOwnerLabel) }
 
     try {
         val db = FirebaseFirestore.getInstance()
@@ -692,20 +734,20 @@ fun submitPendingEditForActiveVenue(
             val snap = transaction.get(venueRef)
             if (!snap.exists()) {
                 throw VenueTransactionConflictException(
-                    "Lokasi tidak ditemukan atau telah dihapus.",
+                    strings.conflictVenueMissingOrDeleted,
                 )
             }
             val serverOwner = snap.getString("createdBy")?.trim().orEmpty()
             if (serverOwner != uid) {
                 throw VenueTransactionConflictException(
-                    "Lokasi ini tidak lagi dimiliki oleh akun bisnis Anda.",
+                    strings.conflictVenueNotOwnedByYou,
                 )
             }
             val serverIsActive = snap.getBoolean("isActive") == true
             val serverStatus = snap.getString("approvalStatus")?.trim()?.lowercase(Locale.ROOT).orEmpty()
             if (!serverIsActive || serverStatus != BusinessVenueApprovalStatus.APPROVED.firestoreValue) {
                 throw VenueTransactionConflictException(
-                    "Lokasi sudah tidak aktif sehingga pengajuan edit tidak dapat dikirim.",
+                    strings.conflictVenueInactiveNoDraftEdit,
                 )
             }
 
@@ -720,9 +762,10 @@ fun submitPendingEditForActiveVenue(
                 handleBusinessTransactionFailure(
                     error = error,
                     logContext = "Gagal mengajukan draft edit venue $cleanVenueId",
-                    fallbackMessage = "Gagal mengirim pengajuan perubahan lokasi.",
+                    fallbackMessage = strings.repoFailSubmitEditDraft,
                     onError = onError,
                     onConflict = onConflict,
+                    language = language,
                 )
             }
     } catch (error: Exception) {
@@ -731,7 +774,7 @@ fun submitPendingEditForActiveVenue(
             "Exception saat mengajukan draft edit venue $cleanVenueId: ${error.message}",
             error,
         )
-        runOnMainThread { onError("Gagal mengirim pengajuan perubahan lokasi.") }
+        runOnMainThread { onError(strings.repoFailSubmitEditDraft) }
     }
 }
 
@@ -748,30 +791,32 @@ fun cancelPendingEditForActiveVenue(
     onSuccess: () -> Unit,
     onError: (String) -> Unit,
     onConflict: ((String) -> Unit)? = null,
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val strings = AppStringsProvider.get(language).business
     val cleanVenueId = venue.id.trim()
     if (cleanVenueId.isEmpty()) {
-        runOnMainThread { onError("ID lokasi tidak valid.") }
+        runOnMainThread { onError(strings.repoInvalidVenueId) }
         return
     }
     if (!venue.isActive || venue.approvalStatus != BusinessVenueApprovalStatus.APPROVED) {
-        runOnMainThread { onError("Lokasi tidak berstatus aktif.") }
+        runOnMainThread { onError(strings.repoVenueNotActive) }
         return
     }
     if (!venue.hasPendingEdit && !venue.isActiveWithRejectedEdit) {
-        runOnMainThread { onError("Tidak ada draft pengajuan edit yang dapat dibatalkan.") }
+        runOnMainThread { onError(strings.repoNoPendingEditToCancel) }
         return
     }
 
     val currentUser = currentUserOrNull()
     val uid = currentUser?.uid?.trim().orEmpty()
     if (uid.isEmpty()) {
-        runOnMainThread { onError("Sesi pengguna tidak ditemukan. Silakan masuk kembali.") }
+        runOnMainThread { onError(strings.repoSessionExpired) }
         return
     }
     val resolvedActorName = actorName.trim()
         .ifEmpty { venue.ownerName.trim() }
-        .ifEmpty { currentUser.resolveDisplayName("Pemilik Bisnis") }
+        .ifEmpty { currentUser.resolveDisplayName(strings.defaultOwnerLabel) }
 
     try {
         val db = FirebaseFirestore.getInstance()
@@ -783,20 +828,20 @@ fun cancelPendingEditForActiveVenue(
             val snap = transaction.get(venueRef)
             if (!snap.exists()) {
                 throw VenueTransactionConflictException(
-                    "Lokasi tidak ditemukan atau telah dihapus.",
+                    strings.conflictVenueMissingOrDeleted,
                 )
             }
             val serverOwner = snap.getString("createdBy")?.trim().orEmpty()
             if (serverOwner != uid) {
                 throw VenueTransactionConflictException(
-                    "Lokasi ini tidak lagi dimiliki oleh akun bisnis Anda.",
+                    strings.conflictVenueNotOwnedByYou,
                 )
             }
             val serverIsActive = snap.getBoolean("isActive") == true
             val serverStatus = snap.getString("approvalStatus")?.trim()?.lowercase(Locale.ROOT).orEmpty()
             if (!serverIsActive || serverStatus != BusinessVenueApprovalStatus.APPROVED.firestoreValue) {
                 throw VenueTransactionConflictException(
-                    "Lokasi sudah tidak aktif sehingga draft edit tidak dapat dibatalkan.",
+                    strings.conflictVenueInactiveNoCancelDraft,
                 )
             }
             val serverHasPendingEdit = snap.getBoolean("hasPendingEdit") == true
@@ -805,7 +850,7 @@ fun cancelPendingEditForActiveVenue(
                 serverPendingEditStatus == PENDING_EDIT_STATUS_REJECTED
             if (!canCancel) {
                 throw VenueTransactionConflictException(
-                    "Pengajuan edit tidak dapat dibatalkan karena baru saja diproses Admin.",
+                    strings.conflictEditCancelProcessedByAdmin,
                 )
             }
 
@@ -834,9 +879,10 @@ fun cancelPendingEditForActiveVenue(
                 handleBusinessTransactionFailure(
                     error = error,
                     logContext = "Gagal membatalkan draft edit venue $cleanVenueId",
-                    fallbackMessage = "Gagal membatalkan pengajuan edit lokasi.",
+                    fallbackMessage = strings.repoFailCancelEditDraft,
                     onError = onError,
                     onConflict = onConflict,
+                    language = language,
                 )
             }
     } catch (error: Exception) {
@@ -845,7 +891,7 @@ fun cancelPendingEditForActiveVenue(
             "Exception saat membatalkan draft edit venue $cleanVenueId: ${error.message}",
             error,
         )
-        runOnMainThread { onError("Gagal membatalkan pengajuan edit lokasi.") }
+        runOnMainThread { onError(strings.repoFailCancelEditDraft) }
     }
 }
 
@@ -859,7 +905,9 @@ fun observeMyBusinessNameRequests(
     refreshRegistry: RefreshRegistry? = null,
     onUpdate: (List<BusinessNameChangeRequest>) -> Unit,
     onError: (String) -> Unit = {},
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ): ListenerRegistration? {
+    val strings = AppStringsProvider.get(language).business
     val cleanUid = uid.trim()
     if (cleanUid.isEmpty()) {
         runOnMainThread { onUpdate(emptyList()) }
@@ -881,7 +929,8 @@ fun observeMyBusinessNameRequests(
                         onError(
                             mapBusinessFirestoreError(
                                 error = error,
-                                fallbackMessage = "Gagal memuat status pengajuan ubah nama bisnis.",
+                                fallbackMessage = strings.repoFailLoadNameRequests,
+                                language = language,
                             ),
                         )
                     }
@@ -898,7 +947,7 @@ fun observeMyBusinessNameRequests(
             "Exception mengamati pengajuan ubah nama bisnis milik $cleanUid: ${error.message}",
             error,
         )
-        runOnMainThread { onError("Gagal memuat status pengajuan ubah nama bisnis.") }
+        runOnMainThread { onError(strings.repoFailLoadNameRequests) }
         null
     }
 }
@@ -914,15 +963,18 @@ fun submitBusinessNameChangeRequest(
     reason: String = "",
     onSuccess: () -> Unit,
     onError: (String) -> Unit,
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val strings = AppStringsProvider.get(language).business
     val validation = validateBusinessNameChangeInput(
         currentName = currentBusinessName,
         requestedName = requestedBusinessName,
         reason = reason,
+        language = language,
     )
     if (!validation.isValid) {
         runOnMainThread {
-            onError(validation.firstError ?: "Periksa kembali data pengajuan nama bisnis.")
+            onError(validation.firstError ?: strings.repoCheckNameRequestData)
         }
         return
     }
@@ -930,7 +982,7 @@ fun submitBusinessNameChangeRequest(
     val currentUser = currentUserOrNull()
     val uid = currentUser?.uid?.trim().orEmpty()
     if (uid.isEmpty()) {
-        runOnMainThread { onError("Sesi pengguna tidak ditemukan. Silakan masuk kembali.") }
+        runOnMainThread { onError(strings.repoSessionExpired) }
         return
     }
 
@@ -943,7 +995,7 @@ fun submitBusinessNameChangeRequest(
                 val role = userSnap.getString("role")
                 if (!isBusinessRole(role)) {
                     runOnMainThread {
-                        onError("Fitur ini hanya tersedia untuk akun yang sedang berstatus Akun Bisnis.")
+                        onError(strings.repoBusinessRoleOnlyFeature)
                     }
                     return@addOnSuccessListener
                 }
@@ -953,7 +1005,7 @@ fun submitBusinessNameChangeRequest(
                     .ifEmpty { currentBusinessName.trim() }
                 if (resolvedCurrentName.isEmpty()) {
                     runOnMainThread {
-                        onError("Nama bisnis saat ini belum terdaftar.")
+                        onError(strings.repoCurrentBusinessNameMissing)
                     }
                     return@addOnSuccessListener
                 }
@@ -962,10 +1014,11 @@ fun submitBusinessNameChangeRequest(
                     currentName = resolvedCurrentName,
                     requestedName = requestedBusinessName,
                     reason = reason,
+                    language = language,
                 )
                 if (!serverValidation.isValid) {
                     runOnMainThread {
-                        onError(serverValidation.firstError ?: "Nama bisnis baru tidak valid.")
+                        onError(serverValidation.firstError ?: strings.repoInvalidNewBusinessName)
                     }
                     return@addOnSuccessListener
                 }
@@ -973,7 +1026,7 @@ fun submitBusinessNameChangeRequest(
                 val resolvedDisplayName = userSnap.getString("displayName")?.trim()
                     ?.takeIf { it.isNotEmpty() }
                     ?: userSnap.getString("username")?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: currentUser.resolveDisplayName("Akun Bisnis")
+                    ?: currentUser.resolveDisplayName(strings.businessAccountBadge)
 
                 db.collection(BUSINESS_NAME_REQUESTS_COLLECTION)
                     .whereEqualTo("userId", uid)
@@ -986,7 +1039,7 @@ fun submitBusinessNameChangeRequest(
                         }
                         if (hasPending) {
                             runOnMainThread {
-                                onError("Anda masih memiliki pengajuan ubah nama bisnis yang menunggu persetujuan Admin.")
+                                onError(strings.repoPendingNameRequestExists)
                             }
                             return@addOnSuccessListener
                         }
@@ -1014,7 +1067,8 @@ fun submitBusinessNameChangeRequest(
                                     onError(
                                         mapBusinessFirestoreError(
                                             error = error,
-                                            fallbackMessage = "Gagal mengirim pengajuan ubah nama bisnis.",
+                                            fallbackMessage = strings.repoFailSubmitNameRequest,
+                                            language = language,
                                         ),
                                     )
                                 }
@@ -1030,7 +1084,8 @@ fun submitBusinessNameChangeRequest(
                             onError(
                                 mapBusinessFirestoreError(
                                     error = error,
-                                    fallbackMessage = "Gagal memverifikasi riwayat pengajuan nama bisnis.",
+                                    fallbackMessage = strings.repoFailVerifyNameHistory,
+                                    language = language,
                                 ),
                             )
                         }
@@ -1046,7 +1101,8 @@ fun submitBusinessNameChangeRequest(
                     onError(
                         mapBusinessFirestoreError(
                             error = error,
-                            fallbackMessage = "Gagal memverifikasi status akun bisnis.",
+                            fallbackMessage = strings.repoFailVerifyBusinessAccount,
+                            language = language,
                         ),
                     )
                 }
@@ -1057,7 +1113,7 @@ fun submitBusinessNameChangeRequest(
             "Exception saat mengirim pengajuan ubah nama bisnis: ${error.message}",
             error,
         )
-        runOnMainThread { onError("Gagal mengirim pengajuan ubah nama bisnis.") }
+        runOnMainThread { onError(strings.repoFailSubmitNameRequest) }
     }
 }
 
@@ -1071,7 +1127,9 @@ fun observeMyVenueClaims(
     refreshRegistry: RefreshRegistry? = null,
     onUpdate: (List<VenueClaimRequestItem>) -> Unit,
     onError: (String) -> Unit = {},
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ): ListenerRegistration? {
+    val strings = AppStringsProvider.get(language).business
     val cleanUid = claimantUid.trim()
     if (cleanUid.isEmpty()) {
         runOnMainThread { onUpdate(emptyList()) }
@@ -1093,7 +1151,8 @@ fun observeMyVenueClaims(
                         onError(
                             mapBusinessFirestoreError(
                                 error = error,
-                                fallbackMessage = "Gagal memuat daftar klaim lokasi.",
+                                fallbackMessage = strings.repoFailLoadClaims,
+                                language = language,
                             ),
                         )
                     }
@@ -1110,7 +1169,7 @@ fun observeMyVenueClaims(
             "Exception mengamati klaim lokasi milik $cleanUid: ${error.message}",
             error,
         )
-        runOnMainThread { onError("Gagal memuat daftar klaim lokasi.") }
+        runOnMainThread { onError(strings.repoFailLoadClaims) }
         null
     }
 }
@@ -1132,19 +1191,22 @@ fun submitVenueClaimRequest(
     onSuccess: () -> Unit,
     onError: (String) -> Unit,
     onConflict: ((String) -> Unit)? = null,
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val strings = AppStringsProvider.get(language).business
     val cleanVenueId = venueId.trim()
     if (cleanVenueId.isEmpty()) {
-        runOnMainThread { onError("ID lokasi tidak valid.") }
+        runOnMainThread { onError(strings.repoInvalidVenueId) }
         return
     }
     val validation = validateVenueClaimInput(
         proofNote = proofNote,
         proofImageUrl = proofImageUrl,
+        language = language,
     )
     if (!validation.isValid) {
         runOnMainThread {
-            onError(validation.firstError ?: "Periksa kembali data bukti klaim lokasi.")
+            onError(validation.firstError ?: strings.repoCheckClaimProofData)
         }
         return
     }
@@ -1152,7 +1214,7 @@ fun submitVenueClaimRequest(
     val currentUser = currentUserOrNull()
     val uid = currentUser?.uid?.trim().orEmpty()
     if (uid.isEmpty()) {
-        runOnMainThread { onError("Sesi pengguna tidak ditemukan. Silakan masuk kembali.") }
+        runOnMainThread { onError(strings.repoSessionExpired) }
         return
     }
 
@@ -1169,8 +1231,7 @@ fun submitVenueClaimRequest(
                         docStatus == VenueClaimRequestStatus.PENDING.firestoreValue
                 }
                 if (hasDuplicatePending) {
-                    val duplicateMessage =
-                        "Anda sudah memiliki pengajuan klaim yang sedang menunggu ACC untuk lokasi ini."
+                    val duplicateMessage = strings.repoDuplicatePendingClaim
                     runOnMainThread {
                         if (onConflict != null) onConflict(duplicateMessage) else onError(duplicateMessage)
                     }
@@ -1187,29 +1248,29 @@ fun submitVenueClaimRequest(
 
                     if (!userSnap.exists() || !isBusinessRole(userSnap.getString("role"))) {
                         throw VenueTransactionConflictException(
-                            "Fitur klaim lokasi hanya tersedia untuk akun berstatus Akun Bisnis.",
+                            strings.conflictClaimBusinessRoleOnly,
                         )
                     }
                     val serverBusinessName = userSnap.getString("businessName")?.trim().orEmpty()
                     if (serverBusinessName.isBlank()) {
                         throw VenueTransactionConflictException(
-                            "Nama bisnis belum terdaftar pada akun Anda. Lengkapi profil bisnis terlebih dahulu.",
+                            strings.conflictClaimBusinessNameRequired,
                         )
                     }
                     val serverClaimantName = userSnap.getString("displayName")?.trim()
                         ?.takeIf { it.isNotEmpty() }
                         ?: userSnap.getString("username")?.trim()?.takeIf { it.isNotEmpty() }
-                        ?: currentUser.resolveDisplayName("Pemilik Bisnis")
+                        ?: currentUser.resolveDisplayName(strings.defaultOwnerLabel)
 
                     if (!venueSnap.exists() || venueSnap.getBoolean("isActive") != true) {
                         throw VenueTransactionConflictException(
-                            "Lokasi sudah tidak aktif atau tidak ditemukan.",
+                            strings.conflictVenueInactiveOrMissing,
                         )
                     }
                     val serverCreatedBy = venueSnap.getString("createdBy")?.trim().orEmpty()
                     if (serverCreatedBy.isNotBlank()) {
                         throw VenueTransactionConflictException(
-                            "Lokasi ini sudah diklaim oleh akun bisnis lain.",
+                            strings.conflictVenueAlreadyClaimedOther,
                         )
                     }
 
@@ -1240,9 +1301,10 @@ fun submitVenueClaimRequest(
                         handleBusinessTransactionFailure(
                             error = error,
                             logContext = "Gagal mengirim klaim lokasi $cleanVenueId",
-                            fallbackMessage = "Gagal mengirim pengajuan klaim lokasi.",
+                            fallbackMessage = strings.repoFailSubmitClaim,
                             onError = onError,
                             onConflict = onConflict,
+                            language = language,
                         )
                     }
             }
@@ -1256,7 +1318,8 @@ fun submitVenueClaimRequest(
                     onError(
                         mapBusinessFirestoreError(
                             error = error,
-                            fallbackMessage = "Gagal memverifikasi riwayat klaim lokasi Anda.",
+                            fallbackMessage = strings.repoFailVerifyClaimHistory,
+                            language = language,
                         ),
                     )
                 }
@@ -1267,7 +1330,7 @@ fun submitVenueClaimRequest(
             "Exception saat mengirim klaim lokasi $cleanVenueId: ${error.message}",
             error,
         )
-        runOnMainThread { onError("Gagal mengirim pengajuan klaim lokasi.") }
+        runOnMainThread { onError(strings.repoFailSubmitClaim) }
     }
 }
 
@@ -1281,17 +1344,19 @@ fun cancelVenueClaimRequest(
     onSuccess: () -> Unit,
     onError: (String) -> Unit,
     onConflict: ((String) -> Unit)? = null,
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val strings = AppStringsProvider.get(language).business
     val cleanClaimId = claim.id.trim()
     if (cleanClaimId.isEmpty()) {
-        runOnMainThread { onError("ID pengajuan klaim tidak valid.") }
+        runOnMainThread { onError(strings.repoInvalidClaimId) }
         return
     }
 
     val currentUser = currentUserOrNull()
     val uid = currentUser?.uid?.trim().orEmpty()
     if (uid.isEmpty()) {
-        runOnMainThread { onError("Sesi pengguna tidak ditemukan. Silakan masuk kembali.") }
+        runOnMainThread { onError(strings.repoSessionExpired) }
         return
     }
 
@@ -1304,19 +1369,19 @@ fun cancelVenueClaimRequest(
             val claimSnap = transaction.get(claimRef)
             if (!claimSnap.exists()) {
                 throw VenueTransactionConflictException(
-                    "Pengajuan klaim tidak ditemukan.",
+                    strings.conflictClaimNotFound,
                 )
             }
             val serverClaimantUid = claimSnap.getString("claimantUid")?.trim().orEmpty()
             if (serverClaimantUid != uid) {
                 throw VenueTransactionConflictException(
-                    "Pengajuan klaim ini bukan milik akun bisnis Anda.",
+                    strings.conflictClaimNotOwnedByYou,
                 )
             }
             val serverStatus = claimSnap.getString("status")?.trim()?.uppercase(Locale.ROOT).orEmpty()
             if (serverStatus != VenueClaimRequestStatus.PENDING.firestoreValue) {
                 throw VenueTransactionConflictException(
-                    "Klaim tidak dapat dibatalkan karena baru saja diproses Admin.",
+                    strings.conflictClaimCancelProcessedByAdmin,
                 )
             }
 
@@ -1330,9 +1395,10 @@ fun cancelVenueClaimRequest(
                 handleBusinessTransactionFailure(
                     error = error,
                     logContext = "Gagal membatalkan klaim lokasi $cleanClaimId",
-                    fallbackMessage = "Gagal membatalkan pengajuan klaim lokasi.",
+                    fallbackMessage = strings.repoFailCancelClaim,
                     onError = onError,
                     onConflict = onConflict,
+                    language = language,
                 )
             }
     } catch (error: Exception) {
@@ -1341,7 +1407,7 @@ fun cancelVenueClaimRequest(
             "Exception saat membatalkan klaim lokasi $cleanClaimId: ${error.message}",
             error,
         )
-        runOnMainThread { onError("Gagal membatalkan pengajuan klaim lokasi.") }
+        runOnMainThread { onError(strings.repoFailCancelClaim) }
     }
 }
 
@@ -1351,6 +1417,7 @@ private fun handleBusinessTransactionFailure(
     fallbackMessage: String,
     onError: (String) -> Unit,
     onConflict: ((String) -> Unit)?,
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
     val conflictMessage = extractTransactionConflictMessage(error)
     if (conflictMessage != null) {
@@ -1369,6 +1436,7 @@ private fun handleBusinessTransactionFailure(
             mapBusinessFirestoreError(
                 error = error,
                 fallbackMessage = fallbackMessage,
+                language = language,
             ),
         )
     }
@@ -1377,15 +1445,17 @@ private fun handleBusinessTransactionFailure(
 private fun mapBusinessFirestoreError(
     error: Exception,
     fallbackMessage: String,
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ): String {
+    val strings = AppStringsProvider.get(language).business
     val firestoreException = error as? FirebaseFirestoreException
     return when (firestoreException?.code) {
         FirebaseFirestoreException.Code.PERMISSION_DENIED ->
-            "Akses ditolak oleh Firestore Rules. Pastikan akun berstatus Akun Bisnis dan aturan Firestore terbaru sudah diterapkan."
+            strings.repoFirestorePermissionBusiness
         FirebaseFirestoreException.Code.UNAVAILABLE ->
-            "Koneksi ke server bermasalah. Periksa jaringan lalu coba lagi."
+            strings.repoFirestoreUnavailable
         FirebaseFirestoreException.Code.NOT_FOUND ->
-            "Data tidak ditemukan di server."
+            strings.repoFirestoreNotFound
         else -> fallbackMessage
     }
 }

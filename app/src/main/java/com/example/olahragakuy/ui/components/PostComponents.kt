@@ -15,13 +15,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -32,21 +35,26 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -72,6 +80,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -80,6 +89,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
@@ -94,6 +104,17 @@ import com.example.olahragakuy.pages.posts.FollowingFriend
 import com.example.olahragakuy.pages.posts.MAX_POST_REPORT_DETAIL_LENGTH
 import com.example.olahragakuy.pages.posts.PostReportReason
 import com.example.olahragakuy.pages.posts.PostUiModel
+import com.example.olahragakuy.pages.posts.formatCompactPostTimeFromRawLabel
+import com.example.olahragakuy.pages.posts.formatPostTopicHashtags
+import com.example.olahragakuy.pages.posts.formatTaggedFriendsSummary
+import com.example.olahragakuy.pages.posts.localizedLabel
+import com.example.olahragakuy.pages.posts.localizedPostCategoryLabel
+import com.example.olahragakuy.pages.profile.user.formatUsernameHandle
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.common
+import com.example.olahragakuy.ui.i18n.feed
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -165,6 +186,7 @@ fun StreakBanner(
     modifier: Modifier = Modifier,
     streakDaysCount: Int = 0,
 ) {
+    val feed = LocalAppStrings.current.feed
     Row(
         modifier
             .padding(horizontal = 20.dp, vertical = 10.dp)
@@ -176,7 +198,7 @@ fun StreakBanner(
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                "Pertahankan Streak anda!",
+                feed.streakBannerTitle,
                 color = Color(0xFF713000),
                 fontWeight = FontWeight.Bold,
                 fontSize = 16.sp,
@@ -201,11 +223,11 @@ fun StreakBanner(
                     containerColor = Color(0xFFE9E9E9),
                     contentColor = Color(0xFF8C3C00),
                 ),
-            ) { Text("Pergi") }
+            ) { Text(feed.streakBannerButton) }
         }
         Image(
             painterResource(R.drawable.login_wordmark),
-            "Ilustrasi olahraga bersama",
+            feed.streakBannerIllustrationDesc,
             Modifier.width(100.dp).height(120.dp),
         )
     }
@@ -217,18 +239,19 @@ fun CreatePostPromptBar(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val feed = LocalAppStrings.current.feed
     Row(
         modifier = modifier
             .fillMaxWidth()
             .background(HomeBlue)
-            .clickable(role = Role.Button, onClickLabel = "Buat postingan", onClick = onClick)
+            .clickable(role = Role.Button, onClickLabel = feed.createPostPromptClickLabel, onClick = onClick)
             .padding(20.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        HomePlaceholder("Isi avatar\ndi sini", Modifier.size(40.dp), CircleShape)
+        HomePlaceholder(feed.createPostPromptAvatarPlaceholder, Modifier.size(40.dp), CircleShape)
         Text(
-            "Apa yang anda pikirkan, $userDisplayName?",
+            feed.createPostPromptPlaceholder(userDisplayName),
             modifier = Modifier
                 .weight(1f)
                 .border(1.dp, HomeOrange, RoundedCornerShape(16.dp))
@@ -236,7 +259,50 @@ fun CreatePostPromptBar(
             color = HomeText.copy(alpha = 0.75f),
             fontSize = 12.sp,
         )
-        Text("Foto +", color = HomeOrange, fontSize = 12.sp)
+        Text(feed.createPostPromptPhotoLabel, color = HomeOrange, fontSize = 12.sp)
+    }
+}
+
+private val PostMetaMutedColor = Color(0xFF8EA4BD)
+private val PostTopicAccentColor = Color(0xFF7CB2EE)
+private val PostDividerColor = HomeBlue.copy(alpha = 0.7f)
+private val PostAvatarPalette = listOf(
+    Color(0xFF5B7CFA),
+    Color(0xFF4FC3A1),
+    Color(0xFFF2B84B),
+    Color(0xFF7FA7E8),
+)
+
+const val SHORT_TEXT_POST_MAX_LENGTH = 120
+
+data class PostCaptionTypographySpec(
+    val fontSizeSp: Float,
+    val lineHeightSp: Float,
+    val isEmphasizedTextOnly: Boolean,
+)
+
+fun isShortTextOnlyPost(caption: String, imageUrl: String?): Boolean {
+    if (!imageUrl.isNullOrBlank()) return false
+    val trimmed = caption.trim()
+    return trimmed.isNotEmpty() && trimmed.length <= SHORT_TEXT_POST_MAX_LENGTH
+}
+
+fun resolvePostCaptionTypography(
+    caption: String,
+    imageUrl: String?,
+): PostCaptionTypographySpec {
+    return if (isShortTextOnlyPost(caption = caption, imageUrl = imageUrl)) {
+        PostCaptionTypographySpec(
+            fontSizeSp = 15.5f,
+            lineHeightSp = 22f,
+            isEmphasizedTextOnly = true,
+        )
+    } else {
+        PostCaptionTypographySpec(
+            fontSizeSp = 14f,
+            lineHeightSp = 20f,
+            isEmphasizedTextOnly = false,
+        )
     }
 }
 
@@ -257,8 +323,13 @@ fun HomePostCard(
     onShareClick: (() -> Unit)? = null,
     onDeleteClick: (() -> Unit)? = null,
     onReportClick: (() -> Unit)? = null,
+    onTaggedFriendClick: ((userId: String, displayName: String) -> Unit)? = null,
 ) {
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
+    val feed = strings.feed
     var menuExpanded by remember { mutableStateOf(false) }
+    var showTaggedFriendsSheet by remember { mutableStateOf(false) }
     val showEdit = isOwnPost && (onEditClick != null)
     val showDelete = isOwnPost && (onDeleteClick != null)
     val showReport = !isOwnPost && (onReportClick != null)
@@ -266,267 +337,620 @@ fun HomePostCard(
     val hasBottomAction = showDelete || showReport
     val hasMenuActions = hasTopActions || hasBottomAction
 
+    val displayName = post.authorDisplayName.ifBlank {
+        post.authorName.ifBlank { strings.commonDefaultUserName }
+    }
+    val handleText = remember(post.authorUsername, displayName) {
+        formatUsernameHandle(
+            rawUsername = post.authorUsername.takeIf { it.isNotBlank() },
+            fallbackDisplayName = displayName,
+        )
+    }
+    val rawTimeLabel = post.compactTimeLabel.ifBlank { post.time }
+    val compactTime = remember(rawTimeLabel, language) {
+        if (rawTimeLabel.isNotBlank()) {
+            formatCompactPostTimeFromRawLabel(
+                rawLabel = rawTimeLabel,
+                language = language,
+            )
+        } else {
+            ""
+        }
+    }
+    val avatarColor = PostAvatarPalette[displayName.hashCode().mod(PostAvatarPalette.size)]
+    val topicHashtags = remember(post.category, strings) {
+        formatPostTopicHashtags(post.category, strings = strings)
+    }
+    val resolvedTaggedNames = remember(post.taggedFriends, post.taggedNames) {
+        if (post.taggedNames.isNotEmpty()) {
+            post.taggedNames
+        } else {
+            post.taggedFriends.map { it.displayName }
+        }
+    }
+    val taggedSummary = remember(resolvedTaggedNames, language) {
+        formatTaggedFriendsSummary(resolvedTaggedNames, language = language)
+    }
+    val taggedCount = remember(resolvedTaggedNames) {
+        resolvedTaggedNames.count { it.trim().isNotEmpty() }
+    }
+    val openProfileLabel = feed.openProfileClickLabel(displayName)
+
     Column(
-        modifier
+        modifier = modifier
             .fillMaxWidth()
-            .background(HomeBlue)
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .background(HomeNavy),
     ) {
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.Top,
         ) {
-            val avatarPalette = listOf(
-                Color(0xFF5B7CFA),
-                Color(0xFF4FC3A1),
-                Color(0xFFF2B84B),
-                Color(0xFF7FA7E8),
-            )
-            val avatarColor = avatarPalette[post.authorName.hashCode().mod(avatarPalette.size)]
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .then(
-                        if (onAuthorClick != null) {
-                            Modifier.clickable(
-                                role = Role.Button,
-                                onClickLabel = "Buka profil ${post.authorName}",
-                                onClick = onAuthorClick,
-                            )
-                        } else {
-                            Modifier
-                        },
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            // Kolom Kiri: Avatar penulis bulat 40.dp
+            Box(
+                modifier = Modifier.then(
+                    if (onAuthorClick != null) {
+                        Modifier.clickable(
+                            role = Role.Button,
+                            onClickLabel = openProfileLabel,
+                            onClick = onAuthorClick,
+                        )
+                    } else {
+                        Modifier
+                    },
+                ),
             ) {
                 KuyUserAvatar(
-                    name = post.authorName,
-                    size = 50.dp,
-                    fontSize = 20.sp,
+                    name = displayName,
+                    size = 40.dp,
+                    fontSize = 16.sp,
+                    photoUrl = post.authorPhotoUrl.ifBlank { null },
                     backgroundColor = avatarColor,
                 )
-                Column(Modifier.weight(1f)) {
-                    Text(post.authorName, color = HomeText, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    if (post.taggedNames.isNotEmpty()) {
-                        Text(
-                            "bersama ${post.taggedNames.joinToString()}",
-                            color = HomeText.copy(alpha = 0.8f),
-                            fontSize = 12.sp,
-                        )
-                    }
-                    if (post.category.isNotBlank()) {
-                        Text(
-                            post.category,
-                            color = HomeText.copy(alpha = 0.7f),
-                            fontSize = 11.sp,
-                        )
-                    }
-                    Text(post.time, color = HomeOrange, fontSize = 12.sp)
-                }
             }
-            Box {
-                IconButton(
-                    onClick = {
-                        if (hasMenuActions) {
-                            menuExpanded = true
-                        } else {
-                            onAction("Menu postingan belum tersedia.")
-                        }
-                    },
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            // Kolom Kanan: Header 1 baris presisi, Caption rapat, Opsi A (Topik & Tag Teman), Media, Action Bar
+            Column(modifier = Modifier.weight(1f)) {
+                // 1. Header 1 baris sejajar baseline (Display Name, @username, · waktu = 14.sp + ⋮ ramping)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.MoreVert,
-                        contentDescription = "Opsi postingan",
-                        tint = HomeText,
-                        modifier = Modifier.size(26.dp),
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .then(
+                                if (onAuthorClick != null) {
+                                    Modifier.clickable(
+                                        role = Role.Button,
+                                        onClickLabel = openProfileLabel,
+                                        onClick = onAuthorClick,
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    ) {
+                        Text(
+                            text = buildAnnotatedString {
+                                withStyle(
+                                    SpanStyle(
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = Poppins,
+                                        fontSize = 14.sp,
+                                    ),
+                                ) {
+                                    append(displayName)
+                                }
+                                append(" ")
+                                withStyle(
+                                    SpanStyle(
+                                        color = PostMetaMutedColor,
+                                        fontWeight = FontWeight.Normal,
+                                        fontFamily = Poppins,
+                                        fontSize = 14.sp,
+                                    ),
+                                ) {
+                                    append(handleText)
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .alignByBaseline(),
+                            fontSize = 14.sp,
+                            lineHeight = 18.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (compactTime.isNotBlank()) {
+                            Text(
+                                text = " · $compactTime",
+                                color = PostMetaMutedColor,
+                                fontFamily = Poppins,
+                                fontWeight = FontWeight.Normal,
+                                fontSize = 14.sp,
+                                lineHeight = 18.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.alignByBaseline(),
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(4.dp))
+
+                    Box {
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = feed.postOptionsDesc,
+                                    onClick = {
+                                        if (hasMenuActions) {
+                                            menuExpanded = true
+                                        } else {
+                                            onAction(feed.postMenuUnavailable)
+                                        }
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = feed.postOptionsDesc,
+                                tint = PostMetaMutedColor,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        if (hasMenuActions) {
+                            DropdownMenu(
+                                expanded = menuExpanded,
+                                onDismissRequest = { menuExpanded = false },
+                                containerColor = Color(0xFF16324F),
+                            ) {
+                                if (showEdit) {
+                                    DropdownMenuItem(
+                                        text = { Text(feed.menuEditPost, color = HomeText, fontFamily = Poppins) },
+                                        leadingIcon = {
+                                            Icon(Icons.Default.Edit, contentDescription = null, tint = HomeText)
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onEditClick.invoke()
+                                        },
+                                    )
+                                }
+                                if (onCopyClick != null) {
+                                    DropdownMenuItem(
+                                        text = { Text(feed.menuCopyText, color = HomeText, fontFamily = Poppins) },
+                                        leadingIcon = {
+                                            Icon(Icons.Default.ContentCopy, contentDescription = null, tint = HomeText)
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onCopyClick()
+                                        },
+                                    )
+                                }
+                                if (onShareClick != null) {
+                                    DropdownMenuItem(
+                                        text = { Text(feed.menuShare, color = HomeText, fontFamily = Poppins) },
+                                        leadingIcon = {
+                                            Icon(Icons.Default.Share, contentDescription = null, tint = HomeText)
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onShareClick()
+                                        },
+                                    )
+                                }
+                                if (hasTopActions && hasBottomAction) {
+                                    HorizontalDivider(color = Color(0xFF4A86C8).copy(alpha = 0.25f))
+                                }
+                                if (showDelete) {
+                                    val deleteRed = Color(0xFFE53935)
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = feed.menuDeletePost,
+                                                color = deleteRed,
+                                                fontFamily = Poppins,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(Icons.Default.Delete, contentDescription = null, tint = deleteRed)
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onDeleteClick.invoke()
+                                        },
+                                    )
+                                } else if (showReport) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = if (isReported) feed.menuAlreadyReported else feed.menuReportPost,
+                                                color = if (isReported) HomeText.copy(alpha = 0.55f) else HomeOrange,
+                                                fontFamily = Poppins,
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.Flag,
+                                                contentDescription = null,
+                                                tint = if (isReported) HomeText.copy(alpha = 0.55f) else HomeOrange,
+                                            )
+                                        },
+                                        enabled = !isReported,
+                                        onClick = {
+                                            menuExpanded = false
+                                            onReportClick.invoke()
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 2. Caption menempel rapat langsung di bawah Header (Adaptive Typography)
+                if (post.caption.isNotBlank()) {
+                    val captionSpec = resolvePostCaptionTypography(post.caption, post.imageUrl)
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = post.caption,
+                        color = HomeText,
+                        fontFamily = Poppins,
+                        fontSize = captionSpec.fontSizeSp.sp,
+                        lineHeight = captionSpec.lineHeightSp.sp,
                     )
                 }
-                if (hasMenuActions) {
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                        containerColor = Color(0xFF16324F),
-                    ) {
-                        if (showEdit) {
-                            DropdownMenuItem(
-                                text = { Text("Edit Caption", color = HomeText, fontFamily = Poppins) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Edit, contentDescription = null, tint = HomeText)
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    onEditClick.invoke()
-                                },
-                            )
-                        }
-                        if (onCopyClick != null) {
-                            DropdownMenuItem(
-                                text = { Text("Salin Caption", color = HomeText, fontFamily = Poppins) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.ContentCopy, contentDescription = null, tint = HomeText)
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    onCopyClick()
-                                },
-                            )
-                        }
-                        if (onShareClick != null) {
-                            DropdownMenuItem(
-                                text = { Text("Bagikan", color = HomeText, fontFamily = Poppins) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Share, contentDescription = null, tint = HomeText)
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    onShareClick()
-                                },
-                            )
-                        }
-                        if (hasTopActions && hasBottomAction) {
-                            HorizontalDivider(color = Color(0xFF4A86C8).copy(alpha = 0.25f))
-                        }
-                        if (showDelete) {
-                            val deleteRed = Color(0xFFE53935)
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "Hapus Postingan",
-                                        color = deleteRed,
-                                        fontFamily = Poppins,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Delete, contentDescription = null, tint = deleteRed)
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    onDeleteClick.invoke()
-                                },
-                            )
-                        } else if (showReport) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = if (isReported) "Sudah Dilaporkan" else "Laporkan Postingan",
-                                        color = if (isReported) HomeText.copy(alpha = 0.55f) else HomeOrange,
-                                        fontFamily = Poppins,
-                                        fontWeight = FontWeight.Medium,
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.Flag,
-                                        contentDescription = null,
-                                        tint = if (isReported) HomeText.copy(alpha = 0.55f) else HomeOrange,
-                                    )
-                                },
-                                enabled = !isReported,
-                                onClick = {
-                                    menuExpanded = false
-                                    onReportClick.invoke()
-                                },
-                            )
-                        }
+
+                // 3. Opsi A: Topik (#...) & Tag Teman kompak di bawah Caption (hilang tanpa spacer bila kosong)
+                if (topicHashtags.isNotEmpty() || taggedSummary.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(5.dp))
+                    PostMetaTagsSection(
+                        topicHashtags = topicHashtags,
+                        taggedSummary = taggedSummary,
+                        taggedCount = taggedCount,
+                        onTaggedClick = { showTaggedFriendsSheet = true },
+                    )
+                }
+
+                // 4. Media / Foto Postingan (Rounded 12.dp + border 0.8.dp HomeBlue + max 360.dp)
+                if (!post.imageUrl.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val mediaShape = RoundedCornerShape(12.dp)
+                    val mediaModifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 180.dp, max = 360.dp)
+                        .clip(mediaShape)
+                        .border(0.8.dp, HomeBlue, mediaShape)
+                    val photoDesc = feed.postPhotoDesc(displayName)
+
+                    if (preparedImage != null) {
+                        Image(
+                            painter = preparedImage,
+                            contentDescription = photoDesc,
+                            contentScale = ContentScale.Crop,
+                            modifier = mediaModifier,
+                        )
+                    } else {
+                        SubcomposeAsyncImage(
+                            model = post.imageUrl,
+                            contentDescription = photoDesc,
+                            contentScale = ContentScale.Crop,
+                            modifier = mediaModifier,
+                            loading = {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(200.dp)
+                                        .background(HomeBlue.copy(alpha = 0.35f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    CircularProgressIndicator(color = HomeOrange, modifier = Modifier.size(28.dp))
+                                }
+                            },
+                            error = {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(180.dp)
+                                        .background(HomeBlue.copy(alpha = 0.35f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(feed.postPhotoLoadFailed, color = PostMetaMutedColor, fontSize = 12.sp)
+                                }
+                            },
+                        )
                     }
+                }
+
+                // 5. Action Bar kompak ala X (Komentar, Like, Share)
+                Spacer(modifier = Modifier.height(6.dp))
+                val mutedActionTint = HomeText.copy(alpha = 0.7f)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                ) {
+                    PostStatButton(
+                        iconRes = R.drawable.ic_comment,
+                        contentDescription = feed.actionCommentDesc,
+                        count = post.commentsCount,
+                        iconTint = mutedActionTint,
+                        textColor = mutedActionTint,
+                        onClick = onCommentClick,
+                    )
+                    PostStatButton(
+                        iconRes = if (isLiked) R.drawable.ic_likes else R.drawable.ic_like,
+                        contentDescription = feed.actionLikeDesc,
+                        count = post.likesCount,
+                        iconTint = if (isLiked) HomeOrange else mutedActionTint,
+                        textColor = if (isLiked) HomeOrange else mutedActionTint,
+                        onClick = {
+                            if (onLikeClick != null) onLikeClick()
+                            else onAction(feed.actionLikeUnavailable)
+                        },
+                    )
+                    PostStatButton(
+                        iconRes = R.drawable.ic_share,
+                        contentDescription = feed.actionShareDesc,
+                        count = post.sharesCount,
+                        iconTint = mutedActionTint,
+                        textColor = mutedActionTint,
+                        onClick = {
+                            if (onShareClick != null) onShareClick()
+                            else onAction(feed.actionShareUnavailable)
+                        },
+                    )
                 }
             }
         }
-        Text(post.caption, color = HomeText, fontSize = 14.sp)
-        if (post.imageUrl != null && preparedImage != null) {
-            Image(
-                painter = preparedImage,
-                contentDescription = "Foto postingan oleh ${post.authorName}",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxWidth().aspectRatio(1.28f)
-                    .clip(RoundedCornerShape(24.dp)),
+
+        HorizontalDivider(
+            thickness = 0.8.dp,
+            color = PostDividerColor,
+        )
+    }
+
+    if (showTaggedFriendsSheet && taggedSummary.isNotEmpty()) {
+        PostTaggedFriendsBottomSheet(
+            taggedFriends = post.taggedFriends,
+            taggedNames = post.taggedNames,
+            onDismiss = { showTaggedFriendsSheet = false },
+            onFriendClick = onTaggedFriendClick,
+        )
+    }
+}
+
+/**
+ * Baris kompak Opsi A untuk Topik (`#...`) dan ringkasan Tag Teman di bawah Caption.
+ * Reusable untuk `HomePostCard` maupun `ProfilePostXItem`.
+ */
+@Composable
+fun PostMetaTagsSection(
+    topicHashtags: String,
+    taggedSummary: String,
+    taggedCount: Int,
+    onTaggedClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val feed = LocalAppStrings.current.feed
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        if (topicHashtags.isNotEmpty()) {
+            Text(
+                text = topicHashtags,
+                color = PostTopicAccentColor,
+                fontFamily = Poppins,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
-        } else if (post.imageUrl != null) {
-            SubcomposeAsyncImage(
-                model = post.imageUrl,
-                contentDescription = "Foto postingan oleh ${post.authorName}",
-                contentScale = ContentScale.Fit,
+        }
+        if (taggedSummary.isNotEmpty()) {
+            Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1.28f)
-                    .clip(RoundedCornerShape(24.dp)),
-                loading = {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = HomeOrange)
-                    }
-                },
-                error = {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("Foto gagal dimuat", color = HomeText)
-                    }
-                },
-            )
-        }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            PostStatButton(
-                iconRes = if (isLiked) R.drawable.ic_likes else R.drawable.ic_like,
-                contentDescription = "Suka",
-                count = post.likesCount,
-                fontSize = 14.sp,
-                iconTint = if (isLiked) HomeOrange else HomeText,
-                onClick = {
-                    if (onLikeClick != null) onLikeClick()
-                    else onAction("Fitur suka belum tersedia.")
-                },
-            )
-            PostStatButton(
-                iconRes = R.drawable.ic_comment,
-                contentDescription = "Komentar",
-                count = post.commentsCount,
-                onClick = onCommentClick,
-            )
-            PostStatButton(
-                iconRes = R.drawable.ic_share,
-                contentDescription = "Bagikan",
-                count = post.sharesCount,
-                onClick = { onAction("Fitur bagikan belum tersedia.") },
-            )
-        }
-        if (post.likedByNames.isNotEmpty()) {
-            LikedBySummaryRow(likedByNames = post.likedByNames)
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = feed.viewTaggedFriendsClickLabel,
+                        onClick = onTaggedClick,
+                    )
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(
+                    imageVector = if (taggedCount > 1) Icons.Rounded.Group else Icons.Rounded.PersonOutline,
+                    contentDescription = feed.taggedFriendsDesc,
+                    tint = PostMetaMutedColor,
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = taggedSummary,
+                    color = PostMetaMutedColor,
+                    fontFamily = Poppins,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
 
+/**
+ * ModalBottomSheet dark navy yang menampilkan daftar lengkap teman yang ditandai pada postingan.
+ * Reusable untuk `HomePostCard` dan `ProfileFeedContent`.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LikedBySummaryRow(likedByNames: List<String>) {
-    val avatarColors = listOf(Color(0xFF4FC3A1), Color(0xFFF2B84B), Color(0xFF5B7CFA))
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.padding(start = 8.dp),
+fun PostTaggedFriendsBottomSheet(
+    taggedFriends: List<FollowingFriend>,
+    taggedNames: List<String>,
+    onDismiss: () -> Unit,
+    onFriendClick: ((userId: String, displayName: String) -> Unit)? = null,
+) {
+    val feed = LocalAppStrings.current.feed
+    val displayFriends = remember(taggedFriends, taggedNames) {
+        val fromModels = taggedFriends
+            .map { it.copy(displayName = it.displayName.trim()) }
+            .filter { it.displayName.isNotEmpty() }
+            .distinctBy { it.uid.ifBlank { it.displayName.lowercase() } }
+        val knownNames = fromModels.map { it.displayName.lowercase() }.toSet()
+        val fallbackLegacy = taggedNames
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it.lowercase() !in knownNames }
+            .distinctBy { it.lowercase() }
+            .map { name -> FollowingFriend(uid = "", displayName = name) }
+        fromModels + fallbackLegacy
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = HomeNavy,
+        contentColor = HomeText,
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(color = Color.White.copy(alpha = 0.28f))
+        },
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
-            likedByNames.take(2).forEachIndexed { index, name ->
-                KuyUserAvatar(
-                    name = name,
-                    size = 18.dp,
-                    fontSize = 9.sp,
-                    backgroundColor = avatarColors[index % avatarColors.size],
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(bottom = 20.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = feed.taggedFriendsSheetTitle,
+                    color = Color.White,
+                    fontFamily = Poppins,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 16.sp,
                 )
+                if (displayFriends.isNotEmpty()) {
+                    Text(
+                        text = feed.taggedFriendsCountLabel(displayFriends.size),
+                        color = PostMetaMutedColor,
+                        fontFamily = Poppins,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+
+            HorizontalDivider(
+                thickness = 0.8.dp,
+                color = PostDividerColor,
+                modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),
+            )
+
+            if (displayFriends.isEmpty()) {
+                Text(
+                    text = feed.taggedFriendsEmpty,
+                    color = PostMetaMutedColor,
+                    fontFamily = Poppins,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp),
+                ) {
+                    items(
+                        items = displayFriends,
+                        key = { friend -> friend.uid.ifBlank { "name:${friend.displayName.lowercase()}" } },
+                    ) { friend ->
+                        val canOpenProfile = friend.uid.isNotBlank() && onFriendClick != null
+                        val avatarColor = PostAvatarPalette[friend.displayName.hashCode().mod(PostAvatarPalette.size)]
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (canOpenProfile) {
+                                        Modifier.clickable(
+                                            role = Role.Button,
+                                            onClickLabel = feed.openProfileClickLabel(friend.displayName),
+                                            onClick = {
+                                                onDismiss()
+                                                onFriendClick.invoke(friend.uid, friend.displayName)
+                                            },
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .padding(horizontal = 20.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            KuyUserAvatar(
+                                name = friend.displayName,
+                                size = 40.dp,
+                                fontSize = 16.sp,
+                                photoUrl = friend.photoUrl,
+                                backgroundColor = avatarColor,
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = friend.displayName,
+                                    color = Color.White,
+                                    fontFamily = Poppins,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (friend.username.isNotBlank()) {
+                                    Text(
+                                        text = formatUsernameHandle(
+                                            rawUsername = friend.username,
+                                            fallbackDisplayName = friend.displayName,
+                                        ),
+                                        color = PostMetaMutedColor,
+                                        fontFamily = Poppins,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            if (canOpenProfile) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = PostMetaMutedColor,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
-        Text(
-            text = buildAnnotatedString {
-                append("disukai oleh ")
-                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                    append(likedByNames.take(3).joinToString(", "))
-                }
-            },
-            color = HomeText,
-            fontSize = 10.sp,
-        )
     }
 }
 
@@ -536,22 +960,31 @@ private fun PostStatButton(
     contentDescription: String,
     count: Long,
     fontSize: TextUnit = 12.sp,
-    iconTint: Color = HomeText,
+    iconTint: Color = HomeText.copy(alpha = 0.7f),
+    textColor: Color = HomeText.copy(alpha = 0.7f),
     onClick: () -> Unit,
 ) {
-    TextButton(onClick = onClick) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = contentDescription,
-                tint = iconTint,
-                modifier = Modifier.size(20.dp),
-            )
-            Text("$count", color = HomeText, fontSize = fontSize)
-        }
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = contentDescription,
+            tint = iconTint,
+            modifier = Modifier.size(19.dp),
+        )
+        Text(
+            text = count.toString(),
+            color = textColor,
+            fontFamily = Poppins,
+            fontSize = fontSize,
+            maxLines = 1,
+        )
     }
 }
 
@@ -563,18 +996,20 @@ fun SelectedPhotoSection(
     onRemovePhoto: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
+    val feed = strings.feed
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            "Foto yang dipilih",
+            feed.selectedPhotoTitle,
             color = HomeText,
             style = MaterialTheme.typography.titleSmall,
         )
         AsyncImage(
             model = uri,
-            contentDescription = "Preview foto postingan",
+            contentDescription = feed.selectedPhotoPreviewDesc,
             contentScale = ContentScale.Fit,
             modifier = Modifier
                 .fillMaxWidth()
@@ -587,14 +1022,14 @@ fun SelectedPhotoSection(
             horizontalArrangement = Arrangement.End,
         ) {
             TextButton(enabled = enabled, onClick = onChangePhoto) {
-                Text("Ganti Foto", color = HomeText)
+                Text(feed.changePhotoButton, color = HomeText)
             }
             TextButton(enabled = enabled, onClick = onRemovePhoto) {
-                Text("Hapus", color = HomeOrange)
+                Text(strings.common.delete, color = HomeOrange)
             }
         }
         Text(
-            "Foto akan diunggah saat kamu menekan Posting.",
+            feed.selectedPhotoUploadHint,
             color = HomeText.copy(alpha = 0.7f),
             style = MaterialTheme.typography.bodySmall,
         )
@@ -608,8 +1043,9 @@ fun TaggedFriendsRow(
     onRemove: (FollowingFriend) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val feed = LocalAppStrings.current.feed
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Bersama", color = HomeText, style = MaterialTheme.typography.titleSmall)
+        Text(feed.taggedWithLabel, color = HomeText, style = MaterialTheme.typography.titleSmall)
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -716,12 +1152,14 @@ fun PostCategoryInputSection(
     onToggleQuickTag: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
+    val feed = strings.feed
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            "Topik / Kata Kunci Pencarian",
+            feed.topicInputTitle,
             color = HomeText,
             style = MaterialTheme.typography.titleSmall,
         )
@@ -731,7 +1169,7 @@ fun PostCategoryInputSection(
             enabled = enabled,
             singleLine = true,
             placeholder = {
-                Text("Misal: Makanan Sehat, Foto Orang, Bulking...", fontSize = 11.sp)
+                Text(feed.topicInputPlaceholder, fontSize = 11.sp)
             },
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
@@ -764,7 +1202,7 @@ fun PostCategoryInputSection(
                     contentColor = HomeText,
                 ) {
                     Text(
-                        tag,
+                        localizedPostCategoryLabel(tag, strings),
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         fontSize = 11.sp,
                     )
@@ -780,8 +1218,9 @@ fun KuyPostSearchBar(
     onQueryChange: (String) -> Unit,
     onSearch: () -> Unit,
     modifier: Modifier = Modifier,
-    placeholder: String = "Cari..",
+    placeholder: String = LocalAppStrings.current.feed.searchBarPlaceholder,
 ) {
+    val feed = LocalAppStrings.current.feed
     BasicTextField(
         value = query,
         onValueChange = onQueryChange,
@@ -830,7 +1269,7 @@ fun KuyPostSearchBar(
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_baseline_search),
-                            contentDescription = "Cari postingan",
+                            contentDescription = feed.searchPostsDesc,
                             tint = Color.White,
                             modifier = Modifier.size(24.dp),
                         )
@@ -849,6 +1288,8 @@ fun ReportPostDialog(
     onDismiss: () -> Unit,
     onSubmit: (PostReportReason, String) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
+    val feed = strings.feed
     var selectedReason by remember { mutableStateOf<PostReportReason?>(null) }
     var detail by remember { mutableStateOf("") }
     val requiresDetail = selectedReason == PostReportReason.OTHER
@@ -873,7 +1314,7 @@ fun ReportPostDialog(
                     modifier = Modifier.size(22.dp),
                 )
                 Text(
-                    text = "Laporkan Postingan",
+                    text = feed.reportSheetTitle,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
@@ -888,7 +1329,7 @@ fun ReportPostDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "Pilih alasan melaporkan postingan dari $authorName. Laporanmu bersifat rahasia.",
+                    text = feed.reportDialogDescription(authorName),
                     fontFamily = Poppins,
                     fontSize = 12.sp,
                     color = HomeText.copy(alpha = 0.8f),
@@ -928,7 +1369,7 @@ fun ReportPostDialog(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = reason.label,
+                                text = reason.localizedLabel(strings),
                                 fontFamily = Poppins,
                                 fontSize = 13.sp,
                                 color = if (selected) HomeText else HomeText.copy(alpha = 0.9f),
@@ -948,9 +1389,9 @@ fun ReportPostDialog(
                     label = {
                         Text(
                             text = if (requiresDetail) {
-                                "Jelaskan alasan laporan *"
+                                feed.reportDetailRequiredLabel
                             } else {
-                                "Catatan tambahan (opsional)"
+                                feed.reportDetailOptionalLabel
                             },
                             fontFamily = Poppins,
                             fontSize = 12.sp,
@@ -1001,7 +1442,7 @@ fun ReportPostDialog(
                     )
                 } else {
                     Text(
-                        text = "Kirim Laporan",
+                        text = feed.reportSubmitButton,
                         color = if (canSubmit) HomeOrange else HomeText.copy(alpha = 0.4f),
                         fontFamily = Poppins,
                         fontWeight = FontWeight.SemiBold,
@@ -1015,7 +1456,7 @@ fun ReportPostDialog(
                 onClick = onDismiss,
             ) {
                 Text(
-                    text = "Batal",
+                    text = strings.common.cancel,
                     color = HomeText.copy(alpha = 0.8f),
                     fontFamily = Poppins,
                 )
@@ -1024,10 +1465,201 @@ fun ReportPostDialog(
     )
 }
 
+@Preview(name = "HomePostCard Gaya X (Opsi A)", showBackground = true, widthDp = 393, heightDp = 900)
+@Composable
+private fun HomePostCardXStylePreview() {
+    OlahragaKuyTheme {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(HomeNavy),
+        ) {
+            // 1. Contoh post text-only singkat (Adaptive Typography 15.5.sp / 22.sp)
+            HomePostCard(
+                post = PostUiModel(
+                    id = "preview-x-1",
+                    authorId = "uid-1",
+                    authorName = "Raka Pratama",
+                    authorDisplayName = "Raka Pratama",
+                    authorUsername = "raka.lari",
+                    time = "12 menit yang lalu",
+                    compactTimeLabel = "12m",
+                    caption = "Lari santai 3 km sore ini, ritme pelan saja yang penting konsisten!",
+                    category = "Lari",
+                    taggedNames = listOf("Evan"),
+                    taggedFriends = listOf(FollowingFriend("u-evan", "Evan", username = "evan_run")),
+                    likesCount = 8L,
+                    commentsCount = 3L,
+                    sharesCount = 1L,
+                ),
+                isLiked = true,
+                onAction = {},
+                onCommentClick = {},
+                onLikeClick = {},
+                onShareClick = {},
+                onTaggedFriendClick = { _, _ -> },
+            )
+            // 2. Contoh post bergambar (caption standar 14.sp / 20.sp + media)
+            HomePostCard(
+                post = PostUiModel(
+                    id = "preview-x-2",
+                    authorId = "uid-2",
+                    authorName = "Budi Siregar",
+                    authorDisplayName = "Budi Siregar",
+                    authorUsername = "budi_sehat",
+                    time = "4 Des",
+                    compactTimeLabel = "4 Des",
+                    caption = "Olahraga bareng pagi ini seru banget, semua semangat sampai akhir sesi!",
+                    imageUrl = "preview://local-photo",
+                    category = "Foto Orang, Kardio",
+                    taggedNames = listOf("Evan", "Farel", "Nadia", "Bima", "Dina"),
+                    taggedFriends = listOf(
+                        FollowingFriend("u-evan", "Evan", username = "evan_run"),
+                        FollowingFriend("u-farel", "Farel", username = "farel.fit"),
+                        FollowingFriend("u-nadia", "Nadia", username = "nadia_k"),
+                        FollowingFriend("u-bima", "Bima", username = "bima_gym"),
+                        FollowingFriend("u-dina", "Dina", username = "dina.yoga"),
+                    ),
+                    likesCount = 19L,
+                    commentsCount = 5L,
+                    sharesCount = 2L,
+                ),
+                preparedImage = ColorPainter(HomeBlue),
+                onAction = {},
+                onCommentClick = {},
+                onLikeClick = {},
+                onTaggedFriendClick = { _, _ -> },
+            )
+            // 3. Contoh post text-only panjang (> 120 karakter, kembali ke 14.sp / 20.sp)
+            HomePostCard(
+                post = PostUiModel(
+                    id = "preview-x-3",
+                    authorId = "uid-3",
+                    authorName = "Nadia Kusuma",
+                    authorDisplayName = "Nadia Kusuma",
+                    authorUsername = "nadia_fit",
+                    time = "2 jam yang lalu",
+                    compactTimeLabel = "2j",
+                    caption = "Hari ini mulai kebiasaan baru: pemanasan 10 menit, jalan cepat 25 menit, lalu pendinginan dan stretching ringan supaya otot tetap nyaman sepanjang minggu.",
+                    likesCount = 4L,
+                    commentsCount = 1L,
+                ),
+                onAction = {},
+                onCommentClick = {},
+                onLikeClick = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "HomePostCard Gaya X (EN)", showBackground = true, widthDp = 393, heightDp = 900)
+@Composable
+private fun HomePostCardXStyleEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(HomeNavy),
+        ) {
+            HomePostCard(
+                post = PostUiModel(
+                    id = "preview-en-1",
+                    authorId = "uid-1",
+                    authorName = "Raka Pratama",
+                    authorDisplayName = "Raka Pratama",
+                    authorUsername = "raka.lari",
+                    time = "Baru saja",
+                    compactTimeLabel = "Baru",
+                    caption = "Easy 3 km jog this afternoon, slow pace and staying consistent!",
+                    category = "Olahraga Pagi",
+                    taggedNames = listOf("Evan"),
+                    taggedFriends = listOf(FollowingFriend("u-evan", "Evan", username = "evan_run")),
+                    likesCount = 8L,
+                    commentsCount = 3L,
+                    sharesCount = 1L,
+                ),
+                isLiked = true,
+                onAction = {},
+                onCommentClick = {},
+                onLikeClick = {},
+                onShareClick = {},
+                onTaggedFriendClick = { _, _ -> },
+            )
+            HomePostCard(
+                post = PostUiModel(
+                    id = "preview-en-2",
+                    authorId = "uid-2",
+                    authorName = "Budi Siregar",
+                    authorDisplayName = "Budi Siregar",
+                    authorUsername = "budi_sehat",
+                    time = "4 Des",
+                    compactTimeLabel = "4 Des",
+                    caption = "Morning workout session with friends was awesome, everyone kept going!",
+                    imageUrl = "preview://local-photo",
+                    category = "Foto Orang, Kardio",
+                    taggedNames = listOf("Evan", "Farel", "Nadia", "Bima", "Dina"),
+                    taggedFriends = listOf(
+                        FollowingFriend("u-evan", "Evan", username = "evan_run"),
+                        FollowingFriend("u-farel", "Farel", username = "farel.fit"),
+                        FollowingFriend("u-nadia", "Nadia", username = "nadia_k"),
+                        FollowingFriend("u-bima", "Bima", username = "bima_gym"),
+                        FollowingFriend("u-dina", "Dina", username = "dina.yoga"),
+                    ),
+                    likesCount = 19L,
+                    commentsCount = 5L,
+                    sharesCount = 2L,
+                ),
+                preparedImage = ColorPainter(HomeBlue),
+                onAction = {},
+                onCommentClick = {},
+                onLikeClick = {},
+                onTaggedFriendClick = { _, _ -> },
+            )
+            HomePostCard(
+                post = PostUiModel(
+                    id = "preview-en-3",
+                    authorId = "uid-3",
+                    authorName = "Nadia Kusuma",
+                    authorDisplayName = "Nadia Kusuma",
+                    authorUsername = "nadia_fit",
+                    time = "2 jam yang lalu",
+                    compactTimeLabel = "2j",
+                    caption = "Starting a new habit today: 10 minutes warm-up, 25 minutes brisk walk, then light cool-down stretches so muscles stay comfortable all week.",
+                    likesCount = 4L,
+                    commentsCount = 1L,
+                ),
+                onAction = {},
+                onCommentClick = {},
+                onLikeClick = {},
+            )
+        }
+    }
+}
+
 @Preview(name = "Dialog Laporkan Postingan", showBackground = true, widthDp = 393, heightDp = 700)
 @Composable
 private fun ReportPostDialogPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(HomeNavy),
+        ) {
+            ReportPostDialog(
+                authorName = "SayurOlahraga",
+                submitting = false,
+                errorMessage = null,
+                onDismiss = {},
+                onSubmit = { _, _ -> },
+            )
+        }
+    }
+}
+
+@Preview(name = "Report Post Dialog (EN)", showBackground = true, widthDp = 393, heightDp = 700)
+@Composable
+private fun ReportPostDialogEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
         Box(
             modifier = Modifier
                 .fillMaxSize()

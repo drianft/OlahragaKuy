@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -57,7 +56,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.olahragakuy.ui.components.KuyBackButton
+import com.example.olahragakuy.pages.venuefinder.localizedVenueCategoryLabel
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.business
+import com.example.olahragakuy.ui.i18n.businessClaimModeration
+import com.example.olahragakuy.ui.i18n.common
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -84,49 +91,58 @@ internal data class HistoryBadgeStyle(
     val color: Color,
 )
 
-internal fun historyBadgeStyleFor(action: VenueHistoryAction): HistoryBadgeStyle = when (action) {
-    VenueHistoryAction.CREATED -> HistoryBadgeStyle(
-        label = "Ditambahkan Admin (Aktif)",
-        color = BadgeApprovedGreen,
-    )
-    VenueHistoryAction.SUBMITTED -> HistoryBadgeStyle(
-        label = "Diajukan (Menunggu ACC)",
-        color = BadgeSubmittedAmber,
-    )
-    VenueHistoryAction.EDITED -> HistoryBadgeStyle(
-        label = "Diedit (Menunggu ACC Ulang)",
-        color = BadgeEditedOrange,
-    )
-    VenueHistoryAction.APPROVED -> HistoryBadgeStyle(
-        label = "Disetujui Admin",
-        color = BadgeApprovedGreen,
-    )
-    VenueHistoryAction.REJECTED -> HistoryBadgeStyle(
-        label = "Ditolak Admin",
-        color = BadgeRejectedRed,
-    )
-    VenueHistoryAction.CANCELLED -> HistoryBadgeStyle(
-        label = "Pengajuan Dibatalkan",
-        color = BadgeCancelledGray,
-    )
-    VenueHistoryAction.DELETED -> HistoryBadgeStyle(
-        label = "Lokasi Dihapus",
-        color = BadgeDeletedMutedRed,
-    )
-    VenueHistoryAction.CLAIMED -> HistoryBadgeStyle(
-        label = "Lokasi Diklaim Bisnis",
-        color = BadgeApprovedGreen,
-    )
+internal fun historyBadgeStyleFor(
+    action: VenueHistoryAction,
+    language: AppLanguage = AppLanguage.ID,
+): HistoryBadgeStyle {
+    val strings = AppStringsProvider.get(language).business
+    return when (action) {
+        VenueHistoryAction.CREATED -> HistoryBadgeStyle(
+            label = strings.historyBadgeCreated,
+            color = BadgeApprovedGreen,
+        )
+        VenueHistoryAction.SUBMITTED -> HistoryBadgeStyle(
+            label = strings.historyBadgeSubmitted,
+            color = BadgeSubmittedAmber,
+        )
+        VenueHistoryAction.EDITED -> HistoryBadgeStyle(
+            label = strings.historyBadgeEdited,
+            color = BadgeEditedOrange,
+        )
+        VenueHistoryAction.APPROVED -> HistoryBadgeStyle(
+            label = strings.historyBadgeApproved,
+            color = BadgeApprovedGreen,
+        )
+        VenueHistoryAction.REJECTED -> HistoryBadgeStyle(
+            label = strings.historyBadgeRejected,
+            color = BadgeRejectedRed,
+        )
+        VenueHistoryAction.CANCELLED -> HistoryBadgeStyle(
+            label = strings.historyBadgeCancelled,
+            color = BadgeCancelledGray,
+        )
+        VenueHistoryAction.DELETED -> HistoryBadgeStyle(
+            label = strings.historyBadgeDeleted,
+            color = BadgeDeletedMutedRed,
+        )
+        VenueHistoryAction.CLAIMED -> HistoryBadgeStyle(
+            label = strings.historyBadgeClaimed,
+            color = BadgeApprovedGreen,
+        )
+    }
 }
 
-internal fun historyBadgeStyleFor(item: VenueHistoryItem): HistoryBadgeStyle =
+internal fun historyBadgeStyleFor(
+    item: VenueHistoryItem,
+    language: AppLanguage = AppLanguage.ID,
+): HistoryBadgeStyle =
     if (isAdminDirectEditHistory(item)) {
         HistoryBadgeStyle(
-            label = "Diedit Admin (Aktif)",
+            label = AppStringsProvider.get(language).business.historyBadgeAdminDirectEdit,
             color = BadgeAdminEditedSkyBlue,
         )
     } else {
-        historyBadgeStyleFor(item.action)
+        historyBadgeStyleFor(item.action, language = language)
     }
 
 /**
@@ -145,6 +161,8 @@ fun BusinessHistoryScreen(
     onRetry: () -> Unit = {},
     isAdmin: Boolean = false,
 ) {
+    val strings = LocalAppStrings.current
+    val historyStrings = strings.businessClaimModeration
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedStatusFilter by rememberSaveable { mutableStateOf(VenueHistoryStatusFilter.ALL) }
 
@@ -168,125 +186,128 @@ fun BusinessHistoryScreen(
         modifier = modifier
             .fillMaxSize()
             .background(HomeNavy)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp),
+            .navigationBarsPadding(),
     ) {
-        Spacer(Modifier.height(14.dp))
-
-        KuyBackButton(onClick = onBack)
-
-        Spacer(Modifier.height(18.dp))
-
-        Text(
-            text = if (isAdmin) "History Moderasi" else "History Pengajuan",
-            color = Color.White,
-            fontFamily = Poppins,
-            fontWeight = FontWeight.Bold,
-            fontSize = 24.sp,
-        )
-        Text(
-            text = when {
-                histories.isEmpty() && isAdmin ->
-                    "Seluruh aktivitas moderasi, persetujuan, dan perubahan lokasi tercatat di sini."
-                histories.isEmpty() ->
-                    "Seluruh aktivitas pengajuan dan persetujuan lokasi tercatat di sini."
-                hasActiveFilter ->
-                    "Menampilkan ${displayedHistories.size} dari ${histories.size} catatan aktivitas"
-                else ->
-                    "${displayedHistories.size} catatan aktivitas lokasi"
+        KuySubScreenTopBar(
+            title = if (isAdmin) {
+                strings.business.hubModerationHistoryTitle
+            } else {
+                strings.business.hubSubmissionHistoryTitle
             },
-            color = HomeText.copy(alpha = 0.78f),
-            fontFamily = Poppins,
-            fontSize = 13.sp,
+            onBackClick = onBack,
+            containerColor = HomeNavy,
+            showDivider = true,
         )
 
-        if (isAdmin) {
-            Spacer(Modifier.height(14.dp))
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+        ) {
+            Spacer(Modifier.height(16.dp))
 
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                singleLine = true,
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = HomeOrange,
-                        modifier = Modifier.size(20.dp),
+            Text(
+                text = when {
+                    histories.isEmpty() && isAdmin -> historyStrings.historySubtitleEmptyAdmin
+                    histories.isEmpty() -> historyStrings.historySubtitleEmptyBusiness
+                    hasActiveFilter -> historyStrings.formatHistoryFilteredCount(
+                        shown = displayedHistories.size,
+                        total = histories.size,
                     )
+                    else -> historyStrings.formatHistoryCount(displayedHistories.size)
                 },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Hapus pencarian",
-                                tint = HomeText.copy(alpha = 0.75f),
-                                modifier = Modifier.size(18.dp),
+                color = HomeText.copy(alpha = 0.78f),
+                fontFamily = Poppins,
+                fontSize = 13.sp,
+            )
+
+            if (isAdmin) {
+                Spacer(Modifier.height(14.dp))
+
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    singleLine = true,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = HomeOrange,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = historyStrings.historyClearSearchContentDescription,
+                                    tint = HomeText.copy(alpha = 0.75f),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    },
+                    placeholder = {
+                        Text(
+                            text = historyStrings.historySearchPlaceholder,
+                            color = KuyText.copy(alpha = 0.45f),
+                            fontFamily = Poppins,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    textStyle = TextStyle(
+                        color = Color.White,
+                        fontFamily = Poppins,
+                        fontSize = 13.5.sp,
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = HomeOrange,
+                        unfocusedBorderColor = HomeBlue,
+                        focusedContainerColor = KuyNavy.copy(alpha = 0.85f),
+                        unfocusedContainerColor = KuyNavy.copy(alpha = 0.68f),
+                        cursorColor = HomeOrange,
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Spacer(Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    VenueHistoryStatusFilter.entries.forEach { filterOption ->
+                        val isSelected = selectedStatusFilter == filterOption
+                        Surface(
+                            onClick = { selectedStatusFilter = filterOption },
+                            shape = RoundedCornerShape(50),
+                            color = if (isSelected) HomeOrange else KuyNavy.copy(alpha = 0.72f),
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (isSelected) HomeOrange else HomeBlue,
+                            ),
+                        ) {
+                            Text(
+                                text = filterOption.localizedLabel(strings),
+                                color = if (isSelected) Color.White else HomeText.copy(alpha = 0.85f),
+                                fontFamily = Poppins,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                             )
                         }
                     }
-                },
-                placeholder = {
-                    Text(
-                        text = "Cari nama lokasi, kategori, aktor...",
-                        color = KuyText.copy(alpha = 0.45f),
-                        fontFamily = Poppins,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                textStyle = TextStyle(
-                    color = Color.White,
-                    fontFamily = Poppins,
-                    fontSize = 13.5.sp,
-                ),
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = HomeOrange,
-                    unfocusedBorderColor = HomeBlue,
-                    focusedContainerColor = KuyNavy.copy(alpha = 0.85f),
-                    unfocusedContainerColor = KuyNavy.copy(alpha = 0.68f),
-                    cursorColor = HomeOrange,
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Spacer(Modifier.height(12.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                VenueHistoryStatusFilter.entries.forEach { filterOption ->
-                    val isSelected = selectedStatusFilter == filterOption
-                    Surface(
-                        onClick = { selectedStatusFilter = filterOption },
-                        shape = RoundedCornerShape(50),
-                        color = if (isSelected) HomeOrange else KuyNavy.copy(alpha = 0.72f),
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = if (isSelected) HomeOrange else HomeBlue,
-                        ),
-                    ) {
-                        Text(
-                            text = filterOption.label,
-                            color = if (isSelected) Color.White else HomeText.copy(alpha = 0.85f),
-                            fontFamily = Poppins,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                        )
-                    }
                 }
             }
-        }
 
         Spacer(Modifier.height(16.dp))
 
@@ -350,6 +371,7 @@ fun BusinessHistoryScreen(
                 }
             }
         }
+        }
     }
 }
 
@@ -358,7 +380,13 @@ private fun VenueHistoryCard(
     item: VenueHistoryItem,
     modifier: Modifier = Modifier,
 ) {
-    val badge = remember(item.action, item.note) { historyBadgeStyleFor(item) }
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
+    val badge = remember(item.action, item.note, language) {
+        historyBadgeStyleFor(item, language = language)
+    }
+    val localizedCategory = localizedVenueCategoryLabel(item.sportCategory, strings)
+    val localizedNote = localizedVenueHistoryNote(item.note, strings)
 
     Column(
         modifier = modifier
@@ -392,7 +420,7 @@ private fun VenueHistoryCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = item.sportCategory,
+                    text = localizedCategory,
                     color = HomeOrange,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
@@ -416,7 +444,7 @@ private fun VenueHistoryCard(
             )
         }
 
-        if (item.note.isNotBlank()) {
+        if (localizedNote.isNotBlank()) {
             val isRejectionNote = item.action == VenueHistoryAction.REJECTED
             Surface(
                 shape = RoundedCornerShape(12.dp),
@@ -436,7 +464,11 @@ private fun VenueHistoryCard(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = if (isRejectionNote) "Alasan Admin: ${item.note}" else item.note,
+                    text = if (isRejectionNote) {
+                        strings.businessClaimModeration.formatHistoryAdminReason(localizedNote)
+                    } else {
+                        localizedNote
+                    },
                     color = if (isRejectionNote) KuyError else HomeText.copy(alpha = 0.86f),
                     fontFamily = Poppins,
                     fontSize = 12.sp,
@@ -485,7 +517,7 @@ private fun VenueHistoryCard(
                     modifier = Modifier.size(14.dp),
                 )
                 Text(
-                    text = formatIndonesianDateTime(item.createdAtMillis),
+                    text = formatIndonesianDateTime(item.createdAtMillis, language = language),
                     color = KuyText.copy(alpha = 0.72f),
                     fontFamily = Poppins,
                     fontSize = 11.sp,
@@ -500,6 +532,7 @@ private fun HistoryEmptyState(
     isAdmin: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val historyStrings = LocalAppStrings.current.businessClaimModeration
     Column(
         modifier = modifier.padding(horizontal = 24.dp),
         verticalArrangement = Arrangement.Center,
@@ -521,7 +554,11 @@ private fun HistoryEmptyState(
         }
         Spacer(Modifier.height(14.dp))
         Text(
-            text = if (isAdmin) "Belum Ada Riwayat Moderasi" else "Belum Ada Riwayat Pengajuan",
+            text = if (isAdmin) {
+                historyStrings.historyEmptyTitleAdmin
+            } else {
+                historyStrings.historyEmptyTitleBusiness
+            },
             color = Color.White,
             fontFamily = Poppins,
             fontWeight = FontWeight.Bold,
@@ -531,9 +568,9 @@ private fun HistoryEmptyState(
         Spacer(Modifier.height(6.dp))
         Text(
             text = if (isAdmin) {
-                "Seluruh riwayat penambahan, edit langsung, persetujuan, penolakan, dan penghapusan lokasi akan tercatat di sini."
+                historyStrings.historyEmptyBodyAdmin
             } else {
-                "Riwayat pengajuan baru, persetujuan Admin, edit, maupun penghapusan lokasi akan muncul secara kronologis di sini."
+                historyStrings.historyEmptyBodyBusiness
             },
             color = HomeText.copy(alpha = 0.72f),
             fontFamily = Poppins,
@@ -549,6 +586,7 @@ private fun HistoryFilteredEmptyState(
     onResetFilter: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val historyStrings = LocalAppStrings.current.businessClaimModeration
     Column(
         modifier = modifier.padding(horizontal = 24.dp),
         verticalArrangement = Arrangement.Center,
@@ -570,7 +608,7 @@ private fun HistoryFilteredEmptyState(
         }
         Spacer(Modifier.height(14.dp))
         Text(
-            text = "Tidak Ada Catatan yang Cocok",
+            text = historyStrings.historyFilteredEmptyTitle,
             color = Color.White,
             fontFamily = Poppins,
             fontWeight = FontWeight.Bold,
@@ -579,7 +617,7 @@ private fun HistoryFilteredEmptyState(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Coba ubah kata kunci pencarian atau pilih kategori status lain.",
+            text = historyStrings.historyFilteredEmptyBody,
             color = HomeText.copy(alpha = 0.72f),
             fontFamily = Poppins,
             fontSize = 13.sp,
@@ -593,7 +631,7 @@ private fun HistoryFilteredEmptyState(
             colors = ButtonDefaults.buttonColors(containerColor = HomeOrange),
         ) {
             Text(
-                text = "Reset Filter",
+                text = historyStrings.historyResetFilterButton,
                 color = Color.White,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.SemiBold,
@@ -609,6 +647,7 @@ private fun HistoryErrorState(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
     Column(
         modifier = modifier.padding(horizontal = 24.dp),
         verticalArrangement = Arrangement.Center,
@@ -628,7 +667,7 @@ private fun HistoryErrorState(
             colors = ButtonDefaults.buttonColors(containerColor = HomeOrange),
         ) {
             Text(
-                text = "Coba Lagi",
+                text = strings.common.retry,
                 color = Color.White,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.SemiBold,
@@ -638,10 +677,49 @@ private fun HistoryErrorState(
     }
 }
 
-@Preview(name = "History Pengajuan - List", showBackground = true, backgroundColor = 0xFF0A1A2C)
+private val SampleAdminModerationHistories = listOf(
+    VenueHistoryItem(
+        id = "hist_admin_claim",
+        venueId = "venue_gor_cikal_usu",
+        venueName = "GOR Cikal USU",
+        sportCategory = "Basket",
+        ownerUid = "preview_business_uid",
+        action = VenueHistoryAction.CLAIMED,
+        actorUid = "admin_uid",
+        actorName = "Admin OlahragaKuy",
+        note = "Klaim lokasi oleh \"Cikal Sport Management\" disetujui Admin.",
+        createdAtMillis = 1_795_300_000_000L,
+    ),
+    VenueHistoryItem(
+        id = "hist_admin_create",
+        venueId = "venue_stadion_usu",
+        venueName = "Stadion Mini USU",
+        sportCategory = "Sepak Bola",
+        ownerUid = "admin_uid",
+        action = VenueHistoryAction.CREATED,
+        actorUid = "admin_uid",
+        actorName = "Admin OlahragaKuy",
+        note = "Lokasi ditambahkan langsung oleh Admin dan langsung aktif di peta.",
+        createdAtMillis = 1_795_200_000_000L,
+    ),
+    VenueHistoryItem(
+        id = "hist_admin_edit",
+        venueId = "biz_venue_bolakuy",
+        venueName = "BolaKuy Arena",
+        sportCategory = "Sepak Bola",
+        ownerUid = "preview_business_uid",
+        action = VenueHistoryAction.EDITED,
+        actorUid = "admin_uid",
+        actorName = "Admin OlahragaKuy",
+        note = ADMIN_DIRECT_EDIT_HISTORY_NOTE,
+        createdAtMillis = 1_795_100_000_000L,
+    ),
+) + SampleVenueHistories
+
+@Preview(name = "History Pengajuan - List (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun BusinessHistoryScreenPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         BusinessHistoryScreen(
             histories = SampleVenueHistories,
             onBack = {},
@@ -649,10 +727,21 @@ private fun BusinessHistoryScreenPreview() {
     }
 }
 
-@Preview(name = "History Pengajuan - Kosong", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Submission History - List (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun BusinessHistoryScreenEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        BusinessHistoryScreen(
+            histories = SampleVenueHistories,
+            onBack = {},
+        )
+    }
+}
+
+@Preview(name = "History Pengajuan - Kosong (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun BusinessHistoryScreenEmptyPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         BusinessHistoryScreen(
             histories = emptyList(),
             onBack = {},
@@ -660,51 +749,24 @@ private fun BusinessHistoryScreenEmptyPreview() {
     }
 }
 
-@Preview(name = "History Moderasi - Admin", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "History Moderasi - Admin (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun BusinessHistoryAdminScreenPreview() {
-    val adminSampleHistories = listOf(
-        VenueHistoryItem(
-            id = "hist_admin_claim",
-            venueId = "venue_gor_cikal_usu",
-            venueName = "GOR Cikal USU",
-            sportCategory = "Basket",
-            ownerUid = "preview_business_uid",
-            action = VenueHistoryAction.CLAIMED,
-            actorUid = "admin_uid",
-            actorName = "Admin OlahragaKuy",
-            note = "Klaim lokasi oleh \"Cikal Sport Management\" disetujui Admin.",
-            createdAtMillis = 1_795_300_000_000L,
-        ),
-        VenueHistoryItem(
-            id = "hist_admin_create",
-            venueId = "venue_stadion_usu",
-            venueName = "Stadion Mini USU",
-            sportCategory = "Sepak Bola",
-            ownerUid = "admin_uid",
-            action = VenueHistoryAction.CREATED,
-            actorUid = "admin_uid",
-            actorName = "Admin OlahragaKuy",
-            note = "Lokasi ditambahkan langsung oleh Admin dan langsung aktif di peta.",
-            createdAtMillis = 1_795_200_000_000L,
-        ),
-        VenueHistoryItem(
-            id = "hist_admin_edit",
-            venueId = "biz_venue_bolakuy",
-            venueName = "BolaKuy Arena",
-            sportCategory = "Sepak Bola",
-            ownerUid = "preview_business_uid",
-            action = VenueHistoryAction.EDITED,
-            actorUid = "admin_uid",
-            actorName = "Admin OlahragaKuy",
-            note = ADMIN_DIRECT_EDIT_HISTORY_NOTE,
-            createdAtMillis = 1_795_100_000_000L,
-        ),
-    ) + SampleVenueHistories
-
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         BusinessHistoryScreen(
-            histories = adminSampleHistories,
+            histories = SampleAdminModerationHistories,
+            onBack = {},
+            isAdmin = true,
+        )
+    }
+}
+
+@Preview(name = "Moderation History - Admin (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun BusinessHistoryAdminScreenEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        BusinessHistoryScreen(
+            histories = SampleAdminModerationHistories,
             onBack = {},
             isAdmin = true,
         )

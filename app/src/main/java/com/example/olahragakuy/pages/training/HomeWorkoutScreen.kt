@@ -49,8 +49,14 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.olahragakuy.ui.components.HomeNavTab
-import com.example.olahragakuy.ui.components.KuyBackButton
 import com.example.olahragakuy.ui.components.KuyBottomNavBar
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.TrainingStrings
+import com.example.olahragakuy.ui.i18n.TrainingStringsId
+import com.example.olahragakuy.ui.i18n.common
+import com.example.olahragakuy.ui.i18n.training
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.HomeText
@@ -71,16 +77,20 @@ private val OptionCardTopBg = Color(0xFF1E3E63)
 private val OptionCardBottomBg = Color(0xFF0F233A)
 private val OptionCardBorder = Color(0xFF2D537F)
 
-val DefaultHomeWorkoutOptions = listOf(
+val DefaultHomeWorkoutOptions = buildDefaultHomeWorkoutOptions(TrainingStringsId)
+
+private fun buildDefaultHomeWorkoutOptions(
+    trainingStrings: TrainingStrings,
+): List<HomeWorkoutOptionUiModel> = listOf(
     HomeWorkoutOptionUiModel(
         mode = HomeWorkoutMode.GUIDED,
-        title = "Latihan Terarah",
-        description = "Ikuti panduan latihan tersedia",
+        title = trainingStrings.guidedWorkoutTitle,
+        description = trainingStrings.guidedWorkoutDescription,
     ),
     HomeWorkoutOptionUiModel(
         mode = HomeWorkoutMode.CUSTOM,
-        title = "Kostumisasi Latihan",
-        description = "Atur jadwal latihan anda sendiri",
+        title = trainingStrings.customWorkoutTitle,
+        description = trainingStrings.customWorkoutDescription,
     ),
 )
 
@@ -92,17 +102,35 @@ fun HomeWorkoutScreen(
     onTabSelected: (HomeNavTab) -> Unit = {},
     onGuidedWorkoutClick: (() -> Unit)? = null,
     onCustomWorkoutClick: (() -> Unit)? = null,
+    unreadChatCount: Int = 0,
 ) {
+    val strings = LocalAppStrings.current
+    val trainingStrings = strings.training
+    val commonStrings = strings.common
+    val resolvedOptions = if (options === DefaultHomeWorkoutOptions) {
+        buildDefaultHomeWorkoutOptions(trainingStrings)
+    } else {
+        options
+    }
     var notice by rememberSaveable { mutableStateOf<String?>(null) }
 
     Scaffold(
         modifier = modifier,
         containerColor = HomeNavy,
         contentColor = HomeText,
+        topBar = {
+            KuySubScreenTopBar(
+                title = trainingStrings.homeWorkoutTitle,
+                onBackClick = onBack,
+                containerColor = HomeNavy,
+                showDivider = true,
+            )
+        },
         bottomBar = {
             KuyBottomNavBar(
-                selectedTab = HomeNavTab.LATIHAN,
-                onTabSelected = onTabSelected,
+                selectedTab = HomeNavTab.TRAINING,
+                onSelectTab = onTabSelected,
+                unreadChatCount = unreadChatCount,
             )
         },
     ) { insets ->
@@ -111,30 +139,18 @@ fun HomeWorkoutScreen(
                 .fillMaxSize()
                 .padding(insets)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(horizontal = 20.dp, vertical = 18.dp),
         ) {
-            KuyBackButton(onClick = onBack)
-
-            Spacer(modifier = Modifier.height(22.dp))
-
-            Text(
-                text = "Workout Rumahan",
-                color = HomeText,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-            )
-
-            Spacer(modifier = Modifier.height(20.dp))
-
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(IntrinsicSize.Max),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                options.forEach { option ->
+                resolvedOptions.forEach { option ->
                     HomeWorkoutOptionCard(
                         option = option,
+                        onClickLabel = trainingStrings.formatOpenWorkoutModeContentDescription(option.title),
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight(),
@@ -144,14 +160,14 @@ fun HomeWorkoutScreen(
                                     if (onGuidedWorkoutClick != null) {
                                         onGuidedWorkoutClick()
                                     } else {
-                                        notice = "Fitur ${option.title} segera hadir."
+                                        notice = trainingStrings.formatFeatureComingSoon(option.title)
                                     }
                                 }
                                 HomeWorkoutMode.CUSTOM -> {
                                     if (onCustomWorkoutClick != null) {
                                         onCustomWorkoutClick()
                                     } else {
-                                        notice = "Fitur ${option.title} segera hadir."
+                                        notice = trainingStrings.formatFeatureComingSoon(option.title)
                                     }
                                 }
                             }
@@ -167,11 +183,11 @@ fun HomeWorkoutScreen(
     notice?.let { message ->
         AlertDialog(
             onDismissRequest = { notice = null },
-            title = { Text("Informasi") },
+            title = { Text(commonStrings.information) },
             text = { Text(message) },
             confirmButton = {
                 TextButton(onClick = { notice = null }) {
-                    Text("Mengerti", color = HomeOrange)
+                    Text(commonStrings.gotIt, color = HomeOrange)
                 }
             },
         )
@@ -181,6 +197,7 @@ fun HomeWorkoutScreen(
 @Composable
 private fun HomeWorkoutOptionCard(
     option: HomeWorkoutOptionUiModel,
+    onClickLabel: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -199,7 +216,11 @@ private fun HomeWorkoutOptionCard(
                 color = OptionCardBorder.copy(alpha = 0.45f),
                 shape = shape,
             )
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(
+                role = Role.Button,
+                onClickLabel = onClickLabel,
+                onClick = onClick,
+            )
             .padding(horizontal = 12.dp, vertical = 20.dp),
     ) {
         Column(
@@ -592,10 +613,18 @@ private fun DrawScope.drawCustomWorkoutIllustration() {
     )
 }
 
-@Preview(name = "Workout Rumahan", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Workout Rumahan (ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun HomeWorkoutScreenPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        HomeWorkoutScreen()
+    }
+}
+
+@Preview(name = "Home Workout (EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun HomeWorkoutScreenEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
         HomeWorkoutScreen()
     }
 }

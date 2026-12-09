@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -27,6 +26,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -45,6 +46,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -53,14 +55,26 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.olahragakuy.R
+import com.example.olahragakuy.pages.profile.user.LiveUserProfileCache
 import com.example.olahragakuy.pages.training.streak.StreakDayUiModel
 import com.example.olahragakuy.pages.training.streak.defaultEmptyWeekStreakDays
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.example.olahragakuy.ui.components.HomeNavTab
 import com.example.olahragakuy.ui.components.KuyBottomNavBar
+import com.example.olahragakuy.ui.components.KuyHomeTopBar
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.TrainingStrings
+import com.example.olahragakuy.ui.i18n.TrainingStringsId
+import com.example.olahragakuy.ui.i18n.common
+import com.example.olahragakuy.ui.i18n.training
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.HomeText
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
+import com.google.firebase.auth.FirebaseAuth
 
 enum class TrainingRoutineType {
     HOME_WORKOUT,
@@ -78,25 +92,28 @@ data class TrainingRoutineUiModel(
 private val StreakCardBg = Color(0xFF16324F)
 private val StreakPillBg = Color(0xFF0C2138)
 private val StreakCheckOrange = Color(0xFFE0620E)
-private val TopBarDivider = Color(0xFF162B42)
 
-private val DefaultTrainingRoutines = listOf(
+private val DefaultTrainingRoutines = buildDefaultTrainingRoutines(TrainingStringsId)
+
+private fun buildDefaultTrainingRoutines(
+    trainingStrings: TrainingStrings,
+): List<TrainingRoutineUiModel> = listOf(
     TrainingRoutineUiModel(
         type = TrainingRoutineType.HOME_WORKOUT,
-        title = "Workout Rumahan",
-        description = "Jaga badan anda tetap bugar dengan\nlatihan tubuh",
+        title = trainingStrings.routineHomeWorkoutTitle,
+        description = trainingStrings.routineHomeWorkoutDescription,
         gradientColors = listOf(Color(0xFFEF6B4B), Color(0xFFE53E1A)),
     ),
     TrainingRoutineUiModel(
         type = TrainingRoutineType.STEP_TRACKER,
-        title = "Pelacak Langkah",
-        description = "Hitung setiap langkah yang anda\njalankan",
+        title = trainingStrings.routineStepTrackerTitle,
+        description = trainingStrings.routineStepTrackerDescription,
         gradientColors = listOf(Color(0xFF28B44B), Color(0xFF43D166)),
     ),
     TrainingRoutineUiModel(
         type = TrainingRoutineType.WATER_REMINDER,
-        title = "Pengingat Minum",
-        description = "Jaga diri anda selalu terhidrasi",
+        title = trainingStrings.routineWaterReminderTitle,
+        description = trainingStrings.routineWaterReminderDescription,
         gradientColors = listOf(Color(0xFF4C80C8), Color(0xFF8AB5EE)),
     ),
 )
@@ -113,7 +130,55 @@ fun TrainingHomeScreen(
     onHomeWorkoutClick: (() -> Unit)? = null,
     onStepTrackerClick: (() -> Unit)? = null,
     onWaterReminderClick: (() -> Unit)? = null,
+    unreadChatCount: Int = 0,
+    userDisplayName: String = "",
+    userPhotoUrl: String? = null,
+    unreadNotificationCount: Int = 0,
+    onProfileClick: () -> Unit = {},
+    onNotificationClick: () -> Unit = {},
 ) {
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
+    val trainingStrings = strings.training
+    val commonStrings = strings.common
+    val isPreview = LocalInspectionMode.current
+    val liveProfiles by LiveUserProfileCache.profiles.collectAsState()
+    val currentUser = if (isPreview) {
+        null
+    } else {
+        runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull()
+    }
+    val activeUid = currentUser?.uid.orEmpty()
+
+    LaunchedEffect(isPreview, activeUid) {
+        if (!isPreview && activeUid.isNotBlank()) {
+            LiveUserProfileCache.ensureLoaded(listOf(activeUid))
+        }
+    }
+
+    val liveProfile = liveProfiles[activeUid]
+    val resolvedDisplayName = liveProfile?.displayName?.trim()?.takeIf { it.isNotEmpty() }
+        ?: userDisplayName.trim().takeIf { it.isNotEmpty() }
+        ?: currentUser?.displayName?.trim()?.takeIf { it.isNotEmpty() }
+        ?: ""
+    val resolvedPhotoUrl = liveProfile?.photoUrl?.trim()?.takeIf { it.isNotEmpty() }
+        ?: userPhotoUrl?.trim()?.takeIf { it.isNotEmpty() }
+        ?: currentUser?.photoUrl?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+
+    val localizedStreakDays = if (streakDays.isEmpty()) {
+        defaultEmptyWeekStreakDays(language)
+    } else {
+        streakDays.mapIndexed { index, day ->
+            day.copy(label = trainingStrings.weekdayLabels.getOrElse(index) { day.label })
+        }
+    }
+    val resolvedStreakSubtitle = trainingStrings.resolveStreakSubtitle(streakSubtitle)
+    val resolvedRoutines = if (routines === DefaultTrainingRoutines) {
+        buildDefaultTrainingRoutines(trainingStrings)
+    } else {
+        routines
+    }
+
     var notice by rememberSaveable { mutableStateOf<String?>(null) }
 
     Scaffold(
@@ -121,12 +186,20 @@ fun TrainingHomeScreen(
         containerColor = HomeNavy,
         contentColor = HomeText,
         topBar = {
-            TrainingTopBar()
+            KuyHomeTopBar(
+                userAvatarUrl = resolvedPhotoUrl,
+                userDisplayName = resolvedDisplayName,
+                unreadNotificationCount = unreadNotificationCount,
+                showStreak = false,
+                onProfileClick = onProfileClick,
+                onNotificationClick = onNotificationClick,
+            )
         },
         bottomBar = {
             KuyBottomNavBar(
-                selectedTab = HomeNavTab.LATIHAN,
-                onTabSelected = onTabSelected,
+                selectedTab = HomeNavTab.TRAINING,
+                onSelectTab = onTabSelected,
+                unreadChatCount = unreadChatCount,
             )
         },
     ) { insets ->
@@ -140,12 +213,13 @@ fun TrainingHomeScreen(
         ) {
             TrainingStreakCard(
                 streakDaysCount = streakDaysCount,
-                streakDays = streakDays,
-                streakSubtitle = streakSubtitle,
+                streakDays = localizedStreakDays,
+                streakSubtitle = resolvedStreakSubtitle,
+                trainingStrings = trainingStrings,
             )
 
             Text(
-                text = "Rutinitas Olahraga",
+                text = trainingStrings.routinesSectionTitle,
                 color = HomeText,
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold,
@@ -155,7 +229,7 @@ fun TrainingHomeScreen(
             Column(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                routines.forEach { routine ->
+                resolvedRoutines.forEach { routine ->
                     TrainingRoutineCard(
                         routine = routine,
                         onClick = {
@@ -171,7 +245,7 @@ fun TrainingHomeScreen(
                                     onWaterReminderClick()
                                 }
                                 else -> {
-                                    notice = "Fitur ${routine.title} segera hadir."
+                                    notice = trainingStrings.formatFeatureComingSoon(routine.title)
                                 }
                             }
                         },
@@ -179,50 +253,20 @@ fun TrainingHomeScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(12.dp))
         }
     }
 
     notice?.let { message ->
         AlertDialog(
             onDismissRequest = { notice = null },
-            title = { Text("Informasi") },
+            title = { Text(commonStrings.information) },
             text = { Text(message) },
             confirmButton = {
                 TextButton(onClick = { notice = null }) {
-                    Text("Mengerti", color = HomeOrange)
+                    Text(commonStrings.gotIt, color = HomeOrange)
                 }
             },
-        )
-    }
-}
-
-@Composable
-private fun TrainingTopBar(modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(HomeNavy)
-            .statusBarsPadding(),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Image(
-                painter = painterResource(R.drawable.login_wordmark),
-                contentDescription = "OlahragaKUY",
-                modifier = Modifier.height(22.dp),
-                contentScale = ContentScale.FillHeight,
-            )
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(TopBarDivider),
         )
     }
 }
@@ -232,6 +276,7 @@ private fun TrainingStreakCard(
     streakDaysCount: Int,
     streakDays: List<StreakDayUiModel>,
     streakSubtitle: String,
+    trainingStrings: TrainingStrings,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -259,10 +304,13 @@ private fun TrainingStreakCard(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Spacer(modifier = Modifier.height(4.dp))
-                StreakFlameIllustration(modifier = Modifier.size(72.dp))
+                StreakFlameIllustration(
+                    contentDescription = trainingStrings.streakFlameContentDescription,
+                    modifier = Modifier.size(72.dp),
+                )
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "$streakDaysCount Hari Beruntun",
+                    text = trainingStrings.formatStreakDaysCount(streakDaysCount),
                     color = HomeText,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
@@ -287,7 +335,13 @@ private fun TrainingStreakCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     streakDays.forEach { day ->
-                        StreakDayItem(day = day)
+                        StreakDayItem(
+                            day = day,
+                            dayStatusDescription = trainingStrings.formatStreakDayContentDescription(
+                                dayLabel = day.label,
+                                completed = day.completed,
+                            ),
+                        )
                     }
                 }
             }
@@ -298,10 +352,13 @@ private fun TrainingStreakCard(
 @Composable
 private fun StreakDayItem(
     day: StreakDayUiModel,
+    dayStatusDescription: String,
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier,
+        modifier = modifier.semantics(mergeDescendants = true) {
+            contentDescription = dayStatusDescription
+        },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -341,10 +398,13 @@ private fun StreakDayItem(
 }
 
 @Composable
-private fun StreakFlameIllustration(modifier: Modifier = Modifier) {
+private fun StreakFlameIllustration(
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+) {
     Image(
         painter = painterResource(R.drawable.ic_mingcute_fire_fill),
-        contentDescription = "Streak Api",
+        contentDescription = contentDescription,
         modifier = modifier,
         contentScale = ContentScale.Fit,
     )
@@ -473,10 +533,10 @@ private fun DrawScope.drawHomeWorkoutIllustration() {
     )
 }
 
-@Preview(name = "Beranda Training", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Beranda Training (ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun TrainingHomeScreenPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         TrainingHomeScreen(
             streakDaysCount = 5,
             streakDays = listOf(
@@ -488,6 +548,29 @@ private fun TrainingHomeScreenPreview() {
                 StreakDayUiModel("Sab", false),
                 StreakDayUiModel("Min", false),
             ),
+            userDisplayName = "Budi Siregar",
+            unreadNotificationCount = 2,
+        )
+    }
+}
+
+@Preview(name = "Training Home (EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun TrainingHomeScreenEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        TrainingHomeScreen(
+            streakDaysCount = 5,
+            streakDays = listOf(
+                StreakDayUiModel("Sen", true),
+                StreakDayUiModel("Sel", true),
+                StreakDayUiModel("Rab", true),
+                StreakDayUiModel("Kam", true),
+                StreakDayUiModel("Jum", true),
+                StreakDayUiModel("Sab", false),
+                StreakDayUiModel("Min", false),
+            ),
+            userDisplayName = "Budi Siregar",
+            unreadNotificationCount = 2,
         )
     }
 }

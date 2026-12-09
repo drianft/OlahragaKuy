@@ -2,7 +2,9 @@ package com.example.olahragakuy.pages.posts
 
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -225,5 +227,513 @@ class RealtimeBadgeTrackerTest {
 
         assertEquals(chatNotificationIdForRoom("dm_a_b"), chatNotificationIdForRoom("dm_a_b"))
         assertEquals(socialNotificationIdFor("notif_1"), socialNotificationIdFor("notif_1"))
+    }
+
+    @Test
+    fun markAllChatRoomsReadClearsMultipleUnreadRoomsAndTotalBadge() {
+        RealtimeBadgeStore.bindUser(userId = "me_uid")
+
+        RealtimeBadgeStore.updateRoomMessages(
+            userId = "me_uid",
+            roomId = "room_1",
+            messages = listOf(
+                BadgeChatMessageMeta(id = "m1", senderId = "friend_1", createdAtMillis = 10_000L),
+            ),
+            nowMillis = 10_500L,
+        )
+        RealtimeBadgeStore.updateRoomMessages(
+            userId = "me_uid",
+            roomId = "room_2",
+            messages = listOf(
+                BadgeChatMessageMeta(id = "m2", senderId = "friend_2", createdAtMillis = 11_000L),
+                BadgeChatMessageMeta(id = "m3", senderId = "friend_2", createdAtMillis = 12_000L),
+            ),
+            nowMillis = 12_500L,
+        )
+        assertEquals(3, RealtimeBadgeStore.unreadChatTotalFor("me_uid"))
+        assertEquals(mapOf("room_1" to 1, "room_2" to 2), RealtimeBadgeStore.unreadChatCountsByRoom)
+
+        RealtimeBadgeStore.markAllChatRoomsRead(
+            userId = "me_uid",
+            roomIds = listOf("room_1", "room_2"),
+            nowMillis = 15_000L,
+        )
+
+        assertEquals(0, RealtimeBadgeStore.unreadChatTotalFor("me_uid"))
+        assertEquals(0, RealtimeBadgeStore.unreadCountForRoom("me_uid", "room_1"))
+        assertEquals(0, RealtimeBadgeStore.unreadCountForRoom("me_uid", "room_2"))
+        assertEquals(emptyMap<String, Int>(), RealtimeBadgeStore.unreadChatCountsByRoom)
+    }
+
+    @Test
+    fun markAllChatRoomsReadUnionsParamAndTrackedRoomsAndIgnoresBlankInputs() {
+        RealtimeBadgeStore.bindUser(userId = "me_uid")
+
+        RealtimeBadgeStore.updateRoomMessages(
+            userId = "me_uid",
+            roomId = "tracked_unread_room",
+            messages = listOf(
+                BadgeChatMessageMeta(id = "m1", senderId = "friend_1", createdAtMillis = 10_000L),
+            ),
+            nowMillis = 10_100L,
+        )
+        assertEquals(1, RealtimeBadgeStore.unreadChatTotalFor("me_uid"))
+
+        // User blank diabaikan tanpa mengubah state
+        RealtimeBadgeStore.markAllChatRoomsRead(
+            userId = "   ",
+            roomIds = listOf("tracked_unread_room"),
+            nowMillis = 20_000L,
+        )
+        assertEquals(1, RealtimeBadgeStore.unreadChatTotalFor("me_uid"))
+
+        // Gabungan room dari parameter + room unread yang sudah terlacak, abaikan room blank
+        RealtimeBadgeStore.markAllChatRoomsRead(
+            userId = "me_uid",
+            roomIds = listOf("", "   ", "extra_room_from_param"),
+            nowMillis = 20_000L,
+        )
+        assertEquals(0, RealtimeBadgeStore.unreadChatTotalFor("me_uid"))
+        assertEquals(0, RealtimeBadgeStore.unreadCountForRoom("me_uid", "tracked_unread_room"))
+        assertEquals(20_000L, RealtimeBadgeStore.lastReadMillisForRoom("me_uid", "tracked_unread_room"))
+        assertEquals(20_000L, RealtimeBadgeStore.lastReadMillisForRoom("me_uid", "extra_room_from_param"))
+    }
+
+    @Test
+    fun markAllChatRoomsReadNeverMovesReadTimestampBackward() {
+        RealtimeBadgeStore.bindUser(
+            userId = "me_uid",
+            persistedChatReadMap = mapOf("room_already_newer" to 50_000L),
+        )
+
+        RealtimeBadgeStore.updateRoomMessages(
+            userId = "me_uid",
+            roomId = "room_msg_newer_than_now",
+            messages = listOf(
+                BadgeChatMessageMeta(id = "m1", senderId = "friend_1", createdAtMillis = 45_000L),
+            ),
+            nowMillis = 45_500L,
+        )
+
+        RealtimeBadgeStore.markAllChatRoomsRead(
+            userId = "me_uid",
+            roomIds = listOf("room_already_newer", "room_msg_newer_than_now"),
+            nowMillis = 30_000L,
+        )
+
+        assertEquals(50_000L, RealtimeBadgeStore.lastReadMillisForRoom("me_uid", "room_already_newer"))
+        assertEquals(45_000L, RealtimeBadgeStore.lastReadMillisForRoom("me_uid", "room_msg_newer_than_now"))
+        assertEquals(0, RealtimeBadgeStore.unreadChatTotalFor("me_uid"))
+    }
+
+    @Test
+    fun markAllChatRoomsReadKeepsOlderMessagesReadAndCountsNewIncomingMessageAsUnread() {
+        RealtimeBadgeStore.bindUser(userId = "me_uid")
+
+        val markTime = 25_000L
+        RealtimeBadgeStore.updateRoomMessages(
+            userId = "me_uid",
+            roomId = "room_live",
+            messages = listOf(
+                BadgeChatMessageMeta(id = "m1", senderId = "friend_1", createdAtMillis = 20_000L),
+                BadgeChatMessageMeta(id = "m2", senderId = "friend_1", createdAtMillis = markTime),
+            ),
+            nowMillis = markTime,
+        )
+        assertEquals(2, RealtimeBadgeStore.unreadCountForRoom("me_uid", "room_live"))
+
+        RealtimeBadgeStore.markAllChatRoomsRead(
+            userId = "me_uid",
+            roomIds = listOf("room_live"),
+            nowMillis = markTime,
+        )
+        assertEquals(0, RealtimeBadgeStore.unreadCountForRoom("me_uid", "room_live"))
+        assertEquals(0, RealtimeBadgeStore.unreadChatTotalFor("me_uid"))
+
+        // Pesan dengan timestamp <= markTime tetap terbaca (0)
+        RealtimeBadgeStore.updateRoomMessages(
+            userId = "me_uid",
+            roomId = "room_live",
+            messages = listOf(
+                BadgeChatMessageMeta(id = "m1", senderId = "friend_1", createdAtMillis = 20_000L),
+                BadgeChatMessageMeta(id = "m2", senderId = "friend_1", createdAtMillis = markTime),
+            ),
+            nowMillis = markTime + 500L,
+        )
+        assertEquals(0, RealtimeBadgeStore.unreadCountForRoom("me_uid", "room_live"))
+
+        // Pesan baru dari lawan bicara dengan timestamp > markTime kembali terhitung unread (1)
+        RealtimeBadgeStore.updateRoomMessages(
+            userId = "me_uid",
+            roomId = "room_live",
+            messages = listOf(
+                BadgeChatMessageMeta(id = "m1", senderId = "friend_1", createdAtMillis = 20_000L),
+                BadgeChatMessageMeta(id = "m2", senderId = "friend_1", createdAtMillis = markTime),
+                BadgeChatMessageMeta(id = "m3", senderId = "friend_1", createdAtMillis = markTime + 1_000L),
+            ),
+            nowMillis = markTime + 1_100L,
+        )
+        assertEquals(1, RealtimeBadgeStore.unreadCountForRoom("me_uid", "room_live"))
+        assertEquals(1, RealtimeBadgeStore.unreadChatTotalFor("me_uid"))
+    }
+
+    @Test
+    fun countUnreadChatMessagesRespectsDeletedAtMillisEvenWhenPersistedLastReadIsZero() {
+        val messages = listOf(
+            BadgeChatMessageMeta(id = "m1", senderId = "friend_1", createdAtMillis = 10_000L),
+            BadgeChatMessageMeta(id = "m2", senderId = "friend_1", createdAtMillis = 20_000L),
+            BadgeChatMessageMeta(id = "m3", senderId = "friend_1", createdAtMillis = 30_000L),
+        )
+
+        // Semua pesan <= deletedAtMillis (20_000L) dianggap bersih (0) meski persistedLastReadMillis == 0L;
+        // hanya m3 (> 20_000L) yang terhitung unread.
+        assertEquals(
+            1,
+            countUnreadChatMessages(
+                messages = messages,
+                currentUserId = "me_uid",
+                persistedLastReadMillis = 0L,
+                deletedAtMillis = 20_000L,
+            ),
+        )
+
+        // Jika deletedAtMillis >= semua pesan (30_000L), unread menjadi 0.
+        assertEquals(
+            0,
+            countUnreadChatMessages(
+                messages = messages,
+                currentUserId = "me_uid",
+                persistedLastReadMillis = 0L,
+                deletedAtMillis = 30_000L,
+            ),
+        )
+    }
+
+    @Test
+    fun isUserEligibleChatParticipantEnforcesStrictGroupMembershipAndCanonicalDmIds() {
+        // Komunitas dengan participantIds non-empty: user yang sudah keluar/di-kick -> false
+        // meskipun participantNames masih memuat namanya.
+        assertFalse(
+            isUserEligibleChatParticipant(
+                roomId = "group_lari_1",
+                isGroup = true,
+                currentUserId = "uid_me",
+                userDisplayName = "Budi Siregar",
+                participantIds = listOf("uid_admin", "uid_teman"),
+                participantNames = listOf("Admin", "Teman", "Budi Siregar"),
+            ),
+        )
+
+        // Komunitas dengan participantIds memuat currentUserId -> true
+        assertTrue(
+            isUserEligibleChatParticipant(
+                roomId = "group_lari_1",
+                isGroup = true,
+                currentUserId = "uid_me",
+                userDisplayName = "Budi Siregar",
+                participantIds = listOf("uid_admin", "uid_me"),
+                participantNames = listOf("Admin"),
+            ),
+        )
+
+        // DM dengan format kanonis dm_<uidA>_<uidB> tetap terdeteksi akurat
+        assertTrue(
+            isUserEligibleChatParticipant(
+                roomId = "dm_uid_me_uid_teman",
+                isGroup = false,
+                currentUserId = "uid_me",
+                userDisplayName = "Budi Siregar",
+                participantIds = listOf("uid_teman"),
+                participantNames = listOf("Teman"),
+            ),
+        )
+        assertFalse(
+            isUserEligibleChatParticipant(
+                roomId = "dm_uid_a_uid_b",
+                isGroup = false,
+                currentUserId = "uid_me",
+                userDisplayName = "Budi Siregar",
+                participantIds = listOf("uid_a", "uid_b"),
+                participantNames = listOf("Budi Siregar"),
+            ),
+        )
+
+        // currentUserId kosong -> selalu false
+        assertFalse(
+            isUserEligibleChatParticipant(
+                roomId = "dm_uid_a_uid_b",
+                isGroup = false,
+                currentUserId = "   ",
+                userDisplayName = "Budi Siregar",
+                participantIds = listOf("uid_a"),
+                participantNames = listOf("Budi Siregar"),
+            ),
+        )
+    }
+
+    @Test
+    fun clearChatRoomAfterDeleteOrLeaveClearsTargetUnreadPreservesOtherRoomsAndKeepsOldMessagesRead() {
+        RealtimeBadgeStore.bindUser(userId = "uid_me")
+
+        RealtimeBadgeStore.updateRoomMessages(
+            userId = "uid_me",
+            roomId = "dm_uid_me_uid_a",
+            messages = listOf(
+                BadgeChatMessageMeta(id = "a1", senderId = "uid_a", createdAtMillis = 10_000L),
+                BadgeChatMessageMeta(id = "a2", senderId = "uid_a", createdAtMillis = 15_000L),
+            ),
+            nowMillis = 15_100L,
+        )
+        RealtimeBadgeStore.updateRoomMessages(
+            userId = "uid_me",
+            roomId = "group_lari_1",
+            messages = listOf(
+                BadgeChatMessageMeta(id = "g1", senderId = "uid_b", createdAtMillis = 12_000L),
+            ),
+            nowMillis = 12_100L,
+        )
+        assertEquals(3, RealtimeBadgeStore.unreadChatTotalFor("uid_me"))
+        assertEquals(2, RealtimeBadgeStore.unreadCountForRoom("uid_me", "dm_uid_me_uid_a"))
+        assertEquals(1, RealtimeBadgeStore.unreadCountForRoom("uid_me", "group_lari_1"))
+
+        val deleteTime = 20_000L
+        RealtimeBadgeStore.clearChatRoomAfterDeleteOrLeave(
+            userId = "uid_me",
+            roomId = "dm_uid_me_uid_a",
+            clearedAtMillis = deleteTime,
+        )
+
+        // Unread DM target bersih menjadi 0, unread grup lain tetap utuh (1)
+        assertEquals(0, RealtimeBadgeStore.unreadCountForRoom("uid_me", "dm_uid_me_uid_a"))
+        assertEquals(1, RealtimeBadgeStore.unreadCountForRoom("uid_me", "group_lari_1"))
+        assertEquals(1, RealtimeBadgeStore.unreadChatTotalFor("uid_me"))
+        assertEquals(deleteTime, RealtimeBadgeStore.lastReadMillisForRoom("uid_me", "dm_uid_me_uid_a"))
+
+        // Snapshot ulang yang masih memuat pesan lama (<= deleteTime) tetap 0
+        RealtimeBadgeStore.updateRoomMessages(
+            userId = "uid_me",
+            roomId = "dm_uid_me_uid_a",
+            messages = listOf(
+                BadgeChatMessageMeta(id = "a1", senderId = "uid_a", createdAtMillis = 10_000L),
+                BadgeChatMessageMeta(id = "a2", senderId = "uid_a", createdAtMillis = 15_000L),
+            ),
+            nowMillis = 21_000L,
+        )
+        assertEquals(0, RealtimeBadgeStore.unreadCountForRoom("uid_me", "dm_uid_me_uid_a"))
+        assertEquals(1, RealtimeBadgeStore.unreadChatTotalFor("uid_me"))
+
+        // Pesan baru setelah deleteTime kembali dihitung unread (1) -> total menjadi 2
+        RealtimeBadgeStore.updateRoomMessages(
+            userId = "uid_me",
+            roomId = "dm_uid_me_uid_a",
+            messages = listOf(
+                BadgeChatMessageMeta(id = "a1", senderId = "uid_a", createdAtMillis = 10_000L),
+                BadgeChatMessageMeta(id = "a2", senderId = "uid_a", createdAtMillis = 15_000L),
+                BadgeChatMessageMeta(id = "a3", senderId = "uid_a", createdAtMillis = 25_000L),
+            ),
+            nowMillis = 25_100L,
+        )
+        assertEquals(1, RealtimeBadgeStore.unreadCountForRoom("uid_me", "dm_uid_me_uid_a"))
+        assertEquals(2, RealtimeBadgeStore.unreadChatTotalFor("uid_me"))
+    }
+
+    @Test
+    fun formerCommunityMemberAfterExitOrKickIsExcludedFromEligibilityAndArchiveTransitionClearsUnread() {
+        // 1. Mantan anggota komunitas (sudah dikeluarkan dari participantIds meski nama lama tersisa)
+        //    wajib tidak eligible agar tidak dipantau untuk badge unread maupun notifikasi sistem.
+        assertFalse(
+            isUserEligibleChatParticipant(
+                roomId = "group_basket_arsip",
+                isGroup = true,
+                currentUserId = "uid_me",
+                userDisplayName = "Budi Siregar",
+                participantIds = listOf("uid_admin", "uid_dina"),
+                participantNames = listOf("Admin", "Dina", "Budi Siregar"),
+            ),
+        )
+
+        // 2. Saat beralih ke mode arsip (exit/kick), clearChatRoomAfterDeleteOrLeave mengosongkan
+        //    unread komunitas arsip tanpa mengganggu unread room aktif lainnya.
+        RealtimeBadgeStore.bindUser(userId = "uid_me")
+        RealtimeBadgeStore.updateRoomMessages(
+            userId = "uid_me",
+            roomId = "group_basket_arsip",
+            messages = listOf(
+                BadgeChatMessageMeta(id = "arch1", senderId = "uid_admin", createdAtMillis = 10_000L),
+                BadgeChatMessageMeta(id = "arch2", senderId = "uid_dina", createdAtMillis = 14_000L),
+            ),
+            nowMillis = 14_100L,
+        )
+        RealtimeBadgeStore.updateRoomMessages(
+            userId = "uid_me",
+            roomId = "group_lari_aktif",
+            messages = listOf(
+                BadgeChatMessageMeta(id = "act1", senderId = "uid_evan", createdAtMillis = 12_000L),
+            ),
+            nowMillis = 12_100L,
+        )
+        RealtimeBadgeStore.updateRoomMessages(
+            userId = "uid_me",
+            roomId = "dm_uid_me_uid_dina",
+            messages = listOf(
+                BadgeChatMessageMeta(id = "dm1", senderId = "uid_dina", createdAtMillis = 13_000L),
+            ),
+            nowMillis = 13_100L,
+        )
+        assertEquals(4, RealtimeBadgeStore.unreadChatTotalFor("uid_me"))
+        assertEquals(2, RealtimeBadgeStore.unreadCountForRoom("uid_me", "group_basket_arsip"))
+
+        RealtimeBadgeStore.clearChatRoomAfterDeleteOrLeave(
+            userId = "uid_me",
+            roomId = "group_basket_arsip",
+            clearedAtMillis = 15_000L,
+        )
+
+        assertEquals(0, RealtimeBadgeStore.unreadCountForRoom("uid_me", "group_basket_arsip"))
+        assertEquals(1, RealtimeBadgeStore.unreadCountForRoom("uid_me", "group_lari_aktif"))
+        assertEquals(1, RealtimeBadgeStore.unreadCountForRoom("uid_me", "dm_uid_me_uid_dina"))
+        assertEquals(2, RealtimeBadgeStore.unreadChatTotalFor("uid_me"))
+    }
+
+    @Test
+    fun countUnreadChatMessagesWithHistoryCutoffOffIgnoresMessagesBeforeCutoff() {
+        val messages = listOf(
+            BadgeChatMessageMeta(id = "old1", senderId = "uid_admin", createdAtMillis = 10_000L),
+            BadgeChatMessageMeta(id = "old2", senderId = "uid_dina", createdAtMillis = 19_999L),
+            BadgeChatMessageMeta(id = "atCutoff", senderId = "uid_dina", createdAtMillis = 20_000L),
+            BadgeChatMessageMeta(id = "afterCutoff", senderId = "uid_admin", createdAtMillis = 25_000L),
+            BadgeChatMessageMeta(id = "mineAfter", senderId = "uid_me", createdAtMillis = 21_000L),
+        )
+
+        // Dengan historyVisibleFromMillis = 20_000L, pesan < 20_000L diabaikan.
+        // Karena user mengirim mineAfter pada 21_000L, hanya afterCutoff (25_000L) yang belum dibaca.
+        val unreadWithMyReply = countUnreadChatMessages(
+            messages = messages,
+            currentUserId = "uid_me",
+            persistedLastReadMillis = 0L,
+            historyVisibleFromMillis = 20_000L,
+            hasHistoryFullReset = false,
+        )
+        assertEquals(1, unreadWithMyReply)
+
+        // Tanpa balasan diri sendiri, tepat pada cutoff (>= 20_000L) dan setelah cutoff dihitung (2 pesan).
+        val unreadWithoutMyReply = countUnreadChatMessages(
+            messages = messages.filterNot { it.senderId == "uid_me" },
+            currentUserId = "uid_me",
+            persistedLastReadMillis = 0L,
+            historyVisibleFromMillis = 20_000L,
+            hasHistoryFullReset = false,
+        )
+        assertEquals(2, unreadWithoutMyReply)
+    }
+
+    @Test
+    fun countUnreadChatMessagesWithHistoryFullResetIgnoresLegacyDeletedAt() {
+        val messages = listOf(
+            BadgeChatMessageMeta(id = "m1", senderId = "uid_admin", createdAtMillis = 5_000L),
+            BadgeChatMessageMeta(id = "m2", senderId = "uid_dina", createdAtMillis = 12_000L),
+            BadgeChatMessageMeta(id = "m3", senderId = "uid_admin", createdAtMillis = 18_000L),
+        )
+
+        // Tanpa full reset, deletedAtMillis = 20_000L menyembunyikan seluruh pesan <= 20_000L.
+        assertEquals(
+            0,
+            countUnreadChatMessages(
+                messages = messages,
+                currentUserId = "uid_me",
+                persistedLastReadMillis = 10_000L,
+                deletedAtMillis = 20_000L,
+                historyVisibleFromMillis = 0L,
+                hasHistoryFullReset = false,
+            ),
+        )
+
+        // Dengan hasHistoryFullReset = true (re-add ON), deletedAtMillis lama diabaikan sehingga
+        // pesan setelah persistedLastReadMillis (12_000L & 18_000L) tetap terhitung unread.
+        assertEquals(
+            2,
+            countUnreadChatMessages(
+                messages = messages,
+                currentUserId = "uid_me",
+                persistedLastReadMillis = 10_000L,
+                deletedAtMillis = 20_000L,
+                historyVisibleFromMillis = 0L,
+                hasHistoryFullReset = true,
+            ),
+        )
+    }
+
+    @Test
+    fun updateRoomHistoryVisibilityPersistsPerRoomAndClearsOnDeleteOrLeaveAndReset() {
+        RealtimeBadgeStore.bindUser(userId = "uid_me")
+
+        val roomA = "group_cutoff_a"
+        val roomB = "group_reset_b"
+
+        // Set pesan untuk kedua room terlebih dahulu
+        RealtimeBadgeStore.updateRoomMessages(
+            userId = "uid_me",
+            roomId = roomA,
+            messages = listOf(
+                BadgeChatMessageMeta(id = "a_old", senderId = "uid_admin", createdAtMillis = 10_000L),
+                BadgeChatMessageMeta(id = "a_new", senderId = "uid_admin", createdAtMillis = 30_000L),
+            ),
+            nowMillis = 30_100L,
+        )
+        RealtimeBadgeStore.updateRoomDeletedAt(
+            userId = "uid_me",
+            roomId = roomB,
+            deletedAtMillis = 25_000L,
+        )
+        RealtimeBadgeStore.updateRoomMessages(
+            userId = "uid_me",
+            roomId = roomB,
+            messages = listOf(
+                BadgeChatMessageMeta(id = "b_old", senderId = "uid_dina", createdAtMillis = 15_000L),
+                BadgeChatMessageMeta(id = "b_mid", senderId = "uid_dina", createdAtMillis = 20_000L),
+            ),
+            nowMillis = 26_000L,
+        )
+
+        assertEquals(2, RealtimeBadgeStore.unreadCountForRoom("uid_me", roomA))
+        assertEquals(0, RealtimeBadgeStore.unreadCountForRoom("uid_me", roomB))
+
+        // Aktifkan cutoff OFF pada roomA (20_000L) dan full reset ON pada roomB
+        RealtimeBadgeStore.updateRoomHistoryVisibility(
+            userId = "uid_me",
+            roomId = roomA,
+            historyVisibleFromMillis = 20_000L,
+            hasHistoryFullReset = false,
+        )
+        RealtimeBadgeStore.updateRoomHistoryVisibility(
+            userId = "uid_me",
+            roomId = roomB,
+            historyVisibleFromMillis = 0L,
+            hasHistoryFullReset = true,
+        )
+
+        assertEquals(20_000L, RealtimeBadgeStore.historyVisibleFromMillisForRoom("uid_me", roomA))
+        assertFalse(RealtimeBadgeStore.hasHistoryFullResetForRoom("uid_me", roomA))
+        assertEquals(1, RealtimeBadgeStore.unreadCountForRoom("uid_me", roomA))
+
+        assertEquals(0L, RealtimeBadgeStore.historyVisibleFromMillisForRoom("uid_me", roomB))
+        assertTrue(RealtimeBadgeStore.hasHistoryFullResetForRoom("uid_me", roomB))
+        assertEquals(2, RealtimeBadgeStore.unreadCountForRoom("uid_me", roomB))
+        assertEquals(3, RealtimeBadgeStore.unreadChatTotalFor("uid_me"))
+
+        // clearChatRoomAfterDeleteOrLeave membersihkan metadata history room target saja
+        RealtimeBadgeStore.clearChatRoomAfterDeleteOrLeave(
+            userId = "uid_me",
+            roomId = roomA,
+            clearedAtMillis = 35_000L,
+        )
+        assertEquals(0L, RealtimeBadgeStore.historyVisibleFromMillisForRoom("uid_me", roomA))
+        assertFalse(RealtimeBadgeStore.hasHistoryFullResetForRoom("uid_me", roomA))
+        assertTrue(RealtimeBadgeStore.hasHistoryFullResetForRoom("uid_me", roomB))
+
+        // reset() membersihkan seluruh state history visibility
+        RealtimeBadgeStore.reset()
+        assertEquals(0L, RealtimeBadgeStore.historyVisibleFromMillisForRoom("uid_me", roomB))
+        assertFalse(RealtimeBadgeStore.hasHistoryFullResetForRoom("uid_me", roomB))
     }
 }

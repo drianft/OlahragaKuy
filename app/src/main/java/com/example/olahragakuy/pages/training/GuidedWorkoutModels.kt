@@ -4,6 +4,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppStrings
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.training
 
 const val GUIDED_WORKOUT_TOTAL_DAYS = 30
 
@@ -29,18 +33,31 @@ sealed class WorkoutTarget {
     abstract val modeKey: String
     abstract val numericValue: Int
 
+    fun localizedListLabel(strings: AppStrings): String = when (this) {
+        is Repetitions -> strings.training.formatTargetReps(count)
+        is Duration -> {
+            val formatted = formatDurationClock(seconds)
+            if (seconds < 60) {
+                strings.training.formatTargetSeconds(formatted)
+            } else {
+                strings.training.formatTargetMinutes(formatted)
+            }
+        }
+    }
+
+    fun listLabel(language: AppLanguage = AppLanguage.ID): String =
+        localizedListLabel(AppStringsProvider.get(language))
+
     data class Repetitions(val count: Int) : WorkoutTarget() {
-        override val listLabel: String get() = "$count kali"
+        override val listLabel: String
+            get() = localizedListLabel(AppStringsProvider.get(AppLanguage.ID))
         override val modeKey: String get() = MODE_REPETITIONS
         override val numericValue: Int get() = count
     }
 
     data class Duration(val seconds: Int) : WorkoutTarget() {
         override val listLabel: String
-            get() {
-                val formatted = formatDurationClock(seconds)
-                return if (seconds < 60) "$formatted detik" else "$formatted menit"
-            }
+            get() = localizedListLabel(AppStringsProvider.get(AppLanguage.ID))
         override val modeKey: String get() = MODE_DURATION
         override val numericValue: Int get() = seconds
     }
@@ -85,7 +102,18 @@ data class GuidedWorkoutStep(
     val exerciseId: String = exerciseType.name,
 ) {
     val targetLabel: String get() = target.listLabel
+
+    fun localizedTargetLabel(strings: AppStrings): String = target.localizedListLabel(strings)
 }
+
+fun localizedWorkoutDifficultyLabel(canonical: String, strings: AppStrings): String =
+    strings.training.difficultyLabel(canonical)
+
+fun localizedWorkoutCategoryLabel(canonical: String, strings: AppStrings): String =
+    strings.training.exerciseCategoryLabel(canonical)
+
+fun localizedGuidedDayTitle(dayNumber: Int, strings: AppStrings): String =
+    strings.training.dayTitle(dayNumber)
 
 data class GuidedWorkoutDay(
     val dayNumber: Int,

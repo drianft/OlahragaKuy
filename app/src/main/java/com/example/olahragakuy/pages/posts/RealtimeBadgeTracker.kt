@@ -11,10 +11,15 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import com.example.olahragakuy.ui.components.RefreshRegistry
 import com.example.olahragakuy.ui.components.addRefreshableSnapshotListener
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.notification
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
+import java.util.Date
 
 private const val TAG_REALTIME_BADGE = "RealtimeBadgeTracker"
 private const val BADGE_PREFS_NAME = "olahragakuy_realtime_badges_prefs"
@@ -45,9 +50,24 @@ data class BadgeNotificationMeta(
 
 private data class ObservedChatRoomMeta(
     val roomId: String,
-    val displayName: String,
+    val rawName: String,
+    val participantNames: List<String>,
     val isGroup: Boolean,
 )
+
+private data class RoomHistoryCutoffState(
+    val serverSeconds: Long = 0L,
+    val serverNanoseconds: Int = 0,
+    val estimatedMillis: Long = 0L,
+    val hasHistoryFullReset: Boolean = false,
+    val isPendingServerCommit: Boolean = false,
+) {
+    val hasActiveServerCutoff: Boolean
+        get() = hasActiveHistoryCutoff(serverSeconds, serverNanoseconds)
+
+    val signature: String
+        get() = "$serverSeconds:$serverNanoseconds:$hasHistoryFullReset:$isPendingServerCommit"
+}
 
 /**
  * Memformat angka badge untuk UI: mengembalikan `null` jika `<= 0`, angka langsung untuk `1..99`,
@@ -65,32 +85,103 @@ fun formatBadgeCount(count: Int): String? = when {
  * - Pesan milik diri sendiri (`senderId == currentUserId`) tidak dihitung sebagai belum dibaca.
  * - Jika pengguna sudah pernah membalas di ruang tersebut (termasuk dari perangkat lain),
  *   pesan yang muncul sebelum atau bersamaan dengan balasan terakhir pengguna dianggap sudah dibaca.
+ * - Jika pengguna pernah menghapus riwayat DM/arsip untuk diri sendiri ([deletedAtMillis] > 0),
+ *   pesan sebelum atau tepat saat waktu hapus tidak dihitung sebagai belum dibaca — kecuali
+ *   [hasHistoryFullReset] bernilai `true` (sentinel `Timestamp(0, 0)` saat re-add ON).
+ * - Jika [historyVisibleFromMillis] > 0 (cutoff OFF aktif), pesan dengan `createdAtMillis < historyVisibleFromMillis`
+ *   diabaikan dari hitungan belum dibaca.
  */
 fun countUnreadChatMessages(
     messages: List<BadgeChatMessageMeta>,
     currentUserId: String,
     persistedLastReadMillis: Long,
+    deletedAtMillis: Long = 0L,
+    historyVisibleFromMillis: Long = 0L,
+    hasHistoryFullReset: Boolean = false,
 ): Int {
     val cleanUid = currentUserId.trim()
     if (cleanUid.isEmpty() || messages.isEmpty()) return 0
 
+    val safeHistoryCutoffMillis = historyVisibleFromMillis.coerceAtLeast(0L)
     val latestMyMessageMillis = messages
         .asSequence()
         .filter { it.senderId.trim() == cleanUid }
         .maxOfOrNull { it.createdAtMillis }
         ?: 0L
 
-    val effectiveLastReadMillis = maxOf(
-        persistedLastReadMillis.coerceAtLeast(0L),
-        latestMyMessageMillis.coerceAtLeast(0L),
-    )
+    val effectiveLastReadMillis = if (hasHistoryFullReset) {
+        maxOf(
+            persistedLastReadMillis.coerceAtLeast(0L),
+            latestMyMessageMillis.coerceAtLeast(0L),
+        )
+    } else {
+        maxOf(
+            persistedLastReadMillis.coerceAtLeast(0L),
+            latestMyMessageMillis.coerceAtLeast(0L),
+            deletedAtMillis.coerceAtLeast(0L),
+        )
+    }
 
     return messages.count { msg ->
         val sender = msg.senderId.trim()
         sender.isNotEmpty() &&
             sender != cleanUid &&
+            (safeHistoryCutoffMillis <= 0L || msg.createdAtMillis >= safeHistoryCutoffMillis) &&
             msg.createdAtMillis > effectiveLastReadMillis
     }
+}
+
+private fun isDirectRoomIdBelongingToUser(roomId: String, currentUserId: String): Boolean {
+    val cleanCurrent = currentUserId.trim()
+    val cleanId = roomId.trim()
+    if (!isValidChatUserUid(cleanCurrent) || !cleanId.startsWith("dm_")) return false
+    val body = cleanId.removePrefix("dm_")
+    val otherCandidate = when {
+        body.startsWith("${cleanCurrent}_") -> body.removePrefix("${cleanCurrent}_").trim()
+        body.endsWith("_$cleanCurrent") -> body.removeSuffix("_$cleanCurrent").trim()
+        else -> ""
+    }
+    return isValidChatUserUid(otherCandidate) && otherCandidate != cleanCurrent
+}
+
+/**
+ * Menentukan apakah [currentUserId] masih berhak memantau badge/notifikasi pada ruang chat ini.
+ *
+ * - Jika [participantIds] tidak kosong:
+ *   - Untuk Komunitas (`isGroup == true`): ketat hanya berdasarkan `currentUserId in participantIds`
+ *     (tanpa fallback nama, sehingga user yang keluar atau di-kick langsung berhenti dipantau).
+ *   - Untuk DM (`!isGroup`): `currentUserId in participantIds` atau format ID kanonis `dm_<uidA>_<uidB>`.
+ * - Fallback [participantNames] hanya digunakan pada dokumen legacy dengan [participantIds] kosong.
+ */
+fun isUserEligibleChatParticipant(
+    roomId: String,
+    isGroup: Boolean,
+    currentUserId: String,
+    userDisplayName: String,
+    participantIds: List<String>,
+    participantNames: List<String>,
+): Boolean {
+    val cleanUid = currentUserId.trim()
+    if (cleanUid.isEmpty()) return false
+
+    val cleanParticipantIds = sanitizeChatParticipantIds(participantIds)
+    if (cleanParticipantIds.isNotEmpty()) {
+        return if (isGroup) {
+            cleanUid in cleanParticipantIds
+        } else {
+            cleanUid in cleanParticipantIds || isDirectRoomIdBelongingToUser(roomId, cleanUid)
+        }
+    }
+
+    if (!isGroup && isDirectRoomIdBelongingToUser(roomId, cleanUid)) {
+        return true
+    }
+
+    val cleanDisplayName = userDisplayName.trim()
+    if (cleanDisplayName.isNotEmpty()) {
+        return participantNames.any { it.trim().equals(cleanDisplayName, ignoreCase = true) }
+    }
+    return false
 }
 
 /**
@@ -212,6 +303,9 @@ object RealtimeBadgeStore {
         private set
 
     private var chatReadMillisByRoom: Map<String, Long> = emptyMap()
+    private var chatDeletedAtMillisByRoom: Map<String, Long> = emptyMap()
+    private var chatHistoryVisibleFromMillisByRoom: Map<String, Long> = emptyMap()
+    private var chatHistoryFullResetByRoom: Map<String, Boolean> = emptyMap()
     private var roomMessagesByRoom: Map<String, List<BadgeChatMessageMeta>> = emptyMap()
     private var cachedNotifications: List<BadgeNotificationMeta> = emptyList()
     private var activeOpenChatRoomId: String? = null
@@ -227,6 +321,9 @@ object RealtimeBadgeStore {
             activeUserId = cleanUid
             lastSeenNotificationMillis = persistedNotifSeenMillis.coerceAtLeast(0L)
             chatReadMillisByRoom = persistedChatReadMap
+            chatDeletedAtMillisByRoom = emptyMap()
+            chatHistoryVisibleFromMillisByRoom = emptyMap()
+            chatHistoryFullResetByRoom = emptyMap()
             roomMessagesByRoom = emptyMap()
             cachedNotifications = emptyList()
             unreadChatCountsByRoom = emptyMap()
@@ -282,6 +379,86 @@ object RealtimeBadgeStore {
         return chatReadMillisByRoom[roomId] ?: 0L
     }
 
+    fun deletedAtMillisForRoom(userId: String?, roomId: String): Long {
+        val cleanUid = userId?.trim().orEmpty()
+        val cleanRoomId = roomId.trim()
+        if (cleanUid.isEmpty() || cleanRoomId.isEmpty() || activeUserId != cleanUid) return 0L
+        return chatDeletedAtMillisByRoom[cleanRoomId] ?: 0L
+    }
+
+    fun historyVisibleFromMillisForRoom(userId: String?, roomId: String): Long {
+        val cleanUid = userId?.trim().orEmpty()
+        val cleanRoomId = roomId.trim()
+        if (cleanUid.isEmpty() || cleanRoomId.isEmpty() || activeUserId != cleanUid) return 0L
+        return chatHistoryVisibleFromMillisByRoom[cleanRoomId] ?: 0L
+    }
+
+    fun hasHistoryFullResetForRoom(userId: String?, roomId: String): Boolean {
+        val cleanUid = userId?.trim().orEmpty()
+        val cleanRoomId = roomId.trim()
+        if (cleanUid.isEmpty() || cleanRoomId.isEmpty() || activeUserId != cleanUid) return false
+        return chatHistoryFullResetByRoom[cleanRoomId] ?: false
+    }
+
+    fun updateRoomHistoryVisibility(
+        userId: String,
+        roomId: String,
+        historyVisibleFromMillis: Long,
+        hasHistoryFullReset: Boolean,
+        context: Context? = null,
+    ) {
+        val cleanUid = userId.trim()
+        val cleanRoomId = roomId.trim()
+        if (activeUserId != cleanUid || cleanRoomId.isEmpty()) return
+
+        val safeCutoff = historyVisibleFromMillis.coerceAtLeast(0L)
+        val previousCutoff = chatHistoryVisibleFromMillisByRoom[cleanRoomId] ?: 0L
+        val previousFullReset = chatHistoryFullResetByRoom[cleanRoomId] ?: false
+        if (safeCutoff == previousCutoff && hasHistoryFullReset == previousFullReset) return
+
+        chatHistoryVisibleFromMillisByRoom = if (safeCutoff > 0L) {
+            chatHistoryVisibleFromMillisByRoom + (cleanRoomId to safeCutoff)
+        } else {
+            chatHistoryVisibleFromMillisByRoom - cleanRoomId
+        }
+        chatHistoryFullResetByRoom = if (hasHistoryFullReset) {
+            chatHistoryFullResetByRoom + (cleanRoomId to true)
+        } else {
+            chatHistoryFullResetByRoom - cleanRoomId
+        }
+
+        recomputeChatBadgesLocked(cleanUid)
+        if (context != null && (unreadChatCountsByRoom[cleanRoomId] ?: 0) == 0) {
+            RealtimeSystemNotifier.cancelChatNotification(context, cleanRoomId)
+        }
+    }
+
+    fun updateRoomDeletedAt(
+        userId: String,
+        roomId: String,
+        deletedAtMillis: Long,
+        context: Context? = null,
+    ) {
+        val cleanUid = userId.trim()
+        val cleanRoomId = roomId.trim()
+        if (activeUserId != cleanUid || cleanRoomId.isEmpty()) return
+
+        val safeDeletedAt = deletedAtMillis.coerceAtLeast(0L)
+        val previous = chatDeletedAtMillisByRoom[cleanRoomId] ?: 0L
+        if (safeDeletedAt == previous) return
+
+        chatDeletedAtMillisByRoom = if (safeDeletedAt > 0L) {
+            chatDeletedAtMillisByRoom + (cleanRoomId to safeDeletedAt)
+        } else {
+            chatDeletedAtMillisByRoom - cleanRoomId
+        }
+
+        recomputeChatBadgesLocked(cleanUid)
+        if (context != null && (unreadChatCountsByRoom[cleanRoomId] ?: 0) == 0) {
+            RealtimeSystemNotifier.cancelChatNotification(context, cleanRoomId)
+        }
+    }
+
     fun markNotificationsSeen(
         userId: String?,
         latestTimestampMillis: Long = System.currentTimeMillis(),
@@ -322,10 +499,62 @@ object RealtimeBadgeStore {
 
     fun removeRoom(userId: String, roomId: String) {
         val cleanUid = userId.trim()
-        if (activeUserId != cleanUid) return
-        if (roomId !in roomMessagesByRoom) return
-        roomMessagesByRoom = roomMessagesByRoom - roomId
+        val cleanRoomId = roomId.trim()
+        if (activeUserId != cleanUid || cleanRoomId.isEmpty()) return
+        val hadTrackedState = cleanRoomId in roomMessagesByRoom ||
+            cleanRoomId in chatDeletedAtMillisByRoom ||
+            cleanRoomId in chatHistoryVisibleFromMillisByRoom ||
+            cleanRoomId in chatHistoryFullResetByRoom ||
+            cleanRoomId in unreadChatCountsByRoom
+        if (!hadTrackedState) return
+        roomMessagesByRoom = roomMessagesByRoom - cleanRoomId
+        chatDeletedAtMillisByRoom = chatDeletedAtMillisByRoom - cleanRoomId
+        chatHistoryVisibleFromMillisByRoom = chatHistoryVisibleFromMillisByRoom - cleanRoomId
+        chatHistoryFullResetByRoom = chatHistoryFullResetByRoom - cleanRoomId
         recomputeChatBadgesLocked(cleanUid)
+    }
+
+    /**
+     * Membersihkan badge unread & notifikasi sistem untuk [roomId] segera setelah pengguna
+     * menghapus riwayat DM untuk diri sendiri, keluar dari komunitas, di-kick, atau menghapus komunitas.
+     */
+    fun clearChatRoomAfterDeleteOrLeave(
+        userId: String?,
+        roomId: String,
+        clearedAtMillis: Long = System.currentTimeMillis(),
+        context: Context? = null,
+    ) {
+        val cleanUid = userId?.trim().orEmpty()
+        val cleanRoomId = roomId.trim()
+        if (cleanUid.isEmpty() || cleanRoomId.isEmpty() || activeUserId != cleanUid) return
+
+        val safeClearedAt = clearedAtMillis.coerceAtLeast(0L)
+        val previousRead = chatReadMillisByRoom[cleanRoomId] ?: 0L
+        val targetReadMillis = maxOf(previousRead, safeClearedAt)
+        if (targetReadMillis > previousRead) {
+            chatReadMillisByRoom = chatReadMillisByRoom + (cleanRoomId to targetReadMillis)
+            if (context != null) {
+                RealtimeBadgePrefs.saveChatReadMap(context, cleanUid, chatReadMillisByRoom)
+            }
+        }
+
+        val previousDeleted = chatDeletedAtMillisByRoom[cleanRoomId] ?: 0L
+        if (safeClearedAt > previousDeleted) {
+            chatDeletedAtMillisByRoom = chatDeletedAtMillisByRoom + (cleanRoomId to safeClearedAt)
+        }
+
+        chatHistoryVisibleFromMillisByRoom = chatHistoryVisibleFromMillisByRoom - cleanRoomId
+        chatHistoryFullResetByRoom = chatHistoryFullResetByRoom - cleanRoomId
+        roomMessagesByRoom = roomMessagesByRoom - cleanRoomId
+        if (activeOpenChatRoomId == cleanRoomId) {
+            activeOpenChatRoomId = null
+        }
+        unreadChatCountsByRoom = unreadChatCountsByRoom - cleanRoomId
+        recomputeChatBadgesLocked(cleanUid)
+
+        if (context != null) {
+            RealtimeSystemNotifier.cancelChatNotification(context, cleanRoomId)
+        }
     }
 
     fun setActiveOpenChatRoom(
@@ -368,6 +597,71 @@ object RealtimeBadgeStore {
         }
     }
 
+    /**
+     * Menandai seluruh ruang chat yang tergabung (parameter [roomIds], room dengan badge unread,
+     * serta room yang terlacak pada store) sebagai sudah dibaca secara lokal (0 write Firestore).
+     */
+    fun markAllChatRoomsRead(
+        userId: String?,
+        roomIds: Collection<String> = emptyList(),
+        nowMillis: Long = System.currentTimeMillis(),
+        context: Context? = null,
+    ) {
+        val cleanUid = userId?.trim().orEmpty()
+        if (cleanUid.isEmpty() || activeUserId != cleanUid) return
+
+        val targetRoomIds = linkedSetOf<String>()
+        roomIds.forEach { rawId ->
+            val cleanId = rawId.trim()
+            if (cleanId.isNotEmpty()) targetRoomIds += cleanId
+        }
+        unreadChatCountsByRoom.keys.forEach { rawId ->
+            val cleanId = rawId.trim()
+            if (cleanId.isNotEmpty()) targetRoomIds += cleanId
+        }
+        roomMessagesByRoom.keys.forEach { rawId ->
+            val cleanId = rawId.trim()
+            if (cleanId.isNotEmpty()) targetRoomIds += cleanId
+        }
+        chatReadMillisByRoom.keys.forEach { rawId ->
+            val cleanId = rawId.trim()
+            if (cleanId.isNotEmpty()) targetRoomIds += cleanId
+        }
+
+        val safeNowMillis = nowMillis.coerceAtLeast(0L)
+        if (targetRoomIds.isNotEmpty()) {
+            val updatedMap = chatReadMillisByRoom.toMutableMap()
+            var changed = false
+            targetRoomIds.forEach { cleanRoomId ->
+                val previous = updatedMap[cleanRoomId] ?: 0L
+                val cachedLatest = roomMessagesByRoom[cleanRoomId]
+                    ?.maxOfOrNull { it.createdAtMillis }
+                    ?.coerceAtLeast(0L)
+                    ?: 0L
+                val targetMillis = maxOf(previous, safeNowMillis, cachedLatest)
+                if (targetMillis > previous) {
+                    updatedMap[cleanRoomId] = targetMillis
+                    changed = true
+                }
+            }
+            if (changed) {
+                chatReadMillisByRoom = updatedMap
+                if (context != null) {
+                    RealtimeBadgePrefs.saveChatReadMap(context, cleanUid, chatReadMillisByRoom)
+                }
+            }
+            if (context != null) {
+                targetRoomIds.forEach { cleanRoomId ->
+                    RealtimeSystemNotifier.cancelChatNotification(context, cleanRoomId)
+                }
+            }
+        }
+
+        unreadChatCountsByRoom = emptyMap()
+        unreadChatCount = 0
+        recomputeChatBadgesLocked(cleanUid)
+    }
+
     fun unreadCountForRoom(userId: String?, roomId: String): Int {
         val cleanUid = userId?.trim().orEmpty()
         if (cleanUid.isEmpty() || activeUserId != cleanUid) return 0
@@ -393,6 +687,9 @@ object RealtimeBadgeStore {
         unreadChatCountsByRoom = emptyMap()
         lastSeenNotificationMillis = 0L
         chatReadMillisByRoom = emptyMap()
+        chatDeletedAtMillisByRoom = emptyMap()
+        chatHistoryVisibleFromMillisByRoom = emptyMap()
+        chatHistoryFullResetByRoom = emptyMap()
         roomMessagesByRoom = emptyMap()
         cachedNotifications = emptyList()
         activeOpenChatRoomId = null
@@ -445,6 +742,9 @@ object RealtimeBadgeStore {
                 messages = messages,
                 currentUserId = cleanUid,
                 persistedLastReadMillis = chatReadMillisByRoom[roomId] ?: 0L,
+                deletedAtMillis = chatDeletedAtMillisByRoom[roomId] ?: 0L,
+                historyVisibleFromMillis = chatHistoryVisibleFromMillisByRoom[roomId] ?: 0L,
+                hasHistoryFullReset = chatHistoryFullResetByRoom[roomId] ?: false,
             )
             if (unread > 0) {
                 perRoom[roomId] = unread
@@ -474,6 +774,7 @@ fun observeRealtimeBadges(
     }
 
     val appContext = context.applicationContext
+    AppLanguageHolder.ensureInitialized(appContext)
     RealtimeSystemNotifier.ensureChannels(appContext)
     RealtimeBadgeStore.bindUser(
         userId = cleanUid,
@@ -483,6 +784,7 @@ fun observeRealtimeBadges(
 
     val registrations = mutableListOf<ListenerRegistration>()
     val roomMessageListeners = linkedMapOf<String, ListenerRegistration>()
+    val roomCutoffSignatures = linkedMapOf<String, String>()
     val roomMetaById = linkedMapOf<String, ObservedChatRoomMeta>()
     val notifiedSocialIds = mutableSetOf<String>()
     val notifiedMessageIds = mutableSetOf<String>()
@@ -564,9 +866,10 @@ fun observeRealtimeBadges(
                 isInitialChatsSnapshot = false
 
                 val activeRoomIds = linkedSetOf<String>()
+                val activeRoomCutoffs = linkedMapOf<String, RoomHistoryCutoffState>()
                 snapshot?.documents.orEmpty().forEach { doc ->
                     if (activeRoomIds.size >= MAX_OBSERVED_CHAT_ROOMS) return@forEach
-                    val data = doc.data.orEmpty()
+                    val data = doc.getData(DocumentSnapshot.ServerTimestampBehavior.ESTIMATE).orEmpty()
                     val rawName = (data["name"] as? String).orEmpty()
                     val isGroup = (data["isGroup"] as? Boolean) ?: false
                     val memberIds = sanitizeChatParticipantIds(
@@ -577,45 +880,113 @@ fun observeRealtimeBadges(
                     val memberNames = (data["participantNames"] as? List<*>)
                         .orEmpty()
                         .filterIsInstance<String>()
-                    val isParticipant = memberIds.isEmpty() ||
-                        cleanUid in memberIds ||
-                        (userDisplayName.isNotBlank() &&
-                            memberNames.any { it.equals(userDisplayName, ignoreCase = true) })
+                    val isParticipant = isUserEligibleChatParticipant(
+                        roomId = doc.id,
+                        isGroup = isGroup,
+                        currentUserId = cleanUid,
+                        userDisplayName = userDisplayName,
+                        participantIds = memberIds,
+                        participantNames = memberNames,
+                    )
                     if (isParticipant) {
                         activeRoomIds += doc.id
-                        val resolvedDisplayName = resolveChatRoomDisplayName(
-                            fallbackName = rawName.ifBlank { if (isGroup) "Grup Olahraga" else "Teman" },
-                            isGroup = isGroup,
-                            participantNames = memberNames,
-                            currentUserName = userDisplayName,
-                        )
                         roomMetaById[doc.id] = ObservedChatRoomMeta(
                             roomId = doc.id,
-                            displayName = resolvedDisplayName,
+                            rawName = rawName,
+                            participantNames = memberNames,
                             isGroup = isGroup,
+                        )
+                        val cutoffState = if (isGroup) {
+                            extractRoomHistoryCutoffState(doc, data, cleanUid)
+                        } else {
+                            RoomHistoryCutoffState()
+                        }
+                        activeRoomCutoffs[doc.id] = cutoffState
+
+                        val deletedAtMillis = extractDeletedAtMillisFromChatData(data, cleanUid)
+                        RealtimeBadgeStore.updateRoomDeletedAt(
+                            userId = cleanUid,
+                            roomId = doc.id,
+                            deletedAtMillis = deletedAtMillis,
+                            context = appContext,
+                        )
+                        RealtimeBadgeStore.updateRoomHistoryVisibility(
+                            userId = cleanUid,
+                            roomId = doc.id,
+                            historyVisibleFromMillis = if (cutoffState.hasActiveServerCutoff) {
+                                cutoffState.estimatedMillis
+                            } else {
+                                0L
+                            },
+                            hasHistoryFullReset = cutoffState.hasHistoryFullReset,
+                            context = appContext,
                         )
                     }
                 }
 
                 // Lepas listener untuk room yang sudah tidak masuk daftar aktif
-                val removedIds = roomMessageListeners.keys.filter { it !in activeRoomIds }
+                val trackedRoomIds = linkedSetOf<String>().apply {
+                    addAll(roomMessageListeners.keys)
+                    addAll(roomCutoffSignatures.keys)
+                    addAll(roomMetaById.keys)
+                }
+                val removedIds = trackedRoomIds.filter { it !in activeRoomIds }
                 removedIds.forEach { removedId ->
                     runCatching { roomMessageListeners.remove(removedId)?.remove() }
+                    roomCutoffSignatures.remove(removedId)
                     roomMetaById.remove(removedId)
                     initializedRoomIds.remove(removedId)
                     RealtimeBadgeStore.removeRoom(cleanUid, removedId)
+                    RealtimeSystemNotifier.cancelChatNotification(appContext, removedId)
                 }
 
-                // Pasang listener pesan untuk room baru
+                // Pasang (atau re-attach saat cutoff berubah) listener pesan untuk room aktif
                 activeRoomIds.forEach { roomId ->
-                    if (roomId in roomMessageListeners) return@forEach
-                    val isNewRoomAfterAppStart = !wasInitialChatsSnapshot
+                    val meta = roomMetaById[roomId]
+                    val cutoffState = activeRoomCutoffs[roomId] ?: RoomHistoryCutoffState()
+
+                    // Tahan pemasangan listener saat cutoff non-zero masih pending server commit
+                    // agar query tidak dikirim tanpa filter dan terkena PERMISSION_DENIED.
+                    if (meta?.isGroup == true && cutoffState.isPendingServerCommit) {
+                        runCatching { roomMessageListeners.remove(roomId)?.remove() }
+                        roomCutoffSignatures[roomId] = cutoffState.signature
+                        return@forEach
+                    }
+
+                    val nextSignature = cutoffState.signature
+                    val existingSignature = roomCutoffSignatures[roomId]
+                    if (roomId in roomMessageListeners && existingSignature == nextSignature) {
+                        return@forEach
+                    }
+
+                    val hadExistingListener = roomMessageListeners.remove(roomId)?.also { oldReg ->
+                        runCatching { oldReg.remove() }
+                    } != null
+                    roomCutoffSignatures[roomId] = nextSignature
+                    if (hadExistingListener) {
+                        initializedRoomIds.remove(roomId)
+                    }
+
+                    val isNewRoomAfterAppStart = !wasInitialChatsSnapshot && !hadExistingListener
                     try {
-                        val msgReg = firestore.collection(CHAT_COLLECTION)
+                        val messagesCollection = firestore.collection(CHAT_COLLECTION)
                             .document(roomId)
                             .collection(CHAT_MESSAGES_SUBCOLLECTION)
-                            .orderBy("createdAt", Query.Direction.DESCENDING)
-                            .limit(MAX_OBSERVED_MESSAGES_PER_ROOM)
+                        val messageQuery: Query = if (meta?.isGroup == true && cutoffState.hasActiveServerCutoff) {
+                            messagesCollection
+                                .whereGreaterThanOrEqualTo(
+                                    "createdAt",
+                                    Timestamp(cutoffState.serverSeconds, cutoffState.serverNanoseconds),
+                                )
+                                .orderBy("createdAt", Query.Direction.ASCENDING)
+                                .limitToLast(MAX_OBSERVED_MESSAGES_PER_ROOM)
+                        } else {
+                            messagesCollection
+                                .orderBy("createdAt", Query.Direction.DESCENDING)
+                                .limit(MAX_OBSERVED_MESSAGES_PER_ROOM)
+                        }
+
+                        val msgReg = messageQuery
                             .addRefreshableSnapshotListener(refreshRegistry) { msgSnap, msgErr ->
                                 if (disposed || msgErr != null) return@addRefreshableSnapshotListener
                                 val parsedMsgs = msgSnap?.documents.orEmpty().map { msgDoc ->
@@ -642,30 +1013,55 @@ fun observeRealtimeBadges(
                                     parsedMsgs.forEach { notifiedMessageIds += it.id }
                                 } else {
                                     val lastRead = RealtimeBadgeStore.lastReadMillisForRoom(cleanUid, roomId)
+                                    val deletedAt = RealtimeBadgeStore.deletedAtMillisForRoom(cleanUid, roomId)
+                                    val historyCutoffMillis = RealtimeBadgeStore.historyVisibleFromMillisForRoom(cleanUid, roomId)
+                                    val hasFullReset = RealtimeBadgeStore.hasHistoryFullResetForRoom(cleanUid, roomId)
                                     val latestMyMsgMillis = parsedMsgs
                                         .asSequence()
                                         .filter { it.senderId.trim() == cleanUid }
                                         .maxOfOrNull { it.createdAtMillis }
                                         ?: 0L
-                                    val effectiveLastRead = maxOf(lastRead, latestMyMsgMillis)
+                                    val effectiveLastRead = if (hasFullReset) {
+                                        maxOf(lastRead, latestMyMsgMillis)
+                                    } else {
+                                        maxOf(lastRead, latestMyMsgMillis, deletedAt)
+                                    }
                                     val freshIncoming = parsedMsgs
                                         .filter { msg ->
                                             val sender = msg.senderId.trim()
                                             msg.id !in notifiedMessageIds &&
                                                 sender.isNotEmpty() &&
                                                 sender != cleanUid &&
+                                                (historyCutoffMillis <= 0L || msg.createdAtMillis >= historyCutoffMillis) &&
                                                 msg.createdAtMillis > effectiveLastRead
                                         }
                                         .maxByOrNull { it.createdAtMillis }
 
                                     parsedMsgs.forEach { notifiedMessageIds += it.id }
                                     if (freshIncoming != null) {
-                                        val meta = roomMetaById[roomId]
+                                        val currentMeta = roomMetaById[roomId]
+                                        val activeNotifStrings = AppStringsProvider.get(appContext).notification
+                                        val resolvedRoomName = if (currentMeta != null) {
+                                            resolveChatRoomDisplayName(
+                                                fallbackName = currentMeta.rawName.ifBlank {
+                                                    if (currentMeta.isGroup) {
+                                                        activeNotifStrings.fallbackGroupName
+                                                    } else {
+                                                        activeNotifStrings.fallbackFriendName
+                                                    }
+                                                },
+                                                isGroup = currentMeta.isGroup,
+                                                participantNames = currentMeta.participantNames,
+                                                currentUserName = userDisplayName,
+                                            )
+                                        } else {
+                                            freshIncoming.senderName
+                                        }
                                         RealtimeSystemNotifier.showChatNotification(
                                             context = appContext,
                                             roomId = roomId,
-                                            roomName = meta?.displayName ?: freshIncoming.senderName,
-                                            isGroup = meta?.isGroup ?: false,
+                                            roomName = resolvedRoomName,
+                                            isGroup = currentMeta?.isGroup ?: false,
                                             senderName = freshIncoming.senderName,
                                             messageText = freshIncoming.text,
                                             venueInviteTitle = freshIncoming.venueInviteTitle,
@@ -700,6 +1096,88 @@ fun observeRealtimeBadges(
         registrations.forEach { reg -> runCatching { reg.remove() } }
         roomMessageListeners.values.forEach { reg -> runCatching { reg.remove() } }
         roomMessageListeners.clear()
+        roomCutoffSignatures.clear()
         roomMetaById.clear()
+    }
+}
+
+private fun extractRoomHistoryCutoffState(
+    doc: DocumentSnapshot,
+    estimatedData: Map<String, Any>,
+    uid: String,
+): RoomHistoryCutoffState {
+    val cleanUid = uid.trim()
+    if (cleanUid.isEmpty()) return RoomHistoryCutoffState()
+
+    val rawNoneMap = doc.getData(DocumentSnapshot.ServerTimestampBehavior.NONE)
+        ?.get("historyVisibleFromByUser") as? Map<*, *>
+    val rawEstimateMap = estimatedData["historyVisibleFromByUser"] as? Map<*, *>
+
+    val hasEntry = (rawNoneMap != null && rawNoneMap.containsKey(cleanUid)) ||
+        (rawEstimateMap != null && rawEstimateMap.containsKey(cleanUid))
+    if (!hasEntry) return RoomHistoryCutoffState()
+
+    val serverValue = rawNoneMap?.get(cleanUid)
+    if (serverValue is Timestamp) {
+        if (serverValue.seconds == HISTORY_FULL_RESET_SENTINEL_SECONDS && serverValue.nanoseconds == 0) {
+            return RoomHistoryCutoffState(
+                serverSeconds = 0L,
+                serverNanoseconds = 0,
+                estimatedMillis = 0L,
+                hasHistoryFullReset = true,
+                isPendingServerCommit = false,
+            )
+        }
+        if (hasActiveHistoryCutoff(serverValue.seconds, serverValue.nanoseconds)) {
+            return RoomHistoryCutoffState(
+                serverSeconds = serverValue.seconds,
+                serverNanoseconds = serverValue.nanoseconds,
+                estimatedMillis = serverValue.toDate().time.coerceAtLeast(1L),
+                hasHistoryFullReset = false,
+                isPendingServerCommit = false,
+            )
+        }
+        return RoomHistoryCutoffState()
+    }
+
+    val estimatedValue = rawEstimateMap?.get(cleanUid)
+    if (
+        estimatedValue is Timestamp &&
+        estimatedValue.seconds == HISTORY_FULL_RESET_SENTINEL_SECONDS &&
+        estimatedValue.nanoseconds == 0
+    ) {
+        return RoomHistoryCutoffState(
+            serverSeconds = 0L,
+            serverNanoseconds = 0,
+            estimatedMillis = 0L,
+            hasHistoryFullReset = true,
+            isPendingServerCommit = false,
+        )
+    }
+
+    val estimatedMillis = when (estimatedValue) {
+        is Timestamp -> estimatedValue.toDate().time.coerceAtLeast(0L)
+        is Date -> estimatedValue.time.coerceAtLeast(0L)
+        is Number -> estimatedValue.toLong().coerceAtLeast(0L)
+        else -> 0L
+    }
+    return RoomHistoryCutoffState(
+        serverSeconds = 0L,
+        serverNanoseconds = 0,
+        estimatedMillis = estimatedMillis,
+        hasHistoryFullReset = false,
+        isPendingServerCommit = estimatedMillis > 0L || (rawNoneMap != null && rawNoneMap.containsKey(cleanUid)),
+    )
+}
+
+private fun extractDeletedAtMillisFromChatData(data: Map<String, Any>, uid: String): Long {
+    val cleanUid = uid.trim()
+    if (cleanUid.isEmpty()) return 0L
+    val deletedMap = data["deletedAtByUser"] as? Map<*, *> ?: return 0L
+    return when (val raw = deletedMap[cleanUid]) {
+        is Timestamp -> raw.toDate().time.coerceAtLeast(0L)
+        is Date -> raw.time.coerceAtLeast(0L)
+        is Number -> raw.toLong().coerceAtLeast(0L)
+        else -> 0L
     }
 }

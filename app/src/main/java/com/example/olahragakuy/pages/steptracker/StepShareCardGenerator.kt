@@ -16,6 +16,11 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import androidx.core.content.FileProvider
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.StepTrackerStrings
+import com.example.olahragakuy.ui.i18n.stepTracker
 import java.io.File
 import java.io.FileOutputStream
 import java.time.Instant
@@ -40,11 +45,6 @@ private const val COLOR_TEXT_SECONDARY = 0xFFA4B8CF.toInt()
 private const val COLOR_STICKER_SHADOW = 0xCC000000.toInt()
 private const val COLOR_STICKER_CASING = 0x990A1A2C.toInt()
 
-private val INDONESIAN_MONTHS_SHORT = arrayOf(
-    "Jan", "Feb", "Mar", "Apr", "Mei", "Jun",
-    "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
-)
-
 /**
  * Mengembalikan authority `FileProvider` yang selaras dengan deklarasi manifest
  * (`${applicationId}.fileprovider`).
@@ -52,12 +52,16 @@ private val INDONESIAN_MONTHS_SHORT = arrayOf(
 fun fileProviderAuthority(context: Context): String = "${context.packageName}.fileprovider"
 
 /**
- * Memformat timestamp sesi ke format tanggal lokal Indonesia yang ringkas, mis. `24 Nov 2026 • 08:45`.
+ * Memformat timestamp sesi ke format tanggal ringkas terlokalisasi sesuai [language],
+ * mis. `24 Nov 2026 • 08:45` (ID: `Mei`/`Agu`/`Okt`/`Des`, EN: `May`/`Aug`/`Oct`/`Dec`).
  */
-fun formatSessionDateIndonesian(epochMillis: Long): String {
+fun formatSessionDate(
+    epochMillis: Long,
+    language: AppLanguage = AppLanguage.ID,
+): String {
     val safeMillis = if (epochMillis > 0L) epochMillis else System.currentTimeMillis()
     val zoned = Instant.ofEpochMilli(safeMillis).atZone(ZoneId.systemDefault())
-    val monthLabel = INDONESIAN_MONTHS_SHORT.getOrElse(zoned.monthValue - 1) { "Jan" }
+    val monthLabel = AppStringsProvider.get(language).stepTracker.shortMonthLabel(zoned.monthValue)
     return String.format(
         Locale.US,
         "%02d %s %d • %02d:%02d",
@@ -70,6 +74,14 @@ fun formatSessionDateIndonesian(epochMillis: Long): String {
 }
 
 /**
+ * Alias backward-compatible untuk [formatSessionDate] dengan default Bahasa Indonesia.
+ */
+fun formatSessionDateIndonesian(
+    epochMillis: Long,
+    language: AppLanguage = AppLanguage.ID,
+): String = formatSessionDate(epochMillis, language)
+
+/**
  * Merender kartu aktivitas siap bagikan ala Strava ke [Bitmap] ARGB_8888 murni via [Canvas].
  *
  * - Tanpa peta dasar (hanya polyline rute oranye) demi menjaga privasi lokasi rumah/rute pengguna.
@@ -78,7 +90,9 @@ fun formatSessionDateIndonesian(epochMillis: Long): String {
 fun renderShareCardBitmap(
     record: StepSessionRecord,
     style: ShareCardStyle,
+    language: AppLanguage = AppLanguage.ID,
 ): Bitmap {
+    val strings = AppStringsProvider.get(language).stepTracker
     val bitmap = Bitmap.createBitmap(CARD_WIDTH_PX, CARD_HEIGHT_PX, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     val isTransparent = style == ShareCardStyle.TRANSPARENT_STICKER
@@ -89,7 +103,7 @@ fun renderShareCardBitmap(
         drawDarkNavyCardBackground(canvas)
     }
 
-    drawCardHeader(canvas, record, isTransparent)
+    drawCardHeader(canvas, record, strings, language, isTransparent)
 
     val routeArea = RectF(96f, 224f, CARD_WIDTH_PX - 96f, 770f)
     if (!isTransparent) {
@@ -100,12 +114,12 @@ fun renderShareCardBitmap(
     if (normalizedRoute.size >= 2) {
         drawRoutePolyline(canvas, routeArea, normalizedRoute, isTransparent)
     } else {
-        drawMinimalFootstepsFallback(canvas, routeArea, isTransparent)
+        drawMinimalFootstepsFallback(canvas, routeArea, strings, isTransparent)
     }
 
     val metricsArea = RectF(72f, 816f, CARD_WIDTH_PX - 72f, 1218f)
-    drawMetricsSection(canvas, metricsArea, record, isTransparent)
-    drawFooterWatermark(canvas, isTransparent)
+    drawMetricsSection(canvas, metricsArea, record, strings, language, isTransparent)
+    drawFooterWatermark(canvas, language, isTransparent)
 
     return bitmap
 }
@@ -120,8 +134,10 @@ fun shareSessionCard(
     context: Context,
     record: StepSessionRecord,
     style: ShareCardStyle,
+    language: AppLanguage = AppLanguageHolder.resolve(context),
 ): Boolean {
-    val bitmap = renderShareCardBitmap(record, style)
+    val strings = AppStringsProvider.get(language).stepTracker
+    val bitmap = renderShareCardBitmap(record, style, language)
     return try {
         val shareDir = File(context.cacheDir, SHARE_CACHE_SUBDIR).apply { mkdirs() }
         pruneOldShareFiles(shareDir)
@@ -143,22 +159,21 @@ fun shareSessionCard(
             outputFile,
         )
 
-        val shareCaption = buildString {
-            append("Aktivitas Pelacak Langkah di OlahragaKuy: ")
-            append("${formatStepCount(record.steps)} langkah • ")
-            append("${formatDistance(record.distanceMeters)} • ")
-            append(formatDuration(record.durationSeconds))
-        }
+        val shareCaption = strings.formatShareCaption(
+            stepsFormatted = formatStepCount(record.steps, language = language),
+            distanceText = formatDistance(record.distanceMeters, language = language),
+            durationText = formatDuration(record.durationSeconds),
+        )
 
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_TEXT, shareCaption)
-            clipData = ClipData.newRawUri("Aktivitas OlahragaKuy", uri)
+            clipData = ClipData.newRawUri(strings.shareClipLabel, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
 
-        val chooser = Intent.createChooser(sendIntent, "Bagikan Aktivitas").apply {
+        val chooser = Intent.createChooser(sendIntent, strings.shareChooserTitle).apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             if (context !is Activity) {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -226,6 +241,8 @@ private fun drawDarkNavyCardBackground(canvas: Canvas) {
 private fun drawCardHeader(
     canvas: Canvas,
     record: StepSessionRecord,
+    strings: StepTrackerStrings,
+    language: AppLanguage,
     isTransparent: Boolean,
 ) {
     val brandWhitePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -265,9 +282,9 @@ private fun drawCardHeader(
     val prefixWidth = brandWhitePaint.measureText(prefix)
     canvas.drawText("KUY", startX + prefixWidth, titleY, brandOrangePaint)
 
-    canvas.drawText("PELACAK LANGKAH", startX, titleY + 42f, subtitlePaint)
+    canvas.drawText(strings.canvasHeaderSubtitle, startX, titleY + 42f, subtitlePaint)
     canvas.drawText(
-        formatSessionDateIndonesian(record.startedAtMillis),
+        formatSessionDate(record.startedAtMillis, language = language),
         CARD_WIDTH_PX - 76f,
         titleY - 4f,
         datePaint,
@@ -354,6 +371,7 @@ private fun drawRoutePolyline(
 private fun drawMinimalFootstepsFallback(
     canvas: Canvas,
     area: RectF,
+    strings: StepTrackerStrings,
     isTransparent: Boolean,
 ) {
     val cx = area.centerX()
@@ -394,7 +412,7 @@ private fun drawMinimalFootstepsFallback(
             setShadowLayer(10f, 0f, 2f, COLOR_STICKER_SHADOW)
         }
     }
-    canvas.drawText("Jejak Langkah Aktif", cx, area.bottom - 52f, captionPaint)
+    canvas.drawText(strings.canvasActiveFootprintsCaption, cx, area.bottom - 52f, captionPaint)
 }
 
 private fun drawSingleFootprint(
@@ -423,6 +441,8 @@ private fun drawMetricsSection(
     canvas: Canvas,
     area: RectF,
     record: StepSessionRecord,
+    strings: StepTrackerStrings,
+    language: AppLanguage,
     isTransparent: Boolean,
 ) {
     if (!isTransparent) {
@@ -480,11 +500,21 @@ private fun drawMetricsSection(
     val row1LabelY = area.top + 68f
     val row1ValueY = area.top + 148f
 
-    canvas.drawText("JARAK", col2Left, row1LabelY, labelPaint)
-    canvas.drawText(formatDistance(record.distanceMeters), col2Left, row1ValueY, heroAccentPaint)
+    canvas.drawText(strings.canvasDistanceLabel, col2Left, row1LabelY, labelPaint)
+    canvas.drawText(
+        formatDistance(record.distanceMeters, language = language),
+        col2Left,
+        row1ValueY,
+        heroAccentPaint,
+    )
 
-    canvas.drawText("LANGKAH", col2Right, row1LabelY, labelPaint)
-    canvas.drawText(formatStepCount(record.steps), col2Right, row1ValueY, heroValuePaint)
+    canvas.drawText(strings.canvasStepsLabel, col2Right, row1LabelY, labelPaint)
+    canvas.drawText(
+        formatStepCount(record.steps, language = language),
+        col2Right,
+        row1ValueY,
+        heroValuePaint,
+    )
 
     // Garis pemisah horizontal halus.
     val dividerY = area.top + 204f
@@ -501,18 +531,29 @@ private fun drawMetricsSection(
     val row2LabelY = dividerY + 62f
     val row2ValueY = dividerY + 124f
 
-    canvas.drawText("WAKTU", col3Left, row2LabelY, labelPaint)
+    canvas.drawText(strings.canvasTimeLabel, col3Left, row2LabelY, labelPaint)
     canvas.drawText(formatDuration(record.durationSeconds), col3Left, row2ValueY, subValuePaint)
 
-    canvas.drawText("PACE", col3Mid, row2LabelY, labelPaint)
-    canvas.drawText("${formatPace(record.paceSecPerKm)} /km", col3Mid, row2ValueY, subValuePaint)
+    canvas.drawText(strings.canvasPaceLabel, col3Mid, row2LabelY, labelPaint)
+    canvas.drawText(
+        strings.formatCanvasPaceWithUnit(formatPace(record.paceSecPerKm)),
+        col3Mid,
+        row2ValueY,
+        subValuePaint,
+    )
 
-    canvas.drawText("KALORI", col3Right, row2LabelY, labelPaint)
-    canvas.drawText("${record.caloriesKcal} kkal", col3Right, row2ValueY, subValuePaint)
+    canvas.drawText(strings.canvasCaloriesLabel, col3Right, row2LabelY, labelPaint)
+    canvas.drawText(
+        strings.formatCaloriesValue(record.caloriesKcal),
+        col3Right,
+        row2ValueY,
+        subValuePaint,
+    )
 }
 
 private fun drawFooterWatermark(
     canvas: Canvas,
+    language: AppLanguage,
     isTransparent: Boolean,
 ) {
     val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -524,8 +565,13 @@ private fun drawFooterWatermark(
             setShadowLayer(10f, 0f, 2f, COLOR_STICKER_SHADOW)
         }
     }
+    val footerText = if (language == AppLanguage.EN) {
+        "OlahragaKuy • Share Progress Without Location Tags"
+    } else {
+        "OlahragaKuy • Bagikan Progres Tanpa Tag Lokasi"
+    }
     canvas.drawText(
-        "OlahragaKuy • Bagikan Progres Tanpa Tag Lokasi",
+        footerText,
         CARD_WIDTH_PX * 0.5f,
         CARD_HEIGHT_PX - 62f,
         footerPaint,

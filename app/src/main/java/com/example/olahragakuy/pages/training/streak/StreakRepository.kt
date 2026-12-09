@@ -2,6 +2,10 @@ package com.example.olahragakuy.pages.training.streak
 
 import com.example.olahragakuy.ui.components.RefreshRegistry
 import com.example.olahragakuy.ui.components.addRefreshableSnapshotListener
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.training
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
@@ -54,6 +58,7 @@ fun observeUserStreak(
     userId: String,
     firestore: FirebaseFirestore = FirebaseFirestore.getInstance(),
     refreshRegistry: RefreshRegistry? = null,
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ): ListenerRegistration {
     val cleanUserId = userId.trim()
     if (cleanUserId.isEmpty()) {
@@ -61,6 +66,7 @@ fun observeUserStreak(
         return ListenerRegistration { }
     }
 
+    val trainingStrings = AppStringsProvider.get(language).training
     TrainingStreakStore.bindUser(cleanUserId)
     return try {
         firestore.collection("users")
@@ -70,7 +76,7 @@ fun observeUserStreak(
                 if (error != null) {
                     TrainingStreakStore.setError(
                         cleanUserId,
-                        error.localizedMessage ?: "Gagal memuat data streak dari Firestore.",
+                        error.localizedMessage ?: trainingStrings.streakErrorLoadFailed,
                     )
                     return@addRefreshableSnapshotListener
                 }
@@ -83,7 +89,7 @@ fun observeUserStreak(
     } catch (e: Exception) {
         TrainingStreakStore.setError(
             cleanUserId,
-            e.localizedMessage ?: "Gagal terhubung ke Firestore.",
+            e.localizedMessage ?: trainingStrings.errorFirestoreConnectionFailed,
         )
         ListenerRegistration { }
     }
@@ -98,10 +104,12 @@ fun recordWorkoutCompletedForStreak(
     date: LocalDate = LocalDate.now(),
     firestore: FirebaseFirestore = FirebaseFirestore.getInstance(),
     onResult: (Boolean, String?) -> Unit = { _, _ -> },
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val trainingStrings = AppStringsProvider.get(language).training
     val cleanUserId = userId.trim()
     if (cleanUserId.isEmpty()) {
-        onResult(false, "Akun belum login.")
+        onResult(false, trainingStrings.errorAccountNotLoggedIn)
         return
     }
     if (TrainingStreakStore.activeUserId != cleanUserId) {
@@ -117,6 +125,7 @@ fun recordWorkoutCompletedForStreak(
         activity = updated,
         firestore = firestore,
         onResult = onResult,
+        language = language,
     )
 }
 
@@ -131,10 +140,12 @@ fun recordStepDistanceForStreak(
     date: LocalDate = LocalDate.now(),
     firestore: FirebaseFirestore = FirebaseFirestore.getInstance(),
     onResult: (Boolean, String?) -> Unit = { _, _ -> },
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val trainingStrings = AppStringsProvider.get(language).training
     val cleanUserId = userId.trim()
     if (cleanUserId.isEmpty()) {
-        onResult(false, "Akun belum login.")
+        onResult(false, trainingStrings.errorAccountNotLoggedIn)
         return
     }
     val safeDistance = sanitizeStepDistanceMeters(distanceMeters)
@@ -160,6 +171,7 @@ fun recordStepDistanceForStreak(
         activity = updated,
         firestore = firestore,
         onResult = onResult,
+        language = language,
     )
 }
 
@@ -173,6 +185,7 @@ fun recordStepDistanceKmForStreak(
     date: LocalDate = LocalDate.now(),
     firestore: FirebaseFirestore = FirebaseFirestore.getInstance(),
     onResult: (Boolean, String?) -> Unit = { _, _ -> },
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
     val meters = if (distanceKm.isFinite()) distanceKm * 1000.0 else 0.0
     recordStepDistanceForStreak(
@@ -182,6 +195,7 @@ fun recordStepDistanceKmForStreak(
         date = date,
         firestore = firestore,
         onResult = onResult,
+        language = language,
     )
 }
 
@@ -190,7 +204,9 @@ private fun persistDailyStreakActivity(
     activity: DailyStreakActivity,
     firestore: FirebaseFirestore,
     onResult: (Boolean, String?) -> Unit,
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val trainingStrings = AppStringsProvider.get(language).training
     try {
         firestore.collection("users")
             .document(userId)
@@ -199,9 +215,9 @@ private fun persistDailyStreakActivity(
             .set(activity.toFirestoreMap(includeServerTimestamp = true), SetOptions.merge())
             .addOnSuccessListener { onResult(true, null) }
             .addOnFailureListener { err ->
-                onResult(false, err.localizedMessage ?: "Gagal menyimpan streak ke Firestore.")
+                onResult(false, err.localizedMessage ?: trainingStrings.streakErrorSaveFailed)
             }
     } catch (e: Exception) {
-        onResult(false, e.localizedMessage ?: "Gagal menyimpan streak ke Firestore.")
+        onResult(false, e.localizedMessage ?: trainingStrings.streakErrorSaveFailed)
     }
 }

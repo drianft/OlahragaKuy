@@ -3,6 +3,7 @@ package com.example.olahragakuy.pages
 import androidx.credentials.exceptions.GetCredentialInterruptedException
 import androidx.credentials.exceptions.GetCredentialUnknownException
 import androidx.credentials.exceptions.NoCredentialException
+import com.example.olahragakuy.ui.i18n.AppLanguage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -31,5 +32,31 @@ class GoogleAuthHelperTest {
         assertTrue(interruptedMsg.contains("terganggu"))
         assertTrue(genericCredMsg.contains("Google Play Services"))
         assertEquals("Gagal masuk dengan Google. Silakan coba lagi.", fallbackMsg)
+    }
+
+    @Test
+    fun mapGoogleAuthError_mapsCredentialExceptionsToEnglishMessages() {
+        val noCredEn = mapGoogleAuthError(NoCredentialException("No credential"), AppLanguage.EN)
+        val interruptedEn = mapGoogleAuthError(GetCredentialInterruptedException("Interrupted"), AppLanguage.EN)
+        val genericCredEn = mapGoogleAuthError(GetCredentialUnknownException("Unknown"), AppLanguage.EN)
+        val fallbackEn = mapGoogleAuthError(IllegalStateException("Boom"), AppLanguage.EN)
+        val nullEn = mapGoogleAuthError(null, AppLanguage.EN)
+
+        assertTrue(noCredEn.isNotBlank() && noCredEn.contains("No Google account"))
+        assertTrue(interruptedEn.isNotBlank() && interruptedEn.contains("interrupted"))
+        assertTrue(genericCredEn.isNotBlank() && genericCredEn.contains("Google Play Services"))
+        assertEquals("Failed to sign in with Google. Please try again.", fallbackEn)
+        assertEquals(fallbackEn, nullEn)
+
+        assertNotEquals(mapGoogleAuthError(NoCredentialException("No credential"), AppLanguage.ID), noCredEn)
+        assertNotEquals(
+            mapGoogleAuthError(GetCredentialInterruptedException("Interrupted"), AppLanguage.ID),
+            interruptedEn,
+        )
+        assertNotEquals(
+            mapGoogleAuthError(GetCredentialUnknownException("Unknown"), AppLanguage.ID),
+            genericCredEn,
+        )
+        assertNotEquals(mapGoogleAuthError(IllegalStateException("Boom"), AppLanguage.ID), fallbackEn)
     }
 }

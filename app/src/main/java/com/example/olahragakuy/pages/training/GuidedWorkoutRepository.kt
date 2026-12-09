@@ -2,6 +2,10 @@ package com.example.olahragakuy.pages.training
 
 import com.example.olahragakuy.ui.components.RefreshRegistry
 import com.example.olahragakuy.ui.components.addRefreshableSnapshotListener
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.training
 
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -153,7 +157,9 @@ fun observeWorkoutFirestoreData(
     firestore: FirebaseFirestore = FirebaseFirestore.getInstance(),
     autoSeedIfEmpty: Boolean = true,
     refreshRegistry: RefreshRegistry? = null,
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ): ListenerRegistration {
+    val trainingStrings = AppStringsProvider.get(language).training
     WorkoutFirestoreStore.markLoading()
     val registrations = mutableListOf<ListenerRegistration>()
     var autoSeedTriggered = false
@@ -177,7 +183,7 @@ fun observeWorkoutFirestoreData(
             .addRefreshableSnapshotListener(refreshRegistry) { snapshot, error ->
                 if (error != null) {
                     WorkoutFirestoreStore.setError(
-                        error.localizedMessage ?: "Gagal memuat workout_exercises dari Firestore.",
+                        error.localizedMessage ?: trainingStrings.errorLoadExercisesFailed,
                     )
                     return@addRefreshableSnapshotListener
                 }
@@ -188,7 +194,9 @@ fun observeWorkoutFirestoreData(
                 triggerAutoSeedOnceIfNeeded()
             }
     } catch (e: Exception) {
-        WorkoutFirestoreStore.setError(e.localizedMessage ?: "Gagal terhubung ke Firestore.")
+        WorkoutFirestoreStore.setError(
+            e.localizedMessage ?: trainingStrings.errorFirestoreConnectionFailed,
+        )
     }
 
     try {
@@ -196,7 +204,7 @@ fun observeWorkoutFirestoreData(
             .addRefreshableSnapshotListener(refreshRegistry) { snapshot, error ->
                 if (error != null) {
                     WorkoutFirestoreStore.setError(
-                        error.localizedMessage ?: "Gagal memuat guided_workout_days dari Firestore.",
+                        error.localizedMessage ?: trainingStrings.errorLoadGuidedDaysFailed,
                     )
                     return@addRefreshableSnapshotListener
                 }
@@ -207,7 +215,9 @@ fun observeWorkoutFirestoreData(
                 triggerAutoSeedOnceIfNeeded()
             }
     } catch (e: Exception) {
-        WorkoutFirestoreStore.setError(e.localizedMessage ?: "Gagal terhubung ke Firestore.")
+        WorkoutFirestoreStore.setError(
+            e.localizedMessage ?: trainingStrings.errorFirestoreConnectionFailed,
+        )
     }
 
     return ListenerRegistration {
@@ -274,6 +284,7 @@ fun observeUserGuidedProgress(
     userId: String,
     firestore: FirebaseFirestore = FirebaseFirestore.getInstance(),
     refreshRegistry: RefreshRegistry? = null,
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ): ListenerRegistration {
     val cleanUserId = userId.trim()
     if (cleanUserId.isEmpty()) {
@@ -281,6 +292,7 @@ fun observeUserGuidedProgress(
         return ListenerRegistration { }
     }
 
+    val trainingStrings = AppStringsProvider.get(language).training
     GuidedWorkoutProgressStore.bindUser(cleanUserId)
     return try {
         firestore.collection("users")
@@ -289,7 +301,7 @@ fun observeUserGuidedProgress(
                 if (error != null) {
                     GuidedWorkoutProgressStore.setError(
                         cleanUserId,
-                        error.localizedMessage ?: "Gagal memuat progres latihan dari Firestore.",
+                        error.localizedMessage ?: trainingStrings.errorLoadGuidedProgressFailed,
                     )
                     return@addRefreshableSnapshotListener
                 }
@@ -303,7 +315,7 @@ fun observeUserGuidedProgress(
     } catch (e: Exception) {
         GuidedWorkoutProgressStore.setError(
             cleanUserId,
-            e.localizedMessage ?: "Gagal terhubung ke Firestore.",
+            e.localizedMessage ?: trainingStrings.errorFirestoreConnectionFailed,
         )
         ListenerRegistration { }
     }
@@ -317,10 +329,12 @@ fun completeGuidedWorkoutDayForUser(
     dayNumber: Int,
     firestore: FirebaseFirestore = FirebaseFirestore.getInstance(),
     onResult: (Boolean, String?) -> Unit = { _, _ -> },
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val trainingStrings = AppStringsProvider.get(language).training
     val cleanUserId = userId.trim()
     if (cleanUserId.isEmpty()) {
-        onResult(false, "Akun belum login.")
+        onResult(false, trainingStrings.errorAccountNotLoggedIn)
         return
     }
     if (GuidedWorkoutProgressStore.activeUserId != cleanUserId) {
@@ -333,9 +347,9 @@ fun completeGuidedWorkoutDayForUser(
             .set(updated.toUserFieldsMap(includeServerTimestamp = true), SetOptions.merge())
             .addOnSuccessListener { onResult(true, null) }
             .addOnFailureListener { err ->
-                onResult(false, err.localizedMessage ?: "Gagal menyimpan progres latihan.")
+                onResult(false, err.localizedMessage ?: trainingStrings.errorSaveGuidedProgressFailed)
             }
     } catch (e: Exception) {
-        onResult(false, e.localizedMessage ?: "Gagal menyimpan progres latihan.")
+        onResult(false, e.localizedMessage ?: trainingStrings.errorSaveGuidedProgressFailed)
     }
 }

@@ -3,6 +3,7 @@ package com.example.olahragakuy.pages.drinkreminder
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
 import java.time.LocalDateTime
 
 /**
@@ -12,6 +13,10 @@ import java.time.LocalDateTime
 class DrinkAlarmReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent?) {
+        val appContext = context.applicationContext
+        AppLanguageHolder.ensureInitialized(appContext)
+        DrinkReminderScheduler.ensureLanguageListenerRegistered()
+
         if (intent?.action != DrinkReminderScheduler.ACTION_DRINK_ALARM_TRIGGER) return
 
         val alarmId = intent.getStringExtra(DrinkReminderScheduler.EXTRA_ALARM_ID)
@@ -19,7 +24,6 @@ class DrinkAlarmReceiver : BroadcastReceiver() {
             .orEmpty()
         if (alarmId.isEmpty()) return
 
-        val appContext = context.applicationContext
         val alarm = DrinkReminderStorage.findAlarmById(appContext, alarmId) ?: return
         if (!alarm.isEnabled) {
             DrinkReminderScheduler.cancelAlarm(appContext, alarm.id)
@@ -44,15 +48,17 @@ class DrinkAlarmReceiver : BroadcastReceiver() {
 }
 
 /**
- * Menangani klik tombol aksi "Sudah Minum (+250 ml)" langsung dari panel notifikasi
+ * Menangani klik tombol aksi log minum cepat langsung dari panel notifikasi
  * tanpa perlu membuka aplikasi.
  */
 class DrinkActionReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent?) {
+        val appContext = context.applicationContext
+        AppLanguageHolder.ensureInitialized(appContext)
+
         if (intent?.action != DrinkReminderScheduler.ACTION_LOG_DRINK_FROM_NOTIFICATION) return
 
-        val appContext = context.applicationContext
         val deltaMl = intent
             .getIntExtra(DrinkReminderScheduler.EXTRA_DRINK_DELTA_ML, DEFAULT_DRINK_STEP_ML)
             .coerceAtLeast(1)
@@ -70,12 +76,16 @@ class DrinkActionReceiver : BroadcastReceiver() {
 class DrinkBootReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent?) {
+        val appContext = context.applicationContext
+        AppLanguageHolder.ensureInitialized(appContext)
+
         val action = intent?.action ?: return
         val isSupportedAction = action == Intent.ACTION_BOOT_COMPLETED ||
             action == Intent.ACTION_TIME_CHANGED ||
             action == Intent.ACTION_TIMEZONE_CHANGED
         if (!isSupportedAction) return
 
-        DrinkReminderScheduler.rescheduleAllActiveAlarms(context.applicationContext)
+        DrinkReminderScheduler.refreshNotificationChannels(appContext)
+        DrinkReminderScheduler.rescheduleAllActiveAlarms(appContext)
     }
 }

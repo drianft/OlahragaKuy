@@ -10,6 +10,11 @@ import com.example.olahragakuy.pages.venuefinder.buildShortDescription
 import com.example.olahragakuy.pages.venuefinder.countVenueDescriptionWords
 import com.example.olahragakuy.pages.venuefinder.isVenueDescriptionWithinLimit
 import com.example.olahragakuy.pages.venuefinder.normalizeOperatingHours
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppStrings
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.BusinessStringsId
+import com.example.olahragakuy.ui.i18n.business
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.GeoPoint
@@ -153,6 +158,14 @@ enum class VenueHistoryStatusFilter(val label: String) {
     PENDING_ACC("Menunggu ACC"),
     APPROVED("Diterima"),
     REJECTED("Ditolak"),
+}
+
+/** Label filter riwayat terlokalisasi untuk tampilan UI (nilai [VenueHistoryStatusFilter.label] tetap kanonis). */
+fun VenueHistoryStatusFilter.localizedLabel(strings: AppStrings): String = when (this) {
+    VenueHistoryStatusFilter.ALL -> strings.business.historyFilterAll
+    VenueHistoryStatusFilter.PENDING_ACC -> strings.business.historyFilterPending
+    VenueHistoryStatusFilter.APPROVED -> strings.business.historyFilterApproved
+    VenueHistoryStatusFilter.REJECTED -> strings.business.historyFilterRejected
 }
 
 /** Draft perubahan lokasi aktif milik akun bisnis yang menunggu persetujuan Admin. */
@@ -318,7 +331,9 @@ fun isValidPhotoUrl(url: String): Boolean {
 fun validateBusinessVenueForm(
     input: BusinessVenueFormInput,
     allowPendingLocalPhoto: Boolean = false,
+    language: AppLanguage = AppLanguage.ID,
 ): BusinessVenueFormValidationResult {
+    val strings = AppStringsProvider.get(language).business
     val cleanName = input.name.trim()
     val cleanCategory = input.sportCategory.trim()
     val cleanDescription = input.description.trim()
@@ -328,61 +343,64 @@ fun validateBusinessVenueForm(
     val normalizedOperatingHours = normalizeOperatingHours(input.operatingHours)
 
     val nameError = when {
-        cleanName.isEmpty() -> "Nama lokasi wajib diisi."
+        cleanName.isEmpty() -> strings.errVenueNameRequired
         cleanName.length < BUSINESS_VENUE_NAME_MIN_LENGTH ->
-            "Nama lokasi minimal $BUSINESS_VENUE_NAME_MIN_LENGTH karakter."
+            strings.formatVenueNameMinLength(BUSINESS_VENUE_NAME_MIN_LENGTH)
         cleanName.length > BUSINESS_VENUE_NAME_MAX_LENGTH ->
-            "Nama lokasi maksimal $BUSINESS_VENUE_NAME_MAX_LENGTH karakter."
+            strings.formatVenueNameMaxLength(BUSINESS_VENUE_NAME_MAX_LENGTH)
         else -> null
     }
 
     val categoryError = when {
-        cleanCategory.isEmpty() -> "Pilih kategori olahraga terlebih dahulu."
+        cleanCategory.isEmpty() -> strings.errCategoryRequired
         !isSupportedBusinessCategory(cleanCategory) ->
-            "Kategori olahraga harus dipilih dari daftar yang tersedia."
+            strings.errCategoryUnsupported
         else -> null
     }
 
     val wordCount = countVenueDescriptionWords(cleanDescription)
     val descriptionError = when {
-        cleanDescription.isEmpty() -> "Deskripsi lokasi wajib diisi."
+        cleanDescription.isEmpty() -> strings.errDescriptionRequired
         cleanDescription.length < BUSINESS_VENUE_DESC_MIN_LENGTH ->
-            "Deskripsi lokasi minimal $BUSINESS_VENUE_DESC_MIN_LENGTH karakter."
+            strings.formatDescriptionMinLength(BUSINESS_VENUE_DESC_MIN_LENGTH)
         !isVenueDescriptionWithinLimit(cleanDescription) -> when {
             wordCount > BUSINESS_VENUE_DESC_MAX_WORDS &&
                 cleanDescription.length > BUSINESS_VENUE_DESC_MAX_LENGTH ->
-                "Deskripsi lokasi maksimal $BUSINESS_VENUE_DESC_MAX_WORDS kata dan $BUSINESS_VENUE_DESC_MAX_LENGTH karakter."
+                strings.formatDescriptionMaxWordsAndChars(
+                    BUSINESS_VENUE_DESC_MAX_WORDS,
+                    BUSINESS_VENUE_DESC_MAX_LENGTH,
+                )
             wordCount > BUSINESS_VENUE_DESC_MAX_WORDS ->
-                "Deskripsi lokasi maksimal $BUSINESS_VENUE_DESC_MAX_WORDS kata."
+                strings.formatDescriptionMaxWords(BUSINESS_VENUE_DESC_MAX_WORDS)
             else ->
-                "Deskripsi lokasi maksimal $BUSINESS_VENUE_DESC_MAX_LENGTH karakter."
+                strings.formatDescriptionMaxChars(BUSINESS_VENUE_DESC_MAX_LENGTH)
         }
         else -> null
     }
 
     val operatingHoursError = when {
-        normalizedOperatingHours.isEmpty() -> "Jam operasional wajib diisi."
+        normalizedOperatingHours.isEmpty() -> strings.errOperatingHoursRequired
         collapsedOperatingHours.length > BUSINESS_VENUE_OPERATING_HOURS_MAX_LENGTH ->
-            "Jam operasional maksimal $BUSINESS_VENUE_OPERATING_HOURS_MAX_LENGTH karakter."
+            strings.formatOperatingHoursMaxLength(BUSINESS_VENUE_OPERATING_HOURS_MAX_LENGTH)
         else -> null
     }
 
     val addressError = if (cleanAddress.length > BUSINESS_VENUE_ADDRESS_MAX_LENGTH) {
-        "Alamat maksimal $BUSINESS_VENUE_ADDRESS_MAX_LENGTH karakter."
+        strings.formatAddressMaxLength(BUSINESS_VENUE_ADDRESS_MAX_LENGTH)
     } else {
         null
     }
 
     val coordinateError = when {
-        input.coordinate == null -> "Pilih titik lokasi di peta terlebih dahulu."
-        !isValidBusinessCoordinate(input.coordinate) -> "Koordinat lokasi di peta tidak valid."
+        input.coordinate == null -> strings.errCoordinateRequired
+        !isValidBusinessCoordinate(input.coordinate) -> strings.errCoordinateInvalid
         else -> null
     }
 
     val photoError = when {
         allowPendingLocalPhoto && input.hasPendingLocalPhoto -> null
-        cleanPhotoUrl.isEmpty() -> "Foto lokasi wajib dipilih terlebih dahulu."
-        !isValidPhotoUrl(cleanPhotoUrl) -> "URL foto lokasi tidak valid."
+        cleanPhotoUrl.isEmpty() -> strings.errPhotoRequired
+        !isValidPhotoUrl(cleanPhotoUrl) -> strings.errPhotoUrlInvalid
         else -> null
     }
 
@@ -810,6 +828,13 @@ enum class BusinessNameRequestStatus(val firestoreValue: String) {
     }
 }
 
+/** Label status pengajuan ubah nama bisnis terlokalisasi untuk UI. */
+fun BusinessNameRequestStatus.localizedLabel(strings: AppStrings): String = when (this) {
+    BusinessNameRequestStatus.PENDING -> strings.business.statusPending
+    BusinessNameRequestStatus.APPROVED -> strings.business.statusApproved
+    BusinessNameRequestStatus.REJECTED -> strings.business.statusRejected
+}
+
 /** Model satu dokumen pengajuan ubah nama bisnis pada koleksi `business_name_requests`. */
 data class BusinessNameChangeRequest(
     val id: String,
@@ -847,22 +872,24 @@ fun validateBusinessNameChangeInput(
     currentName: String,
     requestedName: String,
     reason: String = "",
+    language: AppLanguage = AppLanguage.ID,
 ): BusinessNameChangeValidationResult {
+    val strings = AppStringsProvider.get(language).business
     val cleanCurrent = currentName.trim()
     val cleanRequested = requestedName.trim()
     val cleanReason = reason.trim()
 
     val requestedNameError = when {
-        cleanRequested.isEmpty() -> "Nama bisnis baru wajib diisi."
+        cleanRequested.isEmpty() -> strings.errBusinessNameRequired
         cleanRequested.length > BUSINESS_NAME_MAX_LENGTH ->
-            "Nama bisnis maksimal $BUSINESS_NAME_MAX_LENGTH karakter."
+            strings.formatBusinessNameMaxLength(BUSINESS_NAME_MAX_LENGTH)
         cleanCurrent.isNotEmpty() && cleanRequested.equals(cleanCurrent, ignoreCase = true) ->
-            "Nama bisnis baru harus berbeda dari nama bisnis saat ini."
+            strings.errBusinessNameSameAsCurrent
         else -> null
     }
 
     val reasonError = if (cleanReason.length > BUSINESS_NAME_REQUEST_REASON_MAX_LENGTH) {
-        "Alasan perubahan maksimal $BUSINESS_NAME_REQUEST_REASON_MAX_LENGTH karakter."
+        strings.formatBusinessNameReasonMaxLength(BUSINESS_NAME_REQUEST_REASON_MAX_LENGTH)
     } else {
         null
     }
@@ -989,6 +1016,14 @@ enum class VenueClaimRequestStatus(val firestoreValue: String) {
     }
 }
 
+/** Label status pengajuan klaim lokasi terlokalisasi untuk UI. */
+fun VenueClaimRequestStatus.localizedLabel(strings: AppStrings): String = when (this) {
+    VenueClaimRequestStatus.PENDING -> strings.business.statusPending
+    VenueClaimRequestStatus.APPROVED -> strings.business.statusApproved
+    VenueClaimRequestStatus.REJECTED -> strings.business.statusRejected
+    VenueClaimRequestStatus.CANCELLED -> strings.business.statusCancelled
+}
+
 /** Model satu dokumen klaim venue buatan Admin (`Unclaimed` -> `Business`). */
 data class VenueClaimRequestItem(
     val id: String,
@@ -1028,24 +1063,26 @@ data class VenueClaimValidationResult(
 fun validateVenueClaimInput(
     proofNote: String,
     proofImageUrl: String = "",
+    language: AppLanguage = AppLanguage.ID,
 ): VenueClaimValidationResult {
+    val strings = AppStringsProvider.get(language).business
     val cleanNote = proofNote.trim()
     val cleanImageUrl = proofImageUrl.trim()
 
     val proofNoteError = when {
-        cleanNote.isEmpty() -> "Catatan verifikasi & kontak WhatsApp wajib diisi."
+        cleanNote.isEmpty() -> strings.errClaimProofNoteRequired
         cleanNote.length < VENUE_CLAIM_PROOF_MIN_LENGTH ->
-            "Catatan verifikasi minimal $VENUE_CLAIM_PROOF_MIN_LENGTH karakter."
+            strings.formatClaimProofNoteMinLength(VENUE_CLAIM_PROOF_MIN_LENGTH)
         cleanNote.length > VENUE_CLAIM_PROOF_MAX_LENGTH ->
-            "Catatan verifikasi maksimal $VENUE_CLAIM_PROOF_MAX_LENGTH karakter."
+            strings.formatClaimProofNoteMaxLength(VENUE_CLAIM_PROOF_MAX_LENGTH)
         else -> null
     }
 
     val proofImageUrlError = when {
         cleanImageUrl.isEmpty() -> null
         cleanImageUrl.length > VENUE_CLAIM_PROOF_IMAGE_URL_MAX_LENGTH ->
-            "URL foto bukti maksimal $VENUE_CLAIM_PROOF_IMAGE_URL_MAX_LENGTH karakter."
-        !isValidPhotoUrl(cleanImageUrl) -> "URL foto bukti tidak valid."
+            strings.formatClaimProofImageMaxLength(VENUE_CLAIM_PROOF_IMAGE_URL_MAX_LENGTH)
+        !isValidPhotoUrl(cleanImageUrl) -> strings.errClaimProofImageInvalid
         else -> null
     }
 
@@ -1194,6 +1231,27 @@ fun isAdminDirectEditHistory(item: VenueHistoryItem): Boolean {
 }
 
 /**
+ * Menerjemahkan catatan riwayat kanonis bawaan sistem (seperti [ADMIN_DIRECT_EDIT_HISTORY_NOTE])
+ * untuk tampilan UI sesuai bahasa aktif tanpa mengubah isi dokumen Firestore.
+ */
+fun localizedVenueHistoryNote(
+    rawNote: String,
+    strings: AppStrings,
+): String {
+    val trimmed = rawNote.trim()
+    if (trimmed.isEmpty()) return rawNote
+    return when (trimmed) {
+        ADMIN_DIRECT_EDIT_HISTORY_NOTE -> strings.business.adminDirectEditHistoryNote
+        BusinessStringsId.historyNoteAdminDirectCreate -> strings.business.historyNoteAdminDirectCreate
+        BusinessStringsId.historyNoteEditApproved -> strings.business.historyNoteEditApproved
+        BusinessStringsId.historyNoteVenueApproved -> strings.business.historyNoteVenueApproved
+        BusinessStringsId.historyNoteEditRejected -> strings.business.historyNoteEditRejected
+        BusinessStringsId.historyNoteVenueRejected -> strings.business.historyNoteVenueRejected
+        else -> rawNote
+    }
+}
+
+/**
  * Memeriksa apakah satu entri [VenueHistoryItem] cocok dengan filter kategori status
  * pada layar History Moderasi Admin.
  */
@@ -1263,30 +1321,40 @@ private val IndonesianMonthNames = arrayOf(
 )
 
 /**
- * Memformat epoch millis menjadi tanggal berbahasa Indonesia, contoh `"11 November 2026"`.
+ * Memformat epoch millis menjadi tanggal terlokalisasi (default Indonesia), contoh `"11 November 2026"`.
  */
 fun formatIndonesianDate(
     millis: Long,
     zoneId: ZoneId = ZoneId.systemDefault(),
     fallback: String = "-",
+    language: AppLanguage = AppLanguage.ID,
 ): String {
     if (millis <= 0L) return fallback
     val date = Instant.ofEpochMilli(millis).atZone(zoneId).toLocalDate()
-    val monthName = IndonesianMonthNames[date.monthValue - 1]
+    val monthName = if (language == AppLanguage.ID) {
+        IndonesianMonthNames[date.monthValue - 1]
+    } else {
+        AppStringsProvider.get(language).business.monthNames[date.monthValue - 1]
+    }
     return "${date.dayOfMonth} $monthName ${date.year}"
 }
 
 /**
- * Memformat epoch millis menjadi tanggal & jam berbahasa Indonesia, contoh `"11 November 2026, 14:30"`.
+ * Memformat epoch millis menjadi tanggal & jam terlokalisasi (default Indonesia), contoh `"11 November 2026, 14:30"`.
  */
 fun formatIndonesianDateTime(
     millis: Long,
     zoneId: ZoneId = ZoneId.systemDefault(),
     fallback: String = "-",
+    language: AppLanguage = AppLanguage.ID,
 ): String {
     if (millis <= 0L) return fallback
     val dateTime = Instant.ofEpochMilli(millis).atZone(zoneId).toLocalDateTime()
-    val monthName = IndonesianMonthNames[dateTime.monthValue - 1]
+    val monthName = if (language == AppLanguage.ID) {
+        IndonesianMonthNames[dateTime.monthValue - 1]
+    } else {
+        AppStringsProvider.get(language).business.monthNames[dateTime.monthValue - 1]
+    }
     val hour = dateTime.hour.toString().padStart(2, '0')
     val minute = dateTime.minute.toString().padStart(2, '0')
     return "${dateTime.dayOfMonth} $monthName ${dateTime.year}, $hour:$minute"

@@ -52,6 +52,13 @@ import com.example.olahragakuy.pages.posts.currentUserOrNull
 import com.example.olahragakuy.pages.posts.resolveDisplayName
 import com.example.olahragakuy.ui.components.HomeNavTab
 import com.example.olahragakuy.ui.components.KuyBottomNavBar
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.VenueStrings
+import com.example.olahragakuy.ui.i18n.venue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 import kotlinx.coroutines.Job
@@ -76,17 +83,22 @@ fun VenueFinderScreen(
     onOpenBusinessSettings: (() -> Unit)? = null,
     returnDirectlyOnDetailBack: Boolean = false,
     currentUserBusinessName: String = "",
+    unreadChatCount: Int = 0,
 ) {
     val refreshRegistry = com.example.olahragakuy.ui.components.LocalKuyRefresh.current
     val isPreview = LocalInspectionMode.current
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val coroutineScope = rememberCoroutineScope()
 
     val currentUser = remember(isPreview) { if (isPreview) null else currentUserOrNull() }
     val currentUserId = currentUser?.uid ?: "me"
-    val currentUserName = remember(currentUser) { currentUser.resolveDisplayName("Kamu") }
+    val currentUserName = remember(currentUser, language) {
+        currentUser.resolveDisplayName(strings.venue.defaultUserYouCasual)
+    }
     val currentUserPhotoUrl = currentUser?.photoUrl?.toString()
 
     val hasInitialVenueTarget = !initialFocusedVenueName.isNullOrBlank()
@@ -140,9 +152,10 @@ fun VenueFinderScreen(
                 isUsingFallbackLocation = true,
             )
             if (wasManualRequest) {
+                val venueStrings = AppStringsProvider.get(context).venue
                 Toast.makeText(
                     context,
-                    "Izin lokasi diperlukan untuk memusatkan ke posisi kamu",
+                    venueStrings.toastLocationPermissionRequired,
                     Toast.LENGTH_SHORT,
                 ).show()
             }
@@ -757,25 +770,37 @@ fun VenueFinderScreen(
                                 venue = selectedVenue,
                                 recipients = uiState.shareRecipients,
                                 onCopyLinkClick = {
-                                    val copied = copyVenueLinkToClipboard(context, selectedVenue)
+                                    val venueStrings = AppStringsProvider.get(context).venue
+                                    val copied = copyVenueLinkToClipboard(
+                                        context = context,
+                                        venue = selectedVenue,
+                                        venueStrings = venueStrings,
+                                    )
                                     Toast.makeText(
                                         context,
-                                        if (copied) "Tautan lokasi disalin" else "Gagal menyalin tautan",
+                                        if (copied) {
+                                            venueStrings.toastLinkCopied
+                                        } else {
+                                            venueStrings.toastLinkCopyFailed
+                                        },
                                         Toast.LENGTH_SHORT,
                                     ).show()
                                 },
                                 onRecipientClick = { recipient ->
+                                    val activeLanguage = AppLanguageHolder.resolve(context)
+                                    val venueStrings = AppStringsProvider.get(activeLanguage).venue
                                     val target = VenueChatBridge.sendVenueInvite(
                                         venue = selectedVenue,
                                         recipient = recipient,
                                         currentUserId = currentUserId,
                                         currentUserName = currentUserName,
                                         syncToFirestore = !isPreview,
+                                        language = activeLanguage,
                                     )
                                     uiState = uiState.copy(mode = VenueFinderMode.DETAIL)
                                     Toast.makeText(
                                         context,
-                                        "Ajakan dikirim ke ${recipient.name}",
+                                        venueStrings.formatToastInviteSent(recipient.name),
                                         Toast.LENGTH_SHORT,
                                     ).show()
                                     onNavigateToChat(target)
@@ -799,10 +824,11 @@ fun VenueFinderScreen(
             }
         }
 
-        // Bottom Navigation Bar 4 ikon konsisten dengan tab utama lainnya (tab Lokasi aktif).
+        // Bottom Navigation Bar 5 ikon (pinned di tab Lokasi/Venue agar tidak bentrok drag peta).
         KuyBottomNavBar(
-            selectedTab = HomeNavTab.LOKASI,
-            onTabSelected = onTabSelected,
+            selectedTab = HomeNavTab.VENUE,
+            onSelectTab = onTabSelected,
+            unreadChatCount = unreadChatCount,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
@@ -832,12 +858,13 @@ fun VenueFinderScreen(
 private fun copyVenueLinkToClipboard(
     context: Context,
     venue: VenueUiModel,
+    venueStrings: VenueStrings = AppStringsProvider.get(context).venue,
 ): Boolean {
     return try {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             ?: return false
         val link = buildVenueShareLink(venue)
-        val clip = ClipData.newPlainText("Tautan ${venue.name}", link)
+        val clip = ClipData.newPlainText(venueStrings.formatClipboardLinkLabel(venue.name), link)
         clipboard.setPrimaryClip(clip)
         true
     } catch (_: Exception) {
@@ -845,20 +872,30 @@ private fun copyVenueLinkToClipboard(
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Venue Finder (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun VenueFinderScreenPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         VenueFinderScreen(
             onBack = {},
         )
     }
 }
 
-@Preview(name = "Admin Map", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Venue Finder (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun VenueFinderScreenEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        VenueFinderScreen(
+            onBack = {},
+        )
+    }
+}
+
+@Preview(name = "Admin Map (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun VenueFinderAdminScreenPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         VenueFinderScreen(
             onBack = {},
             isAdmin = true,
@@ -867,10 +904,10 @@ private fun VenueFinderAdminScreenPreview() {
     }
 }
 
-@Preview(name = "Business Map", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Business Map (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun VenueFinderBusinessScreenPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         VenueFinderScreen(
             onBack = {},
             isBusinessAccount = true,

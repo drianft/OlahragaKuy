@@ -54,6 +54,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.olahragakuy.R
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.KuyLanguagePillSwitcher
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.auth
 import com.example.olahragakuy.ui.theme.KuyButton
 import com.example.olahragakuy.ui.theme.KuyNavy
 import com.example.olahragakuy.ui.theme.KuyOrange
@@ -124,6 +128,7 @@ private fun OpeningContent(
     onRegisterClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
     val transition = updateTransition(targetState = step, label = "opening")
 
     val wordmarkPainter = painterResource(R.drawable.login_wordmark)
@@ -241,7 +246,7 @@ private fun OpeningContent(
         // Fixed layout size; position/scale are applied in the layout/draw phases only.
         Image(
             painter = painterResource(R.drawable.logo_olahragakuy_1),
-            contentDescription = "Logo OlahragaKuy",
+            contentDescription = strings.auth.openingLogoDesc,
             modifier = Modifier
                 .offset {
                     IntOffset(
@@ -259,7 +264,7 @@ private fun OpeningContent(
         // ---------- Wordmark ----------
         Image(
             painter = wordmarkPainter,
-            contentDescription = "OlahragaKuy",
+            contentDescription = strings.auth.openingWordmarkDesc,
             contentScale = ContentScale.FillWidth,
             modifier = Modifier
                 .offset {
@@ -277,6 +282,19 @@ private fun OpeningContent(
                 },
         )
 
+        // ---------- Language Switcher (ID | EN) ----------
+        // Hidden on INITIAL so the system splash handoff remains 1:1 without extra overlays.
+        if (step != OpeningStep.INITIAL) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = safeDrawingTop + 12.dp, end = 16.dp)
+                    .graphicsLayer { alpha = wordmarkAlpha },
+            ) {
+                KuyLanguagePillSwitcher()
+            }
+        }
+
         // ---------- "Mulai Perjalanan" CTA ----------
         // Removed once the onboarding transition has fully settled (keeps a11y tree clean).
         val ctaSettledHidden = transition.currentState == OpeningStep.ONBOARDING &&
@@ -290,7 +308,7 @@ private fun OpeningContent(
                     .graphicsLayer { alpha = ctaAlpha },
             ) {
                 Text(
-                    text = "Mulai Perjalanan",
+                    text = strings.auth.openingStartJourneyCta,
                     color = KuyOrange,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
@@ -321,6 +339,8 @@ private fun OnboardingBody(
     onRegisterClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
+
     Column(
         modifier = modifier.padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -337,12 +357,12 @@ private fun OnboardingBody(
         ) {
             Image(
                 painter = painterResource(R.drawable.amico_home),
-                contentDescription = "Ilustrasi dua orang sedang berlari",
+                contentDescription = strings.auth.openingIllustrationDesc,
                 modifier = Modifier.size(260.dp),
             )
             Spacer(Modifier.height(24.dp))
             Text(
-                text = "Mulailah Kehidupan Olahraga yang\nMenyenangkan Bersama Ribuan Orang",
+                text = strings.auth.openingTagline,
                 color = Color.White,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.SemiBold,
@@ -363,6 +383,7 @@ private fun OnboardingButtons(
     onLoginClick: () -> Unit,
     onRegisterClick: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     val buttonShape = RoundedCornerShape(25.dp)
 
     Button(
@@ -377,7 +398,7 @@ private fun OnboardingButtons(
         ),
     ) {
         Text(
-            text = "Masuk",
+            text = strings.auth.loginButton,
             fontFamily = Poppins,
             fontWeight = FontWeight.SemiBold,
             fontSize = 14.sp,
@@ -399,7 +420,7 @@ private fun OnboardingButtons(
         ),
     ) {
         Text(
-            text = "Daftar",
+            text = strings.auth.registerButton,
             fontFamily = Poppins,
             fontWeight = FontWeight.SemiBold,
             fontSize = 14.sp,
@@ -427,10 +448,18 @@ private fun OpeningWordmarkPreview() {
     }
 }
 
-@Preview(name = "3 - Onboarding", showBackground = true, widthDp = 360, heightDp = 780)
+@Preview(name = "3 - Onboarding (ID)", showBackground = true, widthDp = 360, heightDp = 780)
 @Composable
 private fun OpeningOnboardingPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        OpeningContent(OpeningStep.ONBOARDING, {}, {}, {})
+    }
+}
+
+@Preview(name = "3 - Onboarding (EN)", showBackground = true, widthDp = 360, heightDp = 780)
+@Composable
+private fun OpeningOnboardingEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
         OpeningContent(OpeningStep.ONBOARDING, {}, {}, {})
     }
 }

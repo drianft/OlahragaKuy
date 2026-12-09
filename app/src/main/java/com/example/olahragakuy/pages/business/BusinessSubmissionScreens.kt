@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -97,10 +96,20 @@ import com.example.olahragakuy.pages.venuefinder.createAdminVenueDirect
 import com.example.olahragakuy.pages.venuefinder.formatOperatingHoursRange
 import com.example.olahragakuy.pages.venuefinder.isValidOperatingHoursRange
 import com.example.olahragakuy.pages.venuefinder.isVenueDescriptionWithinLimit
+import com.example.olahragakuy.pages.venuefinder.localizedOperatingHoursLabel
+import com.example.olahragakuy.pages.venuefinder.localizedVenueCategoryLabel
 import com.example.olahragakuy.pages.venuefinder.normalizeOperatingHours
 import com.example.olahragakuy.pages.venuefinder.parseOperatingHoursRange
 import com.example.olahragakuy.pages.venuefinder.updateAdminVenueDirect
-import com.example.olahragakuy.ui.components.KuyBackButton
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.business
+import com.example.olahragakuy.ui.i18n.businessVenueUi
+import com.example.olahragakuy.ui.i18n.common
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -144,6 +153,7 @@ fun BusinessSubmissionListScreen(
     currentBusinessName: String = "",
     initialSelectedTab: Int = 0,
 ) {
+    val strings = LocalAppStrings.current
     val submissions = remember(venues) { filterPendingOrRejectedVenues(venues) }
     val pendingClaimsCount = remember(claims) { countPendingVenueClaims(claims) }
     var selectedTab by rememberSaveable { mutableIntStateOf(initialSelectedTab.coerceIn(0, 1)) }
@@ -152,41 +162,41 @@ fun BusinessSubmissionListScreen(
         modifier = modifier
             .fillMaxSize()
             .background(HomeNavy)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp),
+            .navigationBarsPadding(),
     ) {
-        Spacer(Modifier.height(14.dp))
-
-        KuyBackButton(onClick = onBack)
-
-        Spacer(Modifier.height(18.dp))
-
-        Text(
-            text = "Pengajuan Lokasi",
-            color = Color.White,
-            fontFamily = Poppins,
-            fontWeight = FontWeight.Bold,
-            fontSize = 24.sp,
+        KuySubScreenTopBar(
+            title = strings.business.hubSubmissionsTitle,
+            onBackClick = onBack,
+            containerColor = HomeNavy,
+            showDivider = true,
         )
-        Text(
-            text = if (selectedTab == 0) {
-                if (submissions.isEmpty()) {
-                    "Ajukan lokasi olahraga baru untuk ditinjau Admin."
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+        ) {
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                text = if (selectedTab == 0) {
+                    if (submissions.isEmpty()) {
+                        strings.businessVenueUi.submissionSubtitleEmpty
+                    } else {
+                        strings.businessVenueUi.formatSubmissionCount(submissions.size)
+                    }
                 } else {
-                    "${submissions.size} pengajuan menunggu persetujuan atau perlu perbaikan"
-                }
-            } else {
-                if (pendingClaimsCount == 0) {
-                    "Kelola status klaim kepemilikan lokasi dari Peta."
-                } else {
-                    "$pendingClaimsCount pengajuan klaim menunggu persetujuan Admin"
-                }
-            },
-            color = HomeText.copy(alpha = 0.78f),
-            fontFamily = Poppins,
-            fontSize = 13.sp,
-        )
+                    if (pendingClaimsCount == 0) {
+                        strings.businessVenueUi.claimSubtitleEmpty
+                    } else {
+                        strings.businessVenueUi.formatClaimPendingCount(pendingClaimsCount)
+                    }
+                },
+                color = HomeText.copy(alpha = 0.78f),
+                fontFamily = Poppins,
+                fontSize = 13.sp,
+            )
 
         Spacer(Modifier.height(14.dp))
 
@@ -267,6 +277,7 @@ fun BusinessSubmissionListScreen(
                     .weight(1f),
             )
         }
+        }
     }
 }
 
@@ -278,6 +289,7 @@ private fun BusinessSubmissionTwoTabBar(
     onSelectTab: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = KuyNavy,
@@ -291,14 +303,14 @@ private fun BusinessSubmissionTwoTabBar(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             BusinessSubmissionTabPill(
-                title = "Lokasi & Edit",
+                title = strings.business.tabVenuesAndEdits,
                 count = venueSubmissionCount,
                 selected = selectedTab == 0,
                 onClick = { onSelectTab(0) },
                 modifier = Modifier.weight(1f),
             )
             BusinessSubmissionTabPill(
-                title = "Klaim Lokasi",
+                title = strings.business.tabVenueClaims,
                 count = pendingClaimCount,
                 selected = selectedTab == 1,
                 onClick = { onSelectTab(1) },
@@ -367,6 +379,7 @@ internal fun AddLocationBannerButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
     Surface(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
@@ -389,7 +402,7 @@ internal fun AddLocationBannerButton(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                text = "Tambah Lokasi",
+                text = strings.businessVenueUi.addLocationButton,
                 color = HomeOrange,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.Bold,
@@ -405,6 +418,7 @@ private fun SubmissionItemCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
     val isActiveEdit = venue.isActiveWithPendingEdit || venue.isActiveWithRejectedEdit
     val draft = if (isActiveEdit) venue.pendingEdit else null
     val isRejected = if (isActiveEdit) {
@@ -413,10 +427,10 @@ private fun SubmissionItemCard(
         venue.approvalStatus == BusinessVenueApprovalStatus.REJECTED
     }
     val statusLabel = when {
-        isActiveEdit && isRejected -> "Edit Ditolak"
-        isActiveEdit -> "Pengajuan Edit"
-        isRejected -> "Ditolak Admin"
-        else -> "Menunggu ACC"
+        isActiveEdit && isRejected -> strings.businessVenueUi.rejectedEditBadge
+        isActiveEdit -> strings.business.editRequestBadge
+        isRejected -> strings.businessVenueUi.statusRejectedByAdmin
+        else -> strings.business.statusPending
     }
     val statusColor = when {
         isRejected -> RejectedStatusRed
@@ -490,7 +504,7 @@ private fun SubmissionItemCard(
                 }
 
                 Text(
-                    text = displayCategory,
+                    text = localizedVenueCategoryLabel(displayCategory, strings),
                     color = HomeOrange,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
@@ -532,7 +546,7 @@ private fun SubmissionItemCard(
                             .size(15.dp),
                     )
                     Text(
-                        text = "Alasan penolakan: $displayRejectionReason",
+                        text = strings.businessVenueUi.formatRejectionReasonPrefix(displayRejectionReason),
                         color = KuyError,
                         fontFamily = Poppins,
                         fontSize = 11.5.sp,
@@ -593,6 +607,8 @@ fun BusinessVenueFormScreen(
 ) {
     val context = LocalContext.current
     val isPreview = LocalInspectionMode.current
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
     val isEditMode = editingVenue != null
     val isEditingActiveVenue = !isAdmin &&
         editingVenue != null &&
@@ -685,9 +701,16 @@ fun BusinessVenueFormScreen(
     var showCategoryDropdown by remember { mutableStateOf(false) }
     var showMapPicker by remember { mutableStateOf(false) }
 
-    val customHoursRangeError = remember(isCustomHoursMode, openHour, openMinute, closeHour, closeMinute) {
+    val customHoursRangeError = remember(
+        isCustomHoursMode,
+        openHour,
+        openMinute,
+        closeHour,
+        closeMinute,
+        strings,
+    ) {
         if (isCustomHoursMode && !isValidOperatingHoursRange(openHour, openMinute, closeHour, closeMinute)) {
-            "Jam buka dan jam tutup tidak boleh sama. Pilih preset \"24 Jam\" jika buka sepanjang hari."
+            strings.businessVenueUi.errOperatingHoursSameOpenClose
         } else {
             null
         }
@@ -729,8 +752,12 @@ fun BusinessVenueFormScreen(
         hasPendingLocalPhoto = isUploadingPhoto,
         operatingHours = effectiveOperatingHours,
     )
-    val validation = remember(formInput) {
-        validateBusinessVenueForm(input = formInput, allowPendingLocalPhoto = false)
+    val validation = remember(formInput, language) {
+        validateBusinessVenueForm(
+            input = formInput,
+            allowPendingLocalPhoto = false,
+            language = language,
+        )
     }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -745,6 +772,8 @@ fun BusinessVenueFormScreen(
             return@rememberLauncherForActivityResult
         }
         isUploadingPhoto = true
+        val resolvedLanguage = AppLanguageHolder.resolve(context)
+        val resolvedBusinessStrings = AppStringsProvider.get(resolvedLanguage).businessVenueUi
         uploadBusinessVenuePhoto(
             context = context,
             uri = uri,
@@ -752,7 +781,11 @@ fun BusinessVenueFormScreen(
                 uploadedPhotoUrl = url
                 isUploadingPhoto = false
                 uploadError = null
-                Toast.makeText(context, "Foto lokasi berhasil diunggah", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    context,
+                    resolvedBusinessStrings.toastPhotoUploaded,
+                    Toast.LENGTH_SHORT,
+                ).show()
             },
             onError = { message ->
                 isUploadingPhoto = false
@@ -761,10 +794,11 @@ fun BusinessVenueFormScreen(
             onWaiting = {
                 Toast.makeText(
                     context,
-                    "Upload foto tertunda. Menunggu koneksi jaringan...",
+                    resolvedBusinessStrings.toastPhotoUploadWaiting,
                     Toast.LENGTH_SHORT,
                 ).show()
             },
+            language = resolvedLanguage,
         )
     }
 
@@ -774,9 +808,9 @@ fun BusinessVenueFormScreen(
         val initialMinute = if (pickerTarget == OperatingHoursPickerTarget.OPEN) openMinute else closeMinute
         OperatingHoursTimePickerDialog(
             title = if (pickerTarget == OperatingHoursPickerTarget.OPEN) {
-                "Pilih Jam Buka"
+                strings.businessVenueUi.timePickerSelectOpenTitle
             } else {
-                "Pilih Jam Tutup"
+                strings.businessVenueUi.timePickerSelectCloseTitle
             },
             initialHour = initialHour,
             initialMinute = initialMinute,
@@ -829,187 +863,184 @@ fun BusinessVenueFormScreen(
         modifier = modifier
             .fillMaxSize()
             .background(HomeNavy)
-            .statusBarsPadding()
             .navigationBarsPadding()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
+            .imePadding(),
     ) {
-        Spacer(Modifier.height(14.dp))
-
-        KuyBackButton(
-            onClick = { if (!isSubmitting) onBack() },
-            enabled = !isSubmitting,
+        KuySubScreenTopBar(
+            title = if (isEditMode) strings.businessVenueUi.formTitleEditVenue else strings.businessVenueUi.formTitleAddVenue,
+            onBackClick = { if (!isSubmitting) onBack() },
+            backEnabled = !isSubmitting,
+            containerColor = HomeNavy,
+            showDivider = true,
         )
 
-        Spacer(Modifier.height(18.dp))
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
+        ) {
+            Spacer(Modifier.height(16.dp))
 
-        Text(
-            text = if (isEditMode) "Edit Lokasi" else "Tambah Lokasi",
-            color = Color.White,
-            fontFamily = Poppins,
-            fontWeight = FontWeight.Bold,
-            fontSize = 24.sp,
-        )
-        Text(
-            text = when {
-                isAdmin && isEditMode ->
-                    "Perbarui detail lokasi olahraga. Perubahan akan langsung aktif di peta."
-                isAdmin ->
-                    "Tambahkan lokasi olahraga baru agar langsung aktif tampil di peta OlahragaKuy."
-                isEditingActiveVenue ->
-                    "Ajukan perubahan detail lokasi olahraga Anda untuk ditinjau Admin."
-                isEditMode ->
-                    "Perbarui detail pengajuan lokasi olahraga Anda lalu kirim ulang ke Admin."
-                else ->
-                    "Lengkapi informasi lokasi olahraga untuk ditampilkan di peta OlahragaKuy."
-            },
-            color = HomeText.copy(alpha = 0.78f),
-            fontFamily = Poppins,
-            fontSize = 13.sp,
-        )
+            Text(
+                text = when {
+                    isAdmin && isEditMode -> strings.businessVenueUi.formSubtitleAdminEdit
+                    isAdmin -> strings.businessVenueUi.formSubtitleAdminCreate
+                    isEditingActiveVenue -> strings.businessVenueUi.formSubtitleBusinessEditActive
+                    isEditMode -> strings.businessVenueUi.formSubtitleBusinessResubmit
+                    else -> strings.businessVenueUi.formSubtitleBusinessCreate
+                },
+                color = HomeText.copy(alpha = 0.78f),
+                fontFamily = Poppins,
+                fontSize = 13.sp,
+            )
 
-        if (isEditingActiveVenue) {
-            Spacer(Modifier.height(14.dp))
-            Surface(
+            if (isEditingActiveVenue) {
+                Spacer(Modifier.height(14.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = PendingStatusAmber.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, PendingStatusAmber.copy(alpha = 0.7f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = PendingStatusAmber,
+                            modifier = Modifier
+                                .padding(top = 1.dp)
+                                .size(18.dp),
+                        )
+                        Text(
+                            text = strings.businessVenueUi.formActiveEditInfoBanner,
+                            color = HomeText,
+                            fontFamily = Poppins,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
+
+            // Nama Lokasi
+            BusinessFormFieldLabel(text = "${strings.business.fieldVenueNameLabel} *")
+            OutlinedTextField(
+                value = name,
+                onValueChange = { next ->
+                    if (next.length <= BUSINESS_VENUE_NAME_MAX_LENGTH) {
+                        name = next
+                        submitError = null
+                    }
+                },
+                enabled = !isSubmitting,
+                singleLine = true,
+                isError = showValidationErrors && validation.nameError != null,
+                placeholder = {
+                    Text(
+                        text = strings.businessVenueUi.placeholderVenueName,
+                        fontFamily = Poppins,
+                        fontSize = 13.5.sp,
+                        color = KuyText.copy(alpha = 0.45f),
+                    )
+                },
+                supportingText = {
+                    val err = if (showValidationErrors) validation.nameError else null
+                    Text(
+                        text = err ?: "${name.trim().length}/$BUSINESS_VENUE_NAME_MAX_LENGTH",
+                        color = if (err != null) KuyError else KuyText.copy(alpha = 0.55f),
+                        fontFamily = Poppins,
+                        fontSize = 11.sp,
+                    )
+                },
+                textStyle = TextStyle(color = Color.White, fontFamily = Poppins, fontSize = 14.sp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 shape = RoundedCornerShape(14.dp),
-                color = PendingStatusAmber.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, PendingStatusAmber.copy(alpha = 0.7f)),
+                colors = businessFormTextFieldColors(),
                 modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Info,
-                        contentDescription = null,
-                        tint = PendingStatusAmber,
-                        modifier = Modifier
-                            .padding(top = 1.dp)
-                            .size(18.dp),
-                    )
-                    Text(
-                        text = "Lokasi asli Anda tetap aktif di peta selama perubahan ditinjau Admin. Anda dapat membatalkan pengajuan edit kapan saja tanpa menghapus lokasi asli.",
-                        color = HomeText,
-                        fontFamily = Poppins,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp,
-                    )
-                }
-            }
-        }
+            )
 
-        Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(8.dp))
 
-        // Nama Lokasi
-        BusinessFormFieldLabel(text = "Nama Lokasi *")
-        OutlinedTextField(
-            value = name,
-            onValueChange = { next ->
-                if (next.length <= BUSINESS_VENUE_NAME_MAX_LENGTH) {
-                    name = next
-                    submitError = null
-                }
-            },
-            enabled = !isSubmitting,
-            singleLine = true,
-            isError = showValidationErrors && validation.nameError != null,
-            placeholder = {
-                Text(
-                    text = "Contoh: BolaKuy Arena",
-                    fontFamily = Poppins,
-                    fontSize = 13.5.sp,
-                    color = KuyText.copy(alpha = 0.45f),
-                )
-            },
-            supportingText = {
-                val err = if (showValidationErrors) validation.nameError else null
-                Text(
-                    text = err ?: "${name.trim().length}/$BUSINESS_VENUE_NAME_MAX_LENGTH",
-                    color = if (err != null) KuyError else KuyText.copy(alpha = 0.55f),
-                    fontFamily = Poppins,
-                    fontSize = 11.sp,
-                )
-            },
-            textStyle = TextStyle(color = Color.White, fontFamily = Poppins, fontSize = 14.sp),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-            shape = RoundedCornerShape(14.dp),
-            colors = businessFormTextFieldColors(),
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        Spacer(Modifier.height(8.dp))
-
-        // Dropdown Kategori
-        BusinessFormFieldLabel(text = "Kategori Olahraga *")
-        Box(modifier = Modifier.fillMaxWidth()) {
-            Surface(
-                onClick = { if (!isSubmitting) showCategoryDropdown = true },
-                shape = RoundedCornerShape(14.dp),
-                color = KuyNavy.copy(alpha = 0.65f),
-                border = BorderStroke(
-                    width = 1.2.dp,
-                    color = if (showValidationErrors && validation.categoryError != null) {
-                        KuyError
-                    } else if (sportCategory.isNotBlank()) {
-                        HomeOrange
-                    } else {
-                        HomeBlue
-                    },
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp),
-            ) {
-                Row(
+            // Dropdown Kategori (menyimpan nilai kanonis Firestore, menampilkan label terlokalisasi)
+            BusinessFormFieldLabel(text = "${strings.business.fieldSportCategoryLabel} *")
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    onClick = { if (!isSubmitting) showCategoryDropdown = true },
+                    shape = RoundedCornerShape(14.dp),
+                    color = KuyNavy.copy(alpha = 0.65f),
+                    border = BorderStroke(
+                        width = 1.2.dp,
+                        color = if (showValidationErrors && validation.categoryError != null) {
+                            KuyError
+                        } else if (sportCategory.isNotBlank()) {
+                            HomeOrange
+                        } else {
+                            HomeBlue
+                        },
+                    ),
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .fillMaxWidth()
+                        .height(54.dp),
                 ) {
-                    Text(
-                        text = sportCategory.ifBlank { "Pilih kategori olahraga" },
-                        color = if (sportCategory.isNotBlank()) Color.White else KuyText.copy(alpha = 0.48f),
-                        fontFamily = Poppins,
-                        fontSize = 14.sp,
-                    )
-                    Icon(
-                        imageVector = Icons.Rounded.ArrowDropDown,
-                        contentDescription = "Pilih kategori",
-                        tint = HomeOrange,
-                        modifier = Modifier.size(26.dp),
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = if (sportCategory.isNotBlank()) {
+                                localizedVenueCategoryLabel(sportCategory, strings)
+                            } else {
+                                strings.businessVenueUi.placeholderSelectCategory
+                            },
+                            color = if (sportCategory.isNotBlank()) Color.White else KuyText.copy(alpha = 0.48f),
+                            fontFamily = Poppins,
+                            fontSize = 14.sp,
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowDropDown,
+                            contentDescription = strings.businessVenueUi.selectCategoryContentDescription,
+                            tint = HomeOrange,
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
                 }
-            }
 
-            DropdownMenu(
-                expanded = showCategoryDropdown,
-                onDismissRequest = { showCategoryDropdown = false },
-                modifier = Modifier.background(DialogSurfaceNavy),
-            ) {
-                BusinessVenueCategories.forEach { category ->
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = category,
-                                color = if (category == sportCategory) HomeOrange else Color.White,
-                                fontFamily = Poppins,
-                                fontWeight = if (category == sportCategory) FontWeight.Bold else FontWeight.Normal,
-                                fontSize = 14.sp,
-                            )
-                        },
-                        onClick = {
-                            sportCategory = category
-                            submitError = null
-                            showCategoryDropdown = false
-                        },
-                    )
+                DropdownMenu(
+                    expanded = showCategoryDropdown,
+                    onDismissRequest = { showCategoryDropdown = false },
+                    modifier = Modifier.background(DialogSurfaceNavy),
+                ) {
+                    BusinessVenueCategories.forEach { category ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = localizedVenueCategoryLabel(category, strings),
+                                    color = if (category == sportCategory) HomeOrange else Color.White,
+                                    fontFamily = Poppins,
+                                    fontWeight = if (category == sportCategory) FontWeight.Bold else FontWeight.Normal,
+                                    fontSize = 14.sp,
+                                )
+                            },
+                            onClick = {
+                                sportCategory = category
+                                submitError = null
+                                showCategoryDropdown = false
+                            },
+                        )
+                    }
                 }
             }
-        }
         if (showValidationErrors && validation.categoryError != null) {
             Spacer(Modifier.height(4.dp))
             Text(
@@ -1024,7 +1055,7 @@ fun BusinessVenueFormScreen(
         Spacer(Modifier.height(14.dp))
 
         // Jam Operasional (3 preset cepat + "Atur Jam" Time Picker 24-jam, tanpa ketik bebas)
-        BusinessFormFieldLabel(text = "Jam Operasional *")
+        BusinessFormFieldLabel(text = "${strings.business.fieldOperatingHoursLabel} *")
         FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1055,7 +1086,7 @@ fun BusinessVenueFormScreen(
                     ),
                 ) {
                     Text(
-                        text = preset,
+                        text = localizedOperatingHoursLabel(preset, strings),
                         color = if (isSelected) HomeOrange else HomeText.copy(alpha = 0.88f),
                         fontFamily = Poppins,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
@@ -1100,7 +1131,7 @@ fun BusinessVenueFormScreen(
                         modifier = Modifier.size(14.dp),
                     )
                     Text(
-                        text = "Atur Jam",
+                        text = strings.business.customHoursChipLabel,
                         color = if (isCustomHoursMode) HomeOrange else HomeText.copy(alpha = 0.88f),
                         fontFamily = Poppins,
                         fontWeight = if (isCustomHoursMode) FontWeight.SemiBold else FontWeight.Normal,
@@ -1121,7 +1152,7 @@ fun BusinessVenueFormScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 OperatingHoursTimeBox(
-                    label = "Jam Buka",
+                    label = strings.business.openTimeLabel,
                     timeValue = openLabel,
                     isError = customHoursRangeError != null,
                     enabled = !isSubmitting,
@@ -1129,7 +1160,7 @@ fun BusinessVenueFormScreen(
                     modifier = Modifier.weight(1f),
                 )
                 OperatingHoursTimeBox(
-                    label = "Jam Tutup",
+                    label = strings.business.closeTimeLabel,
                     timeValue = closeLabel,
                     isError = customHoursRangeError != null,
                     enabled = !isSubmitting,
@@ -1140,11 +1171,12 @@ fun BusinessVenueFormScreen(
 
             if (customHoursRangeError == null) {
                 Spacer(Modifier.height(6.dp))
+                val rangeText = "$openLabel - $closeLabel"
                 Text(
                     text = if (isOvernightRange) {
-                        "Jam terpilih: $openLabel - $closeLabel (melewati tengah malam)"
+                        strings.businessVenueUi.formatSelectedHoursOvernight(rangeText)
                     } else {
-                        "Jam terpilih: $openLabel - $closeLabel"
+                        strings.businessVenueUi.formatSelectedHours(rangeText)
                     },
                     color = HomeText.copy(alpha = 0.72f),
                     fontFamily = Poppins,
@@ -1163,7 +1195,9 @@ fun BusinessVenueFormScreen(
                     modifier = Modifier.size(15.dp),
                 )
                 Text(
-                    text = "Jam terpilih: $effectiveOperatingHours",
+                    text = strings.businessVenueUi.formatSelectedHours(
+                        localizedOperatingHoursLabel(effectiveOperatingHours, strings),
+                    ),
                     color = HomeText.copy(alpha = 0.8f),
                     fontFamily = Poppins,
                     fontSize = 12.sp,
@@ -1188,7 +1222,7 @@ fun BusinessVenueFormScreen(
         // Deskripsi (maks 50 kata / 300 karakter + live counter)
         val descWordCount = countVenueDescriptionWords(description)
         val isDescOverLimit = !isVenueDescriptionWithinLimit(description)
-        BusinessFormFieldLabel(text = "Deskripsi Lokasi *")
+        BusinessFormFieldLabel(text = "${strings.business.fieldDescriptionLabel} *")
         OutlinedTextField(
             value = description,
             onValueChange = { next ->
@@ -1201,7 +1235,7 @@ fun BusinessVenueFormScreen(
             isError = isDescOverLimit || (showValidationErrors && validation.descriptionError != null),
             placeholder = {
                 Text(
-                    text = "Jelaskan fasilitas dan suasana tempat olahraga (maks. 50 kata)...",
+                    text = strings.businessVenueUi.placeholderVenueDescription,
                     fontFamily = Poppins,
                     fontSize = 13.5.sp,
                     color = KuyText.copy(alpha = 0.45f),
@@ -1209,8 +1243,12 @@ fun BusinessVenueFormScreen(
             },
             supportingText = {
                 val err = if (showValidationErrors) validation.descriptionError else null
-                val counterText = "$descWordCount/$VENUE_DESCRIPTION_MAX_WORDS kata • " +
-                    "${description.length}/$VENUE_DESCRIPTION_MAX_CHARS"
+                val counterText = strings.business.formatWordCharCounter(
+                    words = descWordCount,
+                    maxWords = VENUE_DESCRIPTION_MAX_WORDS,
+                    chars = description.length,
+                    maxChars = VENUE_DESCRIPTION_MAX_CHARS,
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1242,7 +1280,7 @@ fun BusinessVenueFormScreen(
         Spacer(Modifier.height(8.dp))
 
         // Alamat / Patokan (Opsional)
-        BusinessFormFieldLabel(text = "Alamat / Patokan (Opsional)")
+        BusinessFormFieldLabel(text = strings.businessVenueUi.fieldAddressOptionalLabel)
         OutlinedTextField(
             value = address,
             onValueChange = { next ->
@@ -1256,7 +1294,7 @@ fun BusinessVenueFormScreen(
             isError = showValidationErrors && validation.addressError != null,
             placeholder = {
                 Text(
-                    text = "Contoh: Jl. Dr. Mansyur No. 18, Medan",
+                    text = strings.businessVenueUi.placeholderVenueAddress,
                     fontFamily = Poppins,
                     fontSize = 13.5.sp,
                     color = KuyText.copy(alpha = 0.45f),
@@ -1281,7 +1319,7 @@ fun BusinessVenueFormScreen(
         Spacer(Modifier.height(12.dp))
 
         // 2 Kotak Media Bersebelahan sesuai desain Figma: Photo & Lokasi Peta
-        BusinessFormFieldLabel(text = "Foto & Titik Lokasi *")
+        BusinessFormFieldLabel(text = strings.businessVenueUi.fieldPhotoAndMapLabel)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1305,9 +1343,9 @@ fun BusinessVenueFormScreen(
                 )
                 Text(
                     text = when {
-                        isUploadingPhoto -> "Mengunggah foto..."
-                        uploadedPhotoUrl.isNotBlank() -> "Foto siap diunggah"
-                        else -> "Ketuk untuk pilih foto"
+                        isUploadingPhoto -> strings.businessVenueUi.photoStatusUploading
+                        uploadedPhotoUrl.isNotBlank() -> strings.businessVenueUi.photoStatusReady
+                        else -> strings.businessVenueUi.photoStatusTapToPick
                     },
                     color = if (uploadedPhotoUrl.isNotBlank()) HomeOrange else KuyText.copy(alpha = 0.65f),
                     fontFamily = Poppins,
@@ -1326,7 +1364,7 @@ fun BusinessVenueFormScreen(
                     BusinessVenueMiniMap(
                         coordinate = selectedCoordinate,
                         height = 148.dp,
-                        overlayHint = "Ubah Titik",
+                        overlayHint = strings.businessVenueUi.changePinHint,
                         onClick = { if (!isSubmitting) showMapPicker = true },
                     )
                 } else {
@@ -1338,7 +1376,7 @@ fun BusinessVenueFormScreen(
                 }
                 Text(
                     text = selectedCoordinate?.let { formatBusinessCoordinate(it) }
-                        ?: "Ketuk untuk pilih pin peta",
+                        ?: strings.businessVenueUi.mapStatusTapToPick,
                     color = if (selectedCoordinate != null) HomeOrange else KuyText.copy(alpha = 0.65f),
                     fontFamily = Poppins,
                     fontSize = 11.sp,
@@ -1399,6 +1437,8 @@ fun BusinessVenueFormScreen(
                     return@Button
                 }
                 isSubmitting = true
+                val resolvedLanguage = AppLanguageHolder.resolve(context)
+                val resolvedBusinessStrings = AppStringsProvider.get(resolvedLanguage).businessVenueUi
                 if (isAdmin) {
                     if (editingVenue == null) {
                         createAdminVenueDirect(
@@ -1407,7 +1447,7 @@ fun BusinessVenueFormScreen(
                                 isSubmitting = false
                                 Toast.makeText(
                                     context,
-                                    "Lokasi berhasil disimpan dan langsung aktif di peta.",
+                                    resolvedBusinessStrings.toastAdminVenueCreated,
                                     Toast.LENGTH_SHORT,
                                 ).show()
                                 onSubmitted()
@@ -1416,6 +1456,7 @@ fun BusinessVenueFormScreen(
                                 isSubmitting = false
                                 submitError = message
                             },
+                            language = resolvedLanguage,
                         )
                     } else {
                         updateAdminVenueDirect(
@@ -1426,7 +1467,7 @@ fun BusinessVenueFormScreen(
                                 isSubmitting = false
                                 Toast.makeText(
                                     context,
-                                    "Perubahan lokasi berhasil disimpan.",
+                                    resolvedBusinessStrings.toastAdminVenueUpdated,
                                     Toast.LENGTH_SHORT,
                                 ).show()
                                 onSubmitted()
@@ -1435,6 +1476,7 @@ fun BusinessVenueFormScreen(
                                 isSubmitting = false
                                 submitError = message
                             },
+                            language = resolvedLanguage,
                         )
                     }
                 } else if (editingVenue == null) {
@@ -1444,7 +1486,7 @@ fun BusinessVenueFormScreen(
                             isSubmitting = false
                             Toast.makeText(
                                 context,
-                                "Pengajuan lokasi berhasil dikirim untuk ditinjau Admin",
+                                resolvedBusinessStrings.toastBusinessVenueSubmitted,
                                 Toast.LENGTH_SHORT,
                             ).show()
                             onSubmitted()
@@ -1453,6 +1495,7 @@ fun BusinessVenueFormScreen(
                             isSubmitting = false
                             submitError = message
                         },
+                        language = resolvedLanguage,
                     )
                 } else if (isEditingActiveVenue) {
                     submitPendingEditForActiveVenue(
@@ -1463,7 +1506,7 @@ fun BusinessVenueFormScreen(
                             isSubmitting = false
                             Toast.makeText(
                                 context,
-                                "Pengajuan perubahan lokasi dikirim. Lokasi asli tetap aktif di peta.",
+                                resolvedBusinessStrings.toastBusinessEditSubmitted,
                                 Toast.LENGTH_SHORT,
                             ).show()
                             onSubmitted()
@@ -1477,6 +1520,7 @@ fun BusinessVenueFormScreen(
                             Toast.makeText(context, conflictMessage, Toast.LENGTH_LONG).show()
                             onSubmitted()
                         },
+                        language = resolvedLanguage,
                     )
                 } else {
                     editAndResubmitBusinessVenue(
@@ -1488,7 +1532,7 @@ fun BusinessVenueFormScreen(
                             isSubmitting = false
                             Toast.makeText(
                                 context,
-                                "Perubahan lokasi berhasil diajukan ulang ke Admin",
+                                resolvedBusinessStrings.toastBusinessResubmitted,
                                 Toast.LENGTH_SHORT,
                             ).show()
                             onSubmitted()
@@ -1502,6 +1546,7 @@ fun BusinessVenueFormScreen(
                             Toast.makeText(context, conflictMessage, Toast.LENGTH_LONG).show()
                             onSubmitted()
                         },
+                        language = resolvedLanguage,
                     )
                 }
             },
@@ -1526,11 +1571,11 @@ fun BusinessVenueFormScreen(
             } else {
                 Text(
                     text = when {
-                        isAdmin && isEditMode -> "Simpan Perubahan"
-                        isAdmin -> "Simpan & Aktifkan"
-                        isEditingActiveVenue -> "Ajukan Perubahan"
-                        isEditMode -> "Simpan & Ajukan Ulang"
-                        else -> "Request"
+                        isAdmin && isEditMode -> strings.business.saveChangesButton
+                        isAdmin -> strings.business.saveAndActivateButton
+                        isEditingActiveVenue -> strings.business.submitEditRequestButton
+                        isEditMode -> strings.businessVenueUi.saveAndResubmitButton
+                        else -> strings.business.submitLocationButton
                     },
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
@@ -1540,6 +1585,7 @@ fun BusinessVenueFormScreen(
         }
 
         Spacer(Modifier.height(28.dp))
+        }
     }
 }
 
@@ -1552,6 +1598,7 @@ private fun BusinessPhotoPickerBox(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     val shape = RoundedCornerShape(16.dp)
     val previewModel: Any? = localUri ?: uploadedUrl.takeIf { it.isNotBlank() }
 
@@ -1576,7 +1623,7 @@ private fun BusinessPhotoPickerBox(
         if (previewModel != null) {
             SubcomposeAsyncImage(
                 model = previewModel,
-                contentDescription = "Foto lokasi terpilih",
+                contentDescription = strings.businessVenueUi.selectedVenuePhotoContentDescription,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -1598,7 +1645,7 @@ private fun BusinessPhotoPickerBox(
                     modifier = Modifier.size(28.dp),
                 )
                 Text(
-                    text = "Mengunggah...",
+                    text = strings.businessVenueUi.uploadingPhotoLabel,
                     color = Color.White,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
@@ -1613,12 +1660,12 @@ private fun BusinessPhotoPickerBox(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.AddPhotoAlternate,
-                    contentDescription = "Pilih Foto",
+                    contentDescription = strings.businessVenueUi.pickPhotoAction,
                     tint = HomeOrange,
                     modifier = Modifier.size(34.dp),
                 )
                 Text(
-                    text = "Photo",
+                    text = strings.businessVenueUi.photoBoxLabel,
                     color = HomeText,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
@@ -1635,7 +1682,7 @@ private fun BusinessPhotoPickerBox(
                     .padding(10.dp),
             ) {
                 Text(
-                    text = "Ganti Foto",
+                    text = strings.businessVenueUi.changePhotoBadge,
                     color = HomeText,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Medium,
@@ -1653,6 +1700,7 @@ private fun BusinessEmptyMapPickerBox(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     val shape = RoundedCornerShape(16.dp)
     Box(
         modifier = Modifier
@@ -1675,12 +1723,12 @@ private fun BusinessEmptyMapPickerBox(
         ) {
             Icon(
                 imageVector = Icons.Rounded.LocationOn,
-                contentDescription = "Pilih Titik Peta",
+                contentDescription = strings.businessVenueUi.pickMapPinLabel,
                 tint = HomeOrange,
                 modifier = Modifier.size(34.dp),
             )
             Text(
-                text = "Pilih Peta",
+                text = strings.businessVenueUi.pickMapPinLabel,
                 color = HomeText,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.SemiBold,
@@ -1707,6 +1755,8 @@ fun BusinessSubmissionDetailScreen(
 ) {
     val context = LocalContext.current
     val isPreview = LocalInspectionMode.current
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
     val isActiveVenueEdit = venue.isActive &&
         venue.approvalStatus == BusinessVenueApprovalStatus.APPROVED &&
         (venue.hasPendingEdit || venue.isActiveWithRejectedEdit)
@@ -1729,6 +1779,11 @@ fun BusinessSubmissionDetailScreen(
     } else {
         venue.rejectionReason
     }
+    val localizedCategory = localizedVenueCategoryLabel(displayCategory, strings)
+    val localizedHours = displayHours
+        .takeIf { it.isNotBlank() }
+        ?.let { localizedOperatingHoursLabel(it, strings) }
+        ?: "-"
 
     var showCancelDialog by rememberSaveable { mutableStateOf(false) }
     var isCancelling by rememberSaveable { mutableStateOf(false) }
@@ -1756,6 +1811,8 @@ fun BusinessSubmissionDetailScreen(
                     return@ConfirmCancelSubmissionDialog
                 }
                 isCancelling = true
+                val resolvedLanguage = AppLanguageHolder.resolve(context)
+                val resolvedBusinessStrings = AppStringsProvider.get(resolvedLanguage).businessVenueUi
                 if (isActiveVenueEdit) {
                     cancelPendingEditForActiveVenue(
                         venue = venue,
@@ -1770,9 +1827,9 @@ fun BusinessSubmissionDetailScreen(
                             Toast.makeText(
                                 context,
                                 if (isRejected) {
-                                    "Info penolakan edit telah dihapus. Lokasi asli tetap aktif."
+                                    resolvedBusinessStrings.toastRejectedEditDismissed
                                 } else {
-                                    "Pengajuan edit dibatalkan. Lokasi asli tetap aktif di peta."
+                                    resolvedBusinessStrings.toastPendingEditCancelled
                                 },
                                 Toast.LENGTH_SHORT,
                             ).show()
@@ -1789,6 +1846,7 @@ fun BusinessSubmissionDetailScreen(
                             Toast.makeText(context, conflictMessage, Toast.LENGTH_LONG).show()
                             onCancelled()
                         },
+                        language = resolvedLanguage,
                     )
                 } else {
                     cancelPendingBusinessVenue(
@@ -1798,7 +1856,7 @@ fun BusinessSubmissionDetailScreen(
                             showCancelDialog = false
                             Toast.makeText(
                                 context,
-                                "Pengajuan \"${venue.name}\" berhasil dibatalkan",
+                                resolvedBusinessStrings.formatToastSubmissionCancelled(venue.name),
                                 Toast.LENGTH_SHORT,
                             ).show()
                             onCancelled()
@@ -1814,6 +1872,7 @@ fun BusinessSubmissionDetailScreen(
                             Toast.makeText(context, conflictMessage, Toast.LENGTH_LONG).show()
                             onCancelled()
                         },
+                        language = resolvedLanguage,
                     )
                 }
             },
@@ -1824,353 +1883,356 @@ fun BusinessSubmissionDetailScreen(
         modifier = modifier
             .fillMaxSize()
             .background(HomeNavy)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
+            .navigationBarsPadding(),
     ) {
-        Spacer(Modifier.height(14.dp))
+        KuySubScreenTopBar(
+            title = if (isActiveVenueEdit) {
+                strings.businessVenueUi.submissionDetailEditTitle
+            } else {
+                strings.businessVenueUi.submissionDetailTitle
+            },
+            onBackClick = onBack,
+            containerColor = HomeNavy,
+            showDivider = true,
+            actions = {
+                SubmissionStatusPill(
+                    label = when {
+                        isActiveVenueEdit && isRejected -> strings.businessVenueUi.rejectedEditBadge
+                        isActiveVenueEdit -> strings.business.editRequestBadge
+                        isRejected -> strings.businessVenueUi.statusRejectedByAdmin
+                        else -> strings.business.statusPending
+                    },
+                    accentColor = when {
+                        isRejected -> RejectedStatusRed
+                        isActiveVenueEdit -> HomeOrange
+                        else -> PendingStatusAmber
+                    },
+                )
+            },
+        )
 
-        KuyBackButton(onClick = onBack)
-
-        Spacer(Modifier.height(18.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
         ) {
-            Text(
-                text = if (isActiveVenueEdit) "Detail Pengajuan Edit" else "Detail Pengajuan",
-                color = Color.White,
-                fontFamily = Poppins,
-                fontWeight = FontWeight.Bold,
-                fontSize = 22.sp,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(8.dp))
-            SubmissionStatusPill(
-                label = when {
-                    isActiveVenueEdit && isRejected -> "Edit Ditolak"
-                    isActiveVenueEdit -> "Pengajuan Edit"
-                    isRejected -> "Ditolak Admin"
-                    else -> "Menunggu ACC"
-                },
-                accentColor = when {
-                    isRejected -> RejectedStatusRed
-                    isActiveVenueEdit -> HomeOrange
-                    else -> PendingStatusAmber
-                },
-            )
-        }
+            Spacer(Modifier.height(6.dp))
 
-        if (isActiveVenueEdit) {
-            Spacer(Modifier.height(12.dp))
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = HomeOrange.copy(alpha = 0.12f),
-                border = BorderStroke(1.dp, HomeOrange.copy(alpha = 0.55f)),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+            if (isActiveVenueEdit) {
+                Spacer(Modifier.height(12.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = HomeOrange.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, HomeOrange.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Info,
-                        contentDescription = null,
-                        tint = HomeOrange,
-                        modifier = Modifier
-                            .padding(top = 1.dp)
-                            .size(18.dp),
-                    )
-                    Text(
-                        text = "Lokasi asli \"${venue.name}\" tetap tayang aktif di peta selama usulan perubahan ini diproses.",
-                        color = HomeText,
-                        fontFamily = Poppins,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp,
-                    )
-                }
-            }
-        }
-
-        if (isRejected) {
-            Spacer(Modifier.height(14.dp))
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = RejectedStatusRed.copy(alpha = 0.14f),
-                border = BorderStroke(1.2.dp, RejectedStatusRed.copy(alpha = 0.7f)),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ErrorOutline,
-                        contentDescription = null,
-                        tint = RejectedStatusRed,
-                        modifier = Modifier
-                            .padding(top = 2.dp)
-                            .size(20.dp),
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "Catatan Penolakan Admin",
-                            color = RejectedStatusRed,
-                            fontFamily = Poppins,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = HomeOrange,
+                            modifier = Modifier
+                                .padding(top = 1.dp)
+                                .size(18.dp),
                         )
                         Text(
-                            text = displayRejectionReason.ifBlank {
-                                "Pengajuan belum dapat disetujui. Silakan perbarui informasi lokasi lalu ajukan ulang."
-                            },
+                            text = strings.businessVenueUi.formatActiveVenueRemainsLive(venue.name),
                             color = HomeText,
                             fontFamily = Poppins,
-                            fontSize = 12.5.sp,
-                            lineHeight = 18.sp,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
                         )
                     }
                 }
             }
-        }
 
-        Spacer(Modifier.height(16.dp))
+            if (isRejected) {
+                Spacer(Modifier.height(14.dp))
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = RejectedStatusRed.copy(alpha = 0.14f),
+                    border = BorderStroke(1.2.dp, RejectedStatusRed.copy(alpha = 0.7f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ErrorOutline,
+                            contentDescription = null,
+                            tint = RejectedStatusRed,
+                            modifier = Modifier
+                                .padding(top = 2.dp)
+                                .size(20.dp),
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = strings.businessVenueUi.adminRejectionNoteTitle,
+                                color = RejectedStatusRed,
+                                fontFamily = Poppins,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                            )
+                            Text(
+                                text = displayRejectionReason.ifBlank {
+                                    strings.businessVenueUi.adminRejectionNoteFallback
+                                },
+                                color = HomeText,
+                                fontFamily = Poppins,
+                                fontSize = 12.5.sp,
+                                lineHeight = 18.sp,
+                            )
+                        }
+                    }
+                }
+            }
 
-        // Preview Foto Venue
-        BusinessVenueThumbnail(
-            imageUrl = displayImageUrl,
-            contentDescription = displayName,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(196.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .border(1.dp, HomeBlue, RoundedCornerShape(16.dp)),
-        )
+            Spacer(Modifier.height(16.dp))
 
-        Spacer(Modifier.height(16.dp))
-
-        // Kartu Ringkasan Field Pengajuan
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            color = SubmissionCardEnd,
-            border = BorderStroke(1.dp, HomeBlue),
-        ) {
-            Column(
+            // Preview Foto Venue
+            BusinessVenueThumbnail(
+                imageUrl = displayImageUrl,
+                contentDescription = displayName,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .height(196.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .border(1.dp, HomeBlue, RoundedCornerShape(16.dp)),
+            )
+
+            Spacer(Modifier.height(16.dp))
+
+            // Kartu Ringkasan Field Pengajuan
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = SubmissionCardEnd,
+                border = BorderStroke(1.dp, HomeBlue),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = if (isActiveVenueEdit) {
+                            strings.businessVenueUi.proposedVenueChangesHeader
+                        } else {
+                            strings.businessVenueUi.submittedVenueInfoHeader
+                        },
+                        color = Color.White,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                    )
+                    HorizontalDivider(color = HomeBlue.copy(alpha = 0.75f))
+                    SubmissionDetailRow(label = strings.business.fieldVenueNameLabel, value = displayName)
+                    SubmissionDetailRow(label = strings.businessVenueUi.detailLabelCategory, value = localizedCategory)
+                    SubmissionDetailRow(
+                        label = strings.business.fieldOperatingHoursLabel,
+                        value = localizedHours,
+                    )
+                    if (displayAddress.isNotBlank()) {
+                        SubmissionDetailRow(label = strings.businessVenueUi.detailLabelAddress, value = displayAddress)
+                    }
+                    SubmissionDetailRow(label = strings.businessVenueUi.detailLabelDescription, value = displayDescription)
+                    SubmissionDetailRow(
+                        label = strings.businessVenueUi.detailLabelSubmittedAt,
+                        value = formatIndonesianDate(
+                            millis = if (isActiveVenueEdit) {
+                                draft?.submittedAtMillis?.takeIf { it > 0L } ?: venue.updatedAtMillis
+                            } else {
+                                venue.createdAtMillis
+                            },
+                            language = language,
+                        ),
+                    )
+                    SubmissionDetailRow(
+                        label = strings.businessVenueUi.detailLabelUpdatedAt,
+                        value = formatIndonesianDate(venue.updatedAtMillis, language = language),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = if (isActiveVenueEdit) "Usulan Perubahan Lokasi" else "Informasi Lokasi Diajukan",
+                    text = strings.businessVenueUi.mapPinHeader,
                     color = Color.White,
                     fontFamily = Poppins,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                )
-                HorizontalDivider(color = HomeBlue.copy(alpha = 0.75f))
-                SubmissionDetailRow(label = "Nama Lokasi", value = displayName)
-                SubmissionDetailRow(label = "Kategori", value = displayCategory)
-                SubmissionDetailRow(
-                    label = "Jam Operasional",
-                    value = displayHours.ifBlank { "-" },
-                )
-                if (displayAddress.isNotBlank()) {
-                    SubmissionDetailRow(label = "Alamat", value = displayAddress)
-                }
-                SubmissionDetailRow(label = "Deskripsi", value = displayDescription)
-                SubmissionDetailRow(
-                    label = "Diajukan pada",
-                    value = formatIndonesianDate(
-                        if (isActiveVenueEdit) {
-                            draft?.submittedAtMillis?.takeIf { it > 0L } ?: venue.updatedAtMillis
-                        } else {
-                            venue.createdAtMillis
-                        },
-                    ),
-                )
-                SubmissionDetailRow(
-                    label = "Update terakhir",
-                    value = formatIndonesianDate(venue.updatedAtMillis),
-                )
-            }
-        }
-
-        Spacer(Modifier.height(16.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = "Titik Peta",
-                color = Color.White,
-                fontFamily = Poppins,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 14.5.sp,
-            )
-            Text(
-                text = formatBusinessCoordinate(displayCoordinate),
-                color = KuyOrange,
-                fontFamily = Poppins,
-                fontWeight = FontWeight.Medium,
-                fontSize = 11.5.sp,
-            )
-        }
-
-        Spacer(Modifier.height(8.dp))
-
-        BusinessVenueMiniMap(
-            coordinate = displayCoordinate,
-            height = 158.dp,
-        )
-
-        Spacer(Modifier.height(24.dp))
-
-        if (isActiveVenueEdit && isRejected) {
-            Button(
-                onClick = { onEditAndResubmit(venue) },
-                shape = RoundedCornerShape(26.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = HomeOrange,
-                    contentColor = Color.White,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = null,
-                    modifier = Modifier.size(19.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "Revisi & Ajukan Ulang",
-                    fontFamily = Poppins,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.5.sp,
-                )
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            OutlinedButton(
-                onClick = {
-                    cancelError = null
-                    showCancelDialog = true
-                },
-                shape = RoundedCornerShape(26.dp),
-                border = BorderStroke(1.3.dp, HomeBlue),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = HomeText),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "Hapus Info Penolakan",
-                    fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
+                    fontSize = 14.5.sp,
                 )
-            }
-        } else if (isActiveVenueEdit) {
-            Button(
-                onClick = {
-                    cancelError = null
-                    showCancelDialog = true
-                },
-                shape = RoundedCornerShape(26.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = CancelRequestRed,
-                    contentColor = Color.White,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Cancel,
-                    contentDescription = null,
-                    modifier = Modifier.size(19.dp),
-                )
-                Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Batalkan Pengajuan Edit",
+                    text = formatBusinessCoordinate(displayCoordinate),
+                    color = KuyOrange,
                     fontFamily = Poppins,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 11.5.sp,
                 )
             }
-        } else if (isRejected) {
-            Button(
-                onClick = { onEditAndResubmit(venue) },
-                shape = RoundedCornerShape(26.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = HomeOrange,
-                    contentColor = Color.White,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = null,
-                    modifier = Modifier.size(19.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "Edit & Ajukan Ulang",
-                    fontFamily = Poppins,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.5.sp,
-                )
-            }
-        } else {
-            Button(
-                onClick = {
-                    cancelError = null
-                    showCancelDialog = true
-                },
-                shape = RoundedCornerShape(26.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = CancelRequestRed,
-                    contentColor = Color.White,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Cancel,
-                    contentDescription = null,
-                    modifier = Modifier.size(19.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "Cancel Request",
-                    fontFamily = Poppins,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.5.sp,
-                )
-            }
-        }
 
-        Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(8.dp))
+
+            BusinessVenueMiniMap(
+                coordinate = displayCoordinate,
+                height = 158.dp,
+            )
+
+            Spacer(Modifier.height(24.dp))
+
+            if (isActiveVenueEdit && isRejected) {
+                Button(
+                    onClick = { onEditAndResubmit(venue) },
+                    shape = RoundedCornerShape(26.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HomeOrange,
+                        contentColor = Color.White,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = null,
+                        modifier = Modifier.size(19.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = strings.businessVenueUi.reviseAndResubmitButton,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.5.sp,
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                OutlinedButton(
+                    onClick = {
+                        cancelError = null
+                        showCancelDialog = true
+                    },
+                    shape = RoundedCornerShape(26.dp),
+                    border = BorderStroke(1.3.dp, HomeBlue),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = HomeText),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = strings.businessVenueUi.dismissRejectionInfoButton,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                    )
+                }
+            } else if (isActiveVenueEdit) {
+                Button(
+                    onClick = {
+                        cancelError = null
+                        showCancelDialog = true
+                    },
+                    shape = RoundedCornerShape(26.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CancelRequestRed,
+                        contentColor = Color.White,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Cancel,
+                        contentDescription = null,
+                        modifier = Modifier.size(19.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = strings.businessVenueUi.cancelEditRequestButton,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.5.sp,
+                    )
+                }
+            } else if (isRejected) {
+                Button(
+                    onClick = { onEditAndResubmit(venue) },
+                    shape = RoundedCornerShape(26.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HomeOrange,
+                        contentColor = Color.White,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = null,
+                        modifier = Modifier.size(19.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = strings.businessVenueUi.editAndResubmitButton,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.5.sp,
+                    )
+                }
+            } else {
+                Button(
+                    onClick = {
+                        cancelError = null
+                        showCancelDialog = true
+                    },
+                    shape = RoundedCornerShape(26.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CancelRequestRed,
+                        contentColor = Color.White,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Cancel,
+                        contentDescription = null,
+                        modifier = Modifier.size(19.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = strings.business.cancelSubmissionAction,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.5.sp,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(28.dp))
+        }
     }
 }
 
@@ -2219,6 +2281,7 @@ private fun ConfirmCancelSubmissionDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -2260,9 +2323,9 @@ private fun ConfirmCancelSubmissionDialog(
 
                     Text(
                         text = when {
-                            isDismissingRejectedEdit -> "Hapus Info Penolakan?"
-                            isActiveVenueEdit -> "Batalkan Pengajuan Edit?"
-                            else -> "Batalkan Pengajuan?"
+                            isDismissingRejectedEdit -> strings.businessVenueUi.confirmDismissRejectionTitle
+                            isActiveVenueEdit -> strings.businessVenueUi.confirmCancelEditTitle
+                            else -> strings.business.confirmCancelSubmissionTitle
                         },
                         color = Color.White,
                         fontFamily = Poppins,
@@ -2276,11 +2339,11 @@ private fun ConfirmCancelSubmissionDialog(
                     Text(
                         text = when {
                             isDismissingRejectedEdit ->
-                                "Catatan penolakan edit untuk \"$venueName\" akan dihapus. Lokasi asli Anda tetap aktif di peta."
+                                strings.businessVenueUi.formatConfirmDismissRejectionMessage(venueName)
                             isActiveVenueEdit ->
-                                "Usulan perubahan untuk \"$venueName\" akan dibatalkan dan lokasi asli Anda tetap aktif di peta."
+                                strings.businessVenueUi.formatConfirmCancelEditMessage(venueName)
                             else ->
-                                "Pengajuan lokasi \"$venueName\" akan dihapus permanen dari antrean persetujuan Admin dan tercatat sebagai dibatalkan di History Pengajuan."
+                                strings.businessVenueUi.formatConfirmCancelSubmissionMessage(venueName)
                         },
                         color = HomeText.copy(alpha = 0.86f),
                         fontFamily = Poppins,
@@ -2317,7 +2380,7 @@ private fun ConfirmCancelSubmissionDialog(
                                 .height(46.dp),
                         ) {
                             Text(
-                                text = "Kembali",
+                                text = strings.common.back,
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 14.sp,
@@ -2344,7 +2407,11 @@ private fun ConfirmCancelSubmissionDialog(
                                 )
                             } else {
                                 Text(
-                                    text = if (isDismissingRejectedEdit) "Hapus" else "Batalkan",
+                                    text = if (isDismissingRejectedEdit) {
+                                        strings.common.delete
+                                    } else {
+                                        strings.businessVenueUi.cancelActionShort
+                                    },
                                     fontFamily = Poppins,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp,
@@ -2419,6 +2486,7 @@ private fun OperatingHoursTimePickerDialog(
     onDismiss: () -> Unit,
     onConfirm: (hour: Int, minute: Int) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     val timePickerState = rememberTimePickerState(
         initialHour = initialHour.coerceIn(0, 23),
         initialMinute = initialMinute.coerceIn(0, 59),
@@ -2478,7 +2546,7 @@ private fun OperatingHoursTimePickerDialog(
                     ) {
                         TextButton(onClick = onDismiss) {
                             Text(
-                                text = "Batal",
+                                text = strings.common.cancel,
                                 color = HomeText,
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.Medium,
@@ -2494,7 +2562,7 @@ private fun OperatingHoursTimePickerDialog(
                             ),
                         ) {
                             Text(
-                                text = "Pilih",
+                                text = strings.businessVenueUi.timePickerSelectButton,
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -2531,6 +2599,7 @@ private fun businessFormTextFieldColors() = OutlinedTextFieldDefaults.colors(
 
 @Composable
 private fun SubmissionEmptyState(modifier: Modifier = Modifier) {
+    val strings = LocalAppStrings.current
     Column(
         modifier = modifier.padding(horizontal = 24.dp),
         verticalArrangement = Arrangement.Center,
@@ -2552,7 +2621,7 @@ private fun SubmissionEmptyState(modifier: Modifier = Modifier) {
         }
         Spacer(Modifier.height(14.dp))
         Text(
-            text = "Belum Ada Pengajuan Berjalan",
+            text = strings.businessVenueUi.emptySubmissionsTitle,
             color = Color.White,
             fontFamily = Poppins,
             fontWeight = FontWeight.Bold,
@@ -2561,7 +2630,7 @@ private fun SubmissionEmptyState(modifier: Modifier = Modifier) {
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Tekan tombol + Tambah Lokasi di atas untuk mengajukan tempat olahraga baru ke peta OlahragaKuy.",
+            text = strings.businessVenueUi.emptySubmissionsBody,
             color = HomeText.copy(alpha = 0.72f),
             fontFamily = Poppins,
             fontSize = 13.sp,
@@ -2577,6 +2646,7 @@ private fun SubmissionErrorState(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
     Column(
         modifier = modifier.padding(horizontal = 24.dp),
         verticalArrangement = Arrangement.Center,
@@ -2596,7 +2666,7 @@ private fun SubmissionErrorState(
             colors = ButtonDefaults.buttonColors(containerColor = HomeOrange),
         ) {
             Text(
-                text = "Coba Lagi",
+                text = strings.common.retry,
                 color = Color.White,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.SemiBold,
@@ -2606,10 +2676,10 @@ private fun SubmissionErrorState(
     }
 }
 
-@Preview(name = "Pengajuan Lokasi - Tab Lokasi & Edit", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Pengajuan Lokasi - Tab Lokasi & Edit (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun BusinessSubmissionListScreenPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         BusinessSubmissionListScreen(
             venues = SampleBusinessVenues,
             claims = SampleVenueClaimRequests,
@@ -2621,10 +2691,25 @@ private fun BusinessSubmissionListScreenPreview() {
     }
 }
 
-@Preview(name = "Pengajuan Lokasi - Tab Klaim Lokasi", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Venue Submissions - Venues & Edits (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun BusinessSubmissionListScreenEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        BusinessSubmissionListScreen(
+            venues = SampleBusinessVenues,
+            claims = SampleVenueClaimRequests,
+            currentBusinessName = "Cikal Sport Management",
+            onBack = {},
+            onAddNewLocation = {},
+            onSelectSubmission = {},
+        )
+    }
+}
+
+@Preview(name = "Pengajuan Lokasi - Tab Klaim Lokasi (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun BusinessSubmissionListClaimsTabPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         BusinessSubmissionListScreen(
             venues = SampleBusinessVenues,
             claims = SampleVenueClaimRequests,
@@ -2637,10 +2722,10 @@ private fun BusinessSubmissionListClaimsTabPreview() {
     }
 }
 
-@Preview(name = "Form Tambah Lokasi - Business", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Form Tambah Lokasi - Business (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun BusinessVenueFormScreenCreatePreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         BusinessVenueFormScreen(
             onBack = {},
             onSubmitted = {},
@@ -2648,10 +2733,21 @@ private fun BusinessVenueFormScreenCreatePreview() {
     }
 }
 
-@Preview(name = "Form Tambah Lokasi - Admin", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Add Venue Form - Business (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun BusinessVenueFormScreenCreateEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        BusinessVenueFormScreen(
+            onBack = {},
+            onSubmitted = {},
+        )
+    }
+}
+
+@Preview(name = "Form Tambah Lokasi - Admin (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun BusinessVenueFormScreenAdminCreatePreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         BusinessVenueFormScreen(
             onBack = {},
             onSubmitted = {},
@@ -2660,10 +2756,10 @@ private fun BusinessVenueFormScreenAdminCreatePreview() {
     }
 }
 
-@Preview(name = "Form Edit Lokasi Aktif - Atur Jam", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Form Edit Lokasi Aktif - Atur Jam (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun BusinessVenueFormScreenEditActivePreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         BusinessVenueFormScreen(
             editingVenue = SampleBusinessVenues.first().copy(operatingHours = "18:00 - 02:00"),
             onBack = {},
@@ -2672,10 +2768,22 @@ private fun BusinessVenueFormScreenEditActivePreview() {
     }
 }
 
-@Preview(name = "Detail Pengajuan - Pending", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Edit Active Venue - Custom Hours (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun BusinessVenueFormScreenEditActiveEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        BusinessVenueFormScreen(
+            editingVenue = SampleBusinessVenues.first().copy(operatingHours = "18:00 - 02:00"),
+            onBack = {},
+            onSubmitted = {},
+        )
+    }
+}
+
+@Preview(name = "Detail Pengajuan - Pending (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun BusinessSubmissionDetailPendingPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         BusinessSubmissionDetailScreen(
             venue = SampleBusinessVenues[1],
             onBack = {},
@@ -2685,11 +2793,11 @@ private fun BusinessSubmissionDetailPendingPreview() {
     }
 }
 
-@Preview(name = "Detail Pengajuan Edit - Draft", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Detail Pengajuan Edit - Draft (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun BusinessSubmissionDetailPendingEditPreview() {
     val base = SampleBusinessVenues.first()
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         BusinessSubmissionDetailScreen(
             venue = base.copy(
                 hasPendingEdit = true,
@@ -2714,10 +2822,52 @@ private fun BusinessSubmissionDetailPendingEditPreview() {
     }
 }
 
-@Preview(name = "Detail Pengajuan - Rejected", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Edit Request Details - Draft (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun BusinessSubmissionDetailPendingEditEnPreview() {
+    val base = SampleBusinessVenues.first()
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        BusinessSubmissionDetailScreen(
+            venue = base.copy(
+                hasPendingEdit = true,
+                pendingEditStatus = PENDING_EDIT_STATUS_PENDING,
+                pendingEdit = BusinessVenuePendingEdit(
+                    name = "${base.name} (Updated)",
+                    sportCategory = base.sportCategory,
+                    shortDescription = base.shortDescription,
+                    description = base.description,
+                    imageUrl = base.imageUrl,
+                    latitude = base.latitude,
+                    longitude = base.longitude,
+                    address = base.address,
+                    operatingHours = "24 Jam",
+                    submittedAtMillis = base.updatedAtMillis,
+                ),
+            ),
+            onBack = {},
+            onEditAndResubmit = {},
+            onCancelled = {},
+        )
+    }
+}
+
+@Preview(name = "Detail Pengajuan - Rejected (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun BusinessSubmissionDetailRejectedPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        BusinessSubmissionDetailScreen(
+            venue = SampleBusinessVenues[2],
+            onBack = {},
+            onEditAndResubmit = {},
+            onCancelled = {},
+        )
+    }
+}
+
+@Preview(name = "Submission Details - Rejected (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun BusinessSubmissionDetailRejectedEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
         BusinessSubmissionDetailScreen(
             venue = SampleBusinessVenues[2],
             onBack = {},

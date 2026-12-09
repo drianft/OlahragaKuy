@@ -8,14 +8,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -41,6 +39,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -48,10 +47,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import com.example.olahragakuy.R
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.components.KuySuccessPopupOverlay
 import com.example.olahragakuy.ui.components.KuyUserAvatar
 import com.example.olahragakuy.ui.components.PostActionCard
 import com.example.olahragakuy.ui.components.TaggedFriendsRow
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.feed
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -192,10 +197,12 @@ fun submitEditedPost(
     editedTaggedFriends: List<FollowingFriend>,
     onSuccess: () -> Unit,
     onError: (String) -> Unit,
+    language: AppLanguage = AppLanguage.ID,
 ) {
+    val feed = AppStringsProvider.get(language).feed
     val cleanId = target.postId.trim()
     if (cleanId.isEmpty()) {
-        onError("ID postingan tidak valid.")
+        onError(feed.editPostInvalidIdError)
         return
     }
     val trimmedCaption = newCaption.trim()
@@ -210,7 +217,7 @@ fun submitEditedPost(
         hasPhoto = !target.imageUrl.isNullOrBlank(),
     )
     if (basePayload == null) {
-        onError("Caption harus berisi 1 sampai $MAX_POST_CAPTION_LENGTH karakter.")
+        onError(feed.editPostCaptionLengthError(MAX_POST_CAPTION_LENGTH))
         return
     }
     val postRef = db.collection("posts").document(cleanId)
@@ -220,15 +227,17 @@ fun submitEditedPost(
         val actorId = target.authorId.ifBlank { auth.currentUser?.uid.orEmpty() }
         if (actorId.isNotBlank() && tagsChanged) {
             newlyAddedTaggedFriends(target.taggedFriends, editedTaggedFriends).forEach { friend ->
-                sendPostNotification(
-                    db = db,
-                    recipientUid = friend.uid,
-                    actorId = actorId,
-                    actorName = target.authorName,
-                    postId = cleanId,
-                    type = NotificationType.TAG,
-                    deterministicId = "tag_${cleanId}_${friend.uid}",
-                )
+                if (shouldSendOrShowSocialNotification(NotificationType.TAG, actorId, friend.uid)) {
+                    sendPostNotification(
+                        db = db,
+                        recipientUid = friend.uid,
+                        actorId = actorId,
+                        actorName = target.authorName,
+                        postId = cleanId,
+                        type = NotificationType.TAG,
+                        deterministicId = "tag_${cleanId}_${friend.uid}",
+                    )
+                }
             }
         }
         onSuccess()
@@ -243,16 +252,14 @@ fun submitEditedPost(
                 postRef.update(mapOf("caption" to trimmedCaption))
                     .addOnSuccessListener { onSuccess() }
                     .addOnFailureListener {
-                        onError(
-                            "Edit postingan ditolak oleh Firestore Rules. Publikasikan firestore.rules terbaru di Firebase Console.",
-                        )
+                        onError(feed.editPostRulesDeniedError)
                     }
             } else {
                 onError(
                     if (isPermissionDenied) {
-                        "Simpan perubahan tag teman ditolak oleh Firestore Rules. Publikasikan firestore.rules terbaru di Firebase Console agar update taggedFriendIds & taggedFriends diizinkan."
+                        feed.editPostTagsRulesDeniedError
                     } else {
-                        err.localizedMessage ?: "Gagal memperbarui postingan."
+                        err.localizedMessage ?: feed.editPostUpdateFailed
                     },
                 )
             }
@@ -271,6 +278,7 @@ fun EditPostScreen(
         return
     }
 
+    val context = LocalContext.current
     val auth = remember { FirebaseAuth.getInstance() }
     val db = remember { FirebaseFirestore.getInstance() }
     var draft by rememberSaveable(target.postId) { mutableStateOf(target.caption) }
@@ -319,6 +327,7 @@ fun EditPostScreen(
                         isSaving = false
                         notice = message
                     },
+                    language = AppLanguageHolder.resolve(context),
                 )
             },
             onContinueAfterSuccess = {
@@ -355,6 +364,8 @@ internal fun EditPostContent(
     onSaveClick: () -> Unit,
     onContinueAfterSuccess: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
+    val feed = strings.feed
     val trimmedLength = draft.trim().length
     val isTooLong = trimmedLength > MAX_POST_CAPTION_LENGTH
     val canSave = canSaveEditedPost(
@@ -364,10 +375,11 @@ internal fun EditPostContent(
         editedTaggedFriends = taggedFriends,
         isSaving = isSaving,
     )
-    val categoryTags = remember(target.category) {
+    val categoryTags = remember(target.category, strings) {
         target.category.split(",", ";")
             .map { it.trim() }
             .filter { it.isNotEmpty() }
+            .map { localizedPostCategoryLabel(it, strings) }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -431,7 +443,7 @@ internal fun EditPostContent(
                             onValueChange = onDraftChange,
                             enabled = !isSaving,
                             placeholder = {
-                                Text("Apa yang anda pikirkan", fontSize = 11.sp)
+                                Text(feed.createPostCaptionPlaceholder, fontSize = 11.sp)
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -455,8 +467,8 @@ internal fun EditPostContent(
                         ) {
                             Text(
                                 text = when {
-                                    trimmedLength == 0 -> "Caption tidak boleh kosong"
-                                    isTooLong -> "Melebihi batas maksimal karakter"
+                                    trimmedLength == 0 -> feed.editPostCaptionEmptyError
+                                    isTooLong -> feed.editPostCaptionTooLongError
                                     else -> ""
                                 },
                                 color = Color(0xFFFF8A80),
@@ -475,7 +487,7 @@ internal fun EditPostContent(
                     }
 
                     PostActionCard(
-                        label = "Tandai Teman",
+                        label = feed.tagFriendsTitle,
                         photo = false,
                         enabled = !isSaving,
                         modifier = Modifier.fillMaxWidth(),
@@ -492,7 +504,7 @@ internal fun EditPostContent(
 
                     if (categoryTags.isNotEmpty()) {
                         ReadOnlyChipSection(
-                            title = "Topik / Kata Kunci",
+                            title = feed.editPostReadOnlyTopicsTitle,
                             items = categoryTags,
                         )
                     }
@@ -503,7 +515,7 @@ internal fun EditPostContent(
         KuySuccessPopupOverlay(
             visible = showSuccessPopup,
             illustrationRes = EditPostSuccessIllustration,
-            subtitle = "Postingan anda berhasil diperbarui",
+            subtitle = feed.editPostSuccessSubtitle,
             onContinue = onContinueAfterSuccess,
         )
     }
@@ -516,42 +528,29 @@ private fun EditPostTopBar(
     onBack: () -> Unit,
     onSaveClick: () -> Unit,
 ) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Button(
-            onClick = onBack,
-            enabled = !isSaving,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFF488ACC),
-                contentColor = HomeText,
-            ),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-            shape = RoundedCornerShape(24.dp),
-        ) {
-            Text("↶", fontSize = 20.sp)
-            Text(" Edit Postingan", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        }
-        Spacer(Modifier.weight(1f))
-        Button(
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFF54CC0C),
-                contentColor = HomeText,
-                disabledContainerColor = Color(0xFF54CC0C).copy(alpha = 0.45f),
-                disabledContentColor = HomeText.copy(alpha = 0.65f),
-            ),
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 0.dp),
-            shape = RoundedCornerShape(24.dp),
-            enabled = canSave,
-            onClick = onSaveClick,
-        ) {
-            Text(if (isSaving) "Menyimpan..." else "Simpan")
-        }
-    }
+    val feed = LocalAppStrings.current.feed
+    KuySubScreenTopBar(
+        title = feed.editPostTitle,
+        onBackClick = onBack,
+        backEnabled = !isSaving,
+        showDivider = true,
+        actions = {
+            Button(
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF54CC0C),
+                    contentColor = HomeText,
+                    disabledContainerColor = Color(0xFF54CC0C).copy(alpha = 0.45f),
+                    disabledContentColor = HomeText.copy(alpha = 0.65f),
+                ),
+                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 0.dp),
+                shape = RoundedCornerShape(24.dp),
+                enabled = canSave,
+                onClick = onSaveClick,
+            ) {
+                Text(if (isSaving) feed.editPostSavingButton else feed.editPostSaveButton)
+            }
+        },
+    )
 }
 
 @Composable
@@ -560,12 +559,13 @@ private fun LockedPostPhotoSection(
     modifier: Modifier = Modifier,
 ) {
     val isInspection = LocalInspectionMode.current
+    val feed = LocalAppStrings.current.feed
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            text = "Foto Postingan",
+            text = feed.editPostPhotoSectionTitle,
             color = HomeText,
             style = MaterialTheme.typography.titleSmall,
         )
@@ -579,14 +579,14 @@ private fun LockedPostPhotoSection(
         ) {
             if (isInspection) {
                 Text(
-                    text = "Preview foto postingan (tidak dapat diubah)",
+                    text = feed.editPostPhotoLockedPreview,
                     color = HomeText.copy(alpha = 0.7f),
                     style = MaterialTheme.typography.bodySmall,
                 )
             } else {
                 SubcomposeAsyncImage(
                     model = imageUrl,
-                    contentDescription = "Foto postingan (tidak dapat diubah)",
+                    contentDescription = feed.editPostPhotoLockedDesc,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
                     loading = {
@@ -600,7 +600,7 @@ private fun LockedPostPhotoSection(
                     error = {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text(
-                                text = "Foto tidak dapat dimuat",
+                                text = feed.editPostPhotoLoadFailed,
                                 color = HomeText.copy(alpha = 0.7f),
                                 style = MaterialTheme.typography.bodySmall,
                             )
@@ -648,11 +648,11 @@ private fun ReadOnlyChipSection(
     }
 }
 
-@Preview(name = "Edit Postingan Dengan Foto", showBackground = true, widthDp = 360, heightDp = 760)
+@Preview(name = "Edit Postingan Dengan Foto (ID)", showBackground = true, widthDp = 360, heightDp = 760)
 @Composable
 private fun EditPostWithPhotoPreview() {
     val initialFriends = listOf(FollowingFriend("u1", "Raka"))
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         EditPostContent(
             target = EditPostTarget(
                 postId = "post-1",
@@ -660,7 +660,7 @@ private fun EditPostWithPhotoPreview() {
                 authorName = "BibiOlahraga",
                 caption = "Lari pagi 3 km santai bareng teman!",
                 imageUrl = "https://example.com/run.jpg",
-                category = "Jogging, Lari Pagi",
+                category = "Olahraga Pagi, Kardio",
                 taggedFriends = initialFriends,
             ),
             draft = "Lari pagi 3 km santai bareng teman! Semangat sehat hari ini.",
@@ -678,10 +678,40 @@ private fun EditPostWithPhotoPreview() {
     }
 }
 
-@Preview(name = "Edit Postingan Tanpa Foto", showBackground = true, widthDp = 360, heightDp = 640)
+@Preview(name = "Edit Post With Photo (EN)", showBackground = true, widthDp = 360, heightDp = 760)
+@Composable
+private fun EditPostWithPhotoEnPreview() {
+    val initialFriends = listOf(FollowingFriend("u1", "Raka"))
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        EditPostContent(
+            target = EditPostTarget(
+                postId = "post-1-en",
+                authorId = "me",
+                authorName = "BibiOlahraga",
+                caption = "Easy 3 km morning run with friends!",
+                imageUrl = "https://example.com/run.jpg",
+                category = "Olahraga Pagi, Kardio",
+                taggedFriends = initialFriends,
+            ),
+            draft = "Easy 3 km morning run with friends! Staying active today.",
+            taggedFriends = initialFriends + FollowingFriend("u2", "Dina"),
+            isSaving = false,
+            notice = null,
+            showSuccessPopup = false,
+            onDraftChange = {},
+            onOpenTagFriends = {},
+            onRemoveTaggedFriend = {},
+            onBack = {},
+            onSaveClick = {},
+            onContinueAfterSuccess = {},
+        )
+    }
+}
+
+@Preview(name = "Edit Postingan Tanpa Foto (ID)", showBackground = true, widthDp = 360, heightDp = 640)
 @Composable
 private fun EditPostTextOnlyPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         EditPostContent(
             target = EditPostTarget(
                 postId = "post-2",

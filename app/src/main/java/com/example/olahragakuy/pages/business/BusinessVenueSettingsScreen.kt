@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -48,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -60,9 +60,16 @@ import com.example.olahragakuy.pages.venuefinder.observeAllActiveVenuesForAdmin
 import com.example.olahragakuy.pages.venuefinder.observeAllVenueHistoriesForAdmin
 import com.example.olahragakuy.pages.venuefinder.observePendingVenueClaims
 import com.example.olahragakuy.pages.venuefinder.observePendingVenueRequests
-import com.example.olahragakuy.ui.components.KuyBackButton
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.components.LocalKuyRefresh
 import com.example.olahragakuy.ui.components.addRefreshableSnapshotListener
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.business
+import com.example.olahragakuy.ui.i18n.common
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -111,6 +118,7 @@ fun BusinessVenueSettingsScreen(
     previewPendingClaims: List<VenueClaimRequestItem>? = null,
 ) {
     val isPreview = LocalInspectionMode.current
+    val context = LocalContext.current
     val refreshRegistry = LocalKuyRefresh.current
     val currentUser = remember(isPreview) { if (isPreview) null else currentUserOrNull() }
     val currentUid = currentUser?.uid.orEmpty()
@@ -203,12 +211,14 @@ fun BusinessVenueSettingsScreen(
             isLoadingPendingRequests = false
             isLoadingClaims = false
             isLoadingHistories = false
-            venuesError = "Sesi pengguna tidak ditemukan."
-            pendingRequestsError = if (isAdmin) "Sesi pengguna tidak ditemukan." else null
-            claimsError = "Sesi pengguna tidak ditemukan."
-            historiesError = "Sesi pengguna tidak ditemukan."
+            val sessionError = AppStringsProvider.get(context).business.repoSessionExpired
+            venuesError = sessionError
+            pendingRequestsError = if (isAdmin) sessionError else null
+            claimsError = sessionError
+            historiesError = sessionError
             onDispose { }
         } else if (isAdmin) {
+            val resolvedLanguage = AppLanguageHolder.resolve(context)
             myClaims = emptyList()
             currentBusinessName = ""
 
@@ -225,6 +235,7 @@ fun BusinessVenueSettingsScreen(
                     isLoadingVenues = false
                     venuesError = message
                 },
+                language = resolvedLanguage,
             )
 
             isLoadingPendingRequests = true
@@ -240,6 +251,7 @@ fun BusinessVenueSettingsScreen(
                     isLoadingPendingRequests = false
                     pendingRequestsError = message
                 },
+                language = resolvedLanguage,
             )
 
             isLoadingClaims = true
@@ -255,6 +267,7 @@ fun BusinessVenueSettingsScreen(
                     isLoadingClaims = false
                     claimsError = message
                 },
+                language = resolvedLanguage,
             )
 
             isLoadingHistories = true
@@ -270,6 +283,7 @@ fun BusinessVenueSettingsScreen(
                     isLoadingHistories = false
                     historiesError = message
                 },
+                language = resolvedLanguage,
             )
 
             onDispose {
@@ -279,6 +293,7 @@ fun BusinessVenueSettingsScreen(
                 historiesReg?.remove()
             }
         } else {
+            val resolvedLanguage = AppLanguageHolder.resolve(context)
             pendingRequests = emptyList()
             pendingAdminClaims = emptyList()
             isLoadingPendingRequests = false
@@ -298,6 +313,7 @@ fun BusinessVenueSettingsScreen(
                     isLoadingVenues = false
                     venuesError = message
                 },
+                language = resolvedLanguage,
             )
 
             isLoadingClaims = true
@@ -314,6 +330,7 @@ fun BusinessVenueSettingsScreen(
                     isLoadingClaims = false
                     claimsError = message
                 },
+                language = resolvedLanguage,
             )
 
             val userProfileReg = FirebaseFirestore.getInstance()
@@ -339,6 +356,7 @@ fun BusinessVenueSettingsScreen(
                     isLoadingHistories = false
                     historiesError = message
                 },
+                language = resolvedLanguage,
             )
 
             onDispose {
@@ -673,53 +691,61 @@ private fun BusinessVenueSettingsHubContent(
     onOpenHistory: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(HomeNavy)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
+            .navigationBarsPadding(),
     ) {
-        Spacer(Modifier.height(14.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            KuyBackButton(onClick = onBack)
-
-            if (isLoading) {
-                CircularProgressIndicator(
-                    color = HomeOrange,
-                    strokeWidth = 2.2.dp,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-
-        Spacer(Modifier.height(22.dp))
-
-        Text(
-            text = if (isAdmin) "Kelola Venue" else "Venue Settings",
-            color = Color.White,
-            fontFamily = Poppins,
-            fontWeight = FontWeight.Bold,
-            fontSize = 26.sp,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = if (isAdmin) {
-                "Kelola seluruh lokasi olahraga aktif, tinjau pengajuan, dan pantau riwayat moderasi"
+        KuySubScreenTopBar(
+            title = if (isAdmin) {
+                strings.business.manageLocationsTitle
             } else {
-                "Kelola lokasi olahraga bisnis Anda di peta OlahragaKuy"
+                strings.business.venueSettingsTitle
             },
-            color = HomeText.copy(alpha = 0.78f),
-            fontFamily = Poppins,
-            fontSize = 13.5.sp,
+            onBackClick = onBack,
+            containerColor = HomeNavy,
+            showDivider = true,
+            actions = {
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        color = HomeOrange,
+                        strokeWidth = 2.2.dp,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            },
         )
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
+        ) {
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                text = if (isAdmin) {
+                    if (language == AppLanguage.EN) {
+                        "Manage all active sports venues, review submissions, and track moderation history"
+                    } else {
+                        "Kelola seluruh lokasi olahraga aktif, tinjau pengajuan, dan pantau riwayat moderasi"
+                    }
+                } else {
+                    if (language == AppLanguage.EN) {
+                        "Manage your business sports venues on the OlahragaKuy map"
+                    } else {
+                        "Kelola lokasi olahraga bisnis Anda di peta OlahragaKuy"
+                    }
+                },
+                color = HomeText.copy(alpha = 0.78f),
+                fontFamily = Poppins,
+                fontSize = 13.5.sp,
+            )
 
         if (!errorMessage.isNullOrBlank()) {
             Spacer(Modifier.height(14.dp))
@@ -745,7 +771,7 @@ private fun BusinessVenueSettingsHubContent(
                     )
                     TextButton(onClick = onRetry) {
                         Text(
-                            text = "Muat Ulang",
+                            text = strings.common.retry,
                             color = HomeOrange,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.SemiBold,
@@ -762,8 +788,12 @@ private fun BusinessVenueSettingsHubContent(
             if (isAdmin) {
                 VenueSettingsMenuCard(
                     icon = Icons.Rounded.EditLocationAlt,
-                    title = "Atur & Tambah Lokasi",
-                    subtitle = "Kelola seluruh lokasi aktif di peta & tambah lokasi baru langsung aktif.",
+                    title = strings.business.hubManageAndAddVenuesTitle,
+                    subtitle = if (language == AppLanguage.EN) {
+                        "Manage all active venues on the map and publish new venues right away."
+                    } else {
+                        "Kelola seluruh lokasi aktif di peta & tambah lokasi baru langsung aktif."
+                    },
                     badgeCount = null,
                     accentColor = HomeOrange,
                     onClick = onOpenManagedLocations,
@@ -771,8 +801,12 @@ private fun BusinessVenueSettingsHubContent(
 
                 VenueSettingsMenuCard(
                     icon = Icons.AutoMirrored.Rounded.FactCheck,
-                    title = "Permintaan Lokasi",
-                    subtitle = "Tinjau, setujui (ACC), atau tolak pengajuan lokasi dari akun bisnis.",
+                    title = strings.business.hubAdminRequestsTitle,
+                    subtitle = if (language == AppLanguage.EN) {
+                        "Review, approve, or reject venue and claim requests from business accounts."
+                    } else {
+                        "Tinjau, setujui (ACC), atau tolak pengajuan lokasi dari akun bisnis."
+                    },
                     badgeCount = pendingModerationCount.takeIf { it > 0 },
                     accentColor = HomeOrange,
                     activeBadgeColor = AdminPendingBadgeRed,
@@ -781,8 +815,12 @@ private fun BusinessVenueSettingsHubContent(
 
                 VenueSettingsMenuCard(
                     icon = Icons.Rounded.History,
-                    title = "History Moderasi",
-                    subtitle = "Riwayat seluruh aktivitas moderasi, persetujuan, dan CRUD lokasi.",
+                    title = strings.business.hubModerationHistoryTitle,
+                    subtitle = if (language == AppLanguage.EN) {
+                        "Complete log of moderation actions, approvals, and venue updates."
+                    } else {
+                        "Riwayat seluruh aktivitas moderasi, persetujuan, dan CRUD lokasi."
+                    },
                     badgeCount = null,
                     accentColor = Color.White,
                     onClick = onOpenHistory,
@@ -790,8 +828,12 @@ private fun BusinessVenueSettingsHubContent(
             } else {
                 VenueSettingsMenuCard(
                     icon = Icons.Rounded.EditLocationAlt,
-                    title = "Atur Lokasi",
-                    subtitle = "Lihat, ubah, atau nonaktifkan lokasi yang sudah aktif di peta.",
+                    title = strings.business.hubManageVenuesTitle,
+                    subtitle = if (language == AppLanguage.EN) {
+                        "View, edit, or deactivate venues currently active on the map."
+                    } else {
+                        "Lihat, ubah, atau nonaktifkan lokasi yang sudah aktif di peta."
+                    },
                     badgeCount = null,
                     accentColor = HomeOrange,
                     onClick = onOpenManagedLocations,
@@ -799,8 +841,12 @@ private fun BusinessVenueSettingsHubContent(
 
                 VenueSettingsMenuCard(
                     icon = Icons.Rounded.AddLocationAlt,
-                    title = "Pengajuan Lokasi",
-                    subtitle = "Ajukan lokasi olahraga baru atau pantau status persetujuan Admin.",
+                    title = strings.business.hubSubmissionsTitle,
+                    subtitle = if (language == AppLanguage.EN) {
+                        "Submit new sports venues or track Admin approval status."
+                    } else {
+                        "Ajukan lokasi olahraga baru atau pantau status persetujuan Admin."
+                    },
                     badgeCount = submissionCount.takeIf { it > 0 },
                     accentColor = HomeOrange,
                     onClick = onOpenSubmissions,
@@ -808,8 +854,12 @@ private fun BusinessVenueSettingsHubContent(
 
                 VenueSettingsMenuCard(
                     icon = Icons.Rounded.History,
-                    title = "History Pengajuan",
-                    subtitle = "Catatan kronologis seluruh pengajuan, persetujuan, dan perubahan.",
+                    title = strings.business.hubSubmissionHistoryTitle,
+                    subtitle = if (language == AppLanguage.EN) {
+                        "Chronological record of all submissions, approvals, and updates."
+                    } else {
+                        "Catatan kronologis seluruh pengajuan, persetujuan, dan perubahan."
+                    },
                     badgeCount = null,
                     accentColor = Color.White,
                     onClick = onOpenHistory,
@@ -817,7 +867,8 @@ private fun BusinessVenueSettingsHubContent(
             }
         }
 
-        Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(28.dp))
+        }
     }
 }
 
@@ -919,10 +970,10 @@ private fun VenueSettingsMenuCard(
     }
 }
 
-@Preview(name = "Venue Settings Hub - Business", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Venue Settings Hub - Business (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun BusinessVenueSettingsScreenPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         BusinessVenueSettingsScreen(
             onBack = {},
             previewVenues = SampleBusinessVenues,
@@ -932,10 +983,40 @@ private fun BusinessVenueSettingsScreenPreview() {
     }
 }
 
-@Preview(name = "Kelola Venue Hub - Admin", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Venue Settings Hub - Business (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun BusinessVenueSettingsScreenEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        BusinessVenueSettingsScreen(
+            onBack = {},
+            previewVenues = SampleBusinessVenues,
+            previewHistories = SampleVenueHistories,
+            previewPendingClaims = SampleVenueClaimRequests,
+        )
+    }
+}
+
+@Preview(name = "Kelola Lokasi Hub - Admin (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun BusinessVenueSettingsAdminPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        BusinessVenueSettingsScreen(
+            onBack = {},
+            isAdmin = true,
+            previewVenues = SampleBusinessVenues,
+            previewHistories = SampleVenueHistories,
+            previewPendingRequests = SampleVenueLocationRequests,
+            previewPendingClaims = SampleVenueClaimRequests.filter {
+                it.status == VenueClaimRequestStatus.PENDING
+            },
+        )
+    }
+}
+
+@Preview(name = "Manage Venues Hub - Admin (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun BusinessVenueSettingsAdminEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
         BusinessVenueSettingsScreen(
             onBack = {},
             isAdmin = true,

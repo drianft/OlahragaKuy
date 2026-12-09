@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -67,7 +66,15 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.olahragakuy.pages.venuefinder.approveBusinessNameChangeRequest
 import com.example.olahragakuy.pages.venuefinder.observePendingBusinessNameRequests
 import com.example.olahragakuy.pages.venuefinder.rejectBusinessNameChangeRequest
-import com.example.olahragakuy.ui.components.KuyBackButton
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.business
+import com.example.olahragakuy.ui.i18n.businessClaimModeration
+import com.example.olahragakuy.ui.i18n.common
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -96,6 +103,8 @@ fun AdminBusinessNameModerationScreen(
 ) {
     val context = LocalContext.current
     val isPreview = LocalInspectionMode.current
+    val strings = LocalAppStrings.current
+    val moderationStrings = strings.businessClaimModeration
 
     var requests by remember(previewRequests) {
         mutableStateOf(previewRequests.orEmpty())
@@ -131,6 +140,7 @@ fun AdminBusinessNameModerationScreen(
                 isLoading = false
                 errorMessage = message
             },
+            language = AppLanguageHolder.resolve(context),
         )
         onDispose {
             registration?.remove()
@@ -159,6 +169,8 @@ fun AdminBusinessNameModerationScreen(
                 }
                 isSubmittingReject = true
                 rejectDialogError = null
+                val resolvedLanguage = AppLanguageHolder.resolve(context)
+                val toastStrings = AppStringsProvider.get(resolvedLanguage).businessClaimModeration
                 rejectBusinessNameChangeRequest(
                     request = activeRejectTarget,
                     rejectionReason = reason,
@@ -168,7 +180,7 @@ fun AdminBusinessNameModerationScreen(
                         rejectDialogError = null
                         Toast.makeText(
                             context,
-                            "Pengajuan ubah nama bisnis ditolak",
+                            toastStrings.toastBusinessNameRejected,
                             Toast.LENGTH_SHORT,
                         ).show()
                     },
@@ -183,6 +195,7 @@ fun AdminBusinessNameModerationScreen(
                         rejectDialogError = null
                         Toast.makeText(context, conflictMessage, Toast.LENGTH_LONG).show()
                     },
+                    language = resolvedLanguage,
                 )
             },
         )
@@ -192,56 +205,50 @@ fun AdminBusinessNameModerationScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(HomeNavy)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp),
+            .navigationBarsPadding(),
     ) {
-        Spacer(Modifier.height(14.dp))
-
-        KuyBackButton(onClick = onBack)
-
-        Spacer(Modifier.height(18.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                text = "Ubah Nama Bisnis",
-                color = Color.White,
-                fontFamily = Poppins,
-                fontWeight = FontWeight.Bold,
-                fontSize = 24.sp,
-            )
-
-            if (requests.isNotEmpty()) {
-                Surface(
-                    shape = CircleShape,
-                    color = NameModBadgeRed,
-                ) {
-                    Text(
-                        text = if (requests.size > 99) "99+" else requests.size.toString(),
-                        color = Color.White,
-                        fontFamily = Poppins,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
-                    )
+        KuySubScreenTopBar(
+            title = moderationStrings.adminBusinessNameTitle,
+            onBackClick = onBack,
+            containerColor = HomeNavy,
+            showDivider = true,
+            actions = {
+                if (requests.isNotEmpty()) {
+                    Surface(
+                        shape = CircleShape,
+                        color = NameModBadgeRed,
+                    ) {
+                        Text(
+                            text = if (requests.size > 99) "99+" else requests.size.toString(),
+                            color = Color.White,
+                            fontFamily = Poppins,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
+                        )
+                    }
                 }
-            }
-        }
-
-        Text(
-            text = if (requests.isEmpty()) {
-                "Tinjau permintaan perubahan nama akun bisnis sebelum disinkronkan ke profil & venue."
-            } else {
-                "${requests.size} pengajuan ubah nama bisnis menunggu persetujuan Admin"
             },
-            color = HomeText.copy(alpha = 0.78f),
-            fontFamily = Poppins,
-            fontSize = 13.sp,
         )
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+        ) {
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                text = if (requests.isEmpty()) {
+                    moderationStrings.adminBusinessNameSubtitleEmpty
+                } else {
+                    moderationStrings.formatAdminBusinessNamePendingCount(requests.size)
+                },
+                color = HomeText.copy(alpha = 0.78f),
+                fontFamily = Poppins,
+                fontSize = 13.sp,
+            )
 
         Spacer(Modifier.height(18.dp))
 
@@ -300,13 +307,15 @@ fun AdminBusinessNameModerationScreen(
                                     return@AdminBusinessNameRequestCard
                                 }
                                 approvingRequestId = request.id
+                                val resolvedLanguage = AppLanguageHolder.resolve(context)
+                                val toastStrings = AppStringsProvider.get(resolvedLanguage).businessClaimModeration
                                 approveBusinessNameChangeRequest(
                                     request = request,
                                     onSuccess = {
                                         approvingRequestId = null
                                         Toast.makeText(
                                             context,
-                                            "Nama bisnis disetujui & disinkronkan ke seluruh venue",
+                                            toastStrings.toastBusinessNameApproved,
                                             Toast.LENGTH_SHORT,
                                         ).show()
                                     },
@@ -320,6 +329,7 @@ fun AdminBusinessNameModerationScreen(
                                         rejectDialogError = null
                                         Toast.makeText(context, conflictMessage, Toast.LENGTH_LONG).show()
                                     },
+                                    language = resolvedLanguage,
                                 )
                             },
                             onReject = {
@@ -331,6 +341,7 @@ fun AdminBusinessNameModerationScreen(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -344,6 +355,10 @@ private fun AdminBusinessNameRequestCard(
     onReject: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
+    val businessStrings = strings.business
+    val moderationStrings = strings.businessClaimModeration
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -374,7 +389,7 @@ private fun AdminBusinessNameRequestCard(
                     modifier = Modifier.size(16.dp),
                 )
                 Text(
-                    text = request.userDisplayName.ifBlank { "Akun Bisnis" },
+                    text = request.userDisplayName.ifBlank { businessStrings.businessAccountBadge },
                     color = Color.White,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
@@ -397,7 +412,7 @@ private fun AdminBusinessNameRequestCard(
                     modifier = Modifier.size(13.dp),
                 )
                 Text(
-                    text = formatIndonesianDate(request.createdAtMillis),
+                    text = formatIndonesianDate(request.createdAtMillis, language = language),
                     color = KuyText.copy(alpha = 0.72f),
                     fontFamily = Poppins,
                     fontSize = 11.5.sp,
@@ -419,7 +434,7 @@ private fun AdminBusinessNameRequestCard(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "Nama Lama",
+                        text = moderationStrings.adminBusinessNameOldLabel,
                         color = KuyText.copy(alpha = 0.62f),
                         fontFamily = Poppins,
                         fontSize = 11.sp,
@@ -444,7 +459,7 @@ private fun AdminBusinessNameRequestCard(
                         modifier = Modifier.size(16.dp),
                     )
                     Text(
-                        text = "Nama Baru",
+                        text = moderationStrings.adminBusinessNameNewLabel,
                         color = HomeOrange,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.SemiBold,
@@ -465,7 +480,7 @@ private fun AdminBusinessNameRequestCard(
         if (request.reason.isNotBlank()) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "Alasan Pengajuan",
+                    text = moderationStrings.adminBusinessNameReasonLabel,
                     color = KuyText.copy(alpha = 0.68f),
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Medium,
@@ -507,7 +522,7 @@ private fun AdminBusinessNameRequestCard(
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "Tolak",
+                    text = businessStrings.rejectActionButton,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 13.sp,
@@ -542,7 +557,7 @@ private fun AdminBusinessNameRequestCard(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "Setujui (ACC)",
+                        text = businessStrings.approveActionButton,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
@@ -561,6 +576,8 @@ private fun AdminRejectBusinessNameDialog(
     onDismiss: () -> Unit,
     onConfirmReject: (String) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
+    val moderationStrings = strings.businessClaimModeration
     var reason by rememberSaveable(request.id) { mutableStateOf("") }
     var showEmptyReasonError by rememberSaveable(request.id) { mutableStateOf(false) }
     val trimmedReason = reason.trim()
@@ -587,7 +604,7 @@ private fun AdminRejectBusinessNameDialog(
                         .padding(horizontal = 20.dp, vertical = 22.dp),
                 ) {
                     Text(
-                        text = "Tolak Ubah Nama Bisnis",
+                        text = moderationStrings.adminRejectBusinessNameTitle,
                         color = Color.White,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Bold,
@@ -597,7 +614,10 @@ private fun AdminRejectBusinessNameDialog(
                     Spacer(Modifier.height(6.dp))
 
                     Text(
-                        text = "Berikan alasan penolakan untuk usulan perubahan dari \"${request.currentBusinessName}\" menjadi \"${request.requestedBusinessName}\".",
+                        text = moderationStrings.formatAdminRejectBusinessNameMessage(
+                            currentName = request.currentBusinessName,
+                            requestedName = request.requestedBusinessName,
+                        ),
                         color = HomeText.copy(alpha = 0.84f),
                         fontFamily = Poppins,
                         fontSize = 12.5.sp,
@@ -620,7 +640,7 @@ private fun AdminRejectBusinessNameDialog(
                         isError = showEmptyReasonError,
                         placeholder = {
                             Text(
-                                text = "Contoh: Nama bisnis mengandung kata tidak sesuai atau belum jelas...",
+                                text = moderationStrings.adminRejectBusinessNamePlaceholder,
                                 color = KuyText.copy(alpha = 0.45f),
                                 fontFamily = Poppins,
                                 fontSize = 13.sp,
@@ -632,7 +652,11 @@ private fun AdminRejectBusinessNameDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = if (showEmptyReasonError) "Alasan penolakan wajib diisi." else "",
+                                    text = if (showEmptyReasonError) {
+                                        strings.business.errRejectionReasonRequired
+                                    } else {
+                                        ""
+                                    },
                                     color = KuyError,
                                     fontFamily = Poppins,
                                     fontSize = 11.sp,
@@ -693,7 +717,7 @@ private fun AdminRejectBusinessNameDialog(
                                 .height(46.dp),
                         ) {
                             Text(
-                                text = "Batal",
+                                text = strings.common.cancel,
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.5.sp,
@@ -726,7 +750,7 @@ private fun AdminRejectBusinessNameDialog(
                                 )
                             } else {
                                 Text(
-                                    text = "Kirim Tolak",
+                                    text = moderationStrings.adminSendRejectShortButton,
                                     fontFamily = Poppins,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.5.sp,
@@ -744,6 +768,7 @@ private fun AdminRejectBusinessNameDialog(
 private fun BusinessNameModerationEmptyState(
     modifier: Modifier = Modifier,
 ) {
+    val moderationStrings = LocalAppStrings.current.businessClaimModeration
     Column(
         modifier = modifier.padding(horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -767,7 +792,7 @@ private fun BusinessNameModerationEmptyState(
         Spacer(Modifier.height(16.dp))
 
         Text(
-            text = "Belum ada pengajuan",
+            text = moderationStrings.adminBusinessNameEmptyTitle,
             color = Color.White,
             fontFamily = Poppins,
             fontWeight = FontWeight.Bold,
@@ -778,7 +803,7 @@ private fun BusinessNameModerationEmptyState(
         Spacer(Modifier.height(6.dp))
 
         Text(
-            text = "Belum ada pengajuan ubah nama bisnis yang menunggu persetujuan.",
+            text = moderationStrings.adminBusinessNameEmptyBody,
             color = HomeText.copy(alpha = 0.78f),
             fontFamily = Poppins,
             fontSize = 13.sp,
@@ -794,6 +819,7 @@ private fun BusinessNameModerationErrorState(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val commonStrings = LocalAppStrings.current.common
     Column(
         modifier = modifier.padding(horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -816,7 +842,7 @@ private fun BusinessNameModerationErrorState(
             ),
         ) {
             Text(
-                text = "Coba Lagi",
+                text = commonStrings.retry,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.5.sp,
@@ -850,10 +876,10 @@ private val SampleBusinessNameModerationRequests = listOf(
     ),
 )
 
-@Preview(name = "Admin Ubah Nama Bisnis - Berisi", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Admin Ubah Nama Bisnis - Berisi (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun AdminBusinessNameModerationScreenPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         AdminBusinessNameModerationScreen(
             onBack = {},
             previewRequests = SampleBusinessNameModerationRequests,
@@ -861,10 +887,32 @@ private fun AdminBusinessNameModerationScreenPreview() {
     }
 }
 
-@Preview(name = "Admin Ubah Nama Bisnis - Kosong", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Business Name Requests - Filled (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun AdminBusinessNameModerationScreenEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        AdminBusinessNameModerationScreen(
+            onBack = {},
+            previewRequests = SampleBusinessNameModerationRequests,
+        )
+    }
+}
+
+@Preview(name = "Admin Ubah Nama Bisnis - Kosong (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun AdminBusinessNameModerationEmptyPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        AdminBusinessNameModerationScreen(
+            onBack = {},
+            previewRequests = emptyList(),
+        )
+    }
+}
+
+@Preview(name = "Business Name Requests - Empty (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun AdminBusinessNameModerationEmptyEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
         AdminBusinessNameModerationScreen(
             onBack = {},
             previewRequests = emptyList(),

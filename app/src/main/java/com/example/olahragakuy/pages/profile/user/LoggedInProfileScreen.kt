@@ -14,6 +14,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import com.example.olahragakuy.pages.business.BusinessVenueSummary
 import com.example.olahragakuy.pages.business.isBusinessRole
@@ -22,7 +23,13 @@ import com.example.olahragakuy.pages.business.summarizeBusinessVenues
 import com.example.olahragakuy.pages.posts.EditPostTarget
 import com.example.olahragakuy.pages.profile.admin.AdminProfileScreen
 import com.example.olahragakuy.ui.components.HomeNavTab
-import com.example.olahragakuy.ui.theme.KuyNavy
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.common
+import com.example.olahragakuy.ui.i18n.profile
+import com.example.olahragakuy.ui.theme.HomeNavy
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 
@@ -38,8 +45,14 @@ fun LoggedInProfileScreen(
     onOpenAdminBusinessNameRequests: (() -> Unit)? = null,
     onOpenVenueSettings: () -> Unit = {},
     onRoleChanged: ((String) -> Unit)? = null,
+    unreadChatCount: Int = 0,
+    onTaggedFriendClick: ((userId: String, displayName: String) -> Unit)? = null,
 ) {
     val isPreview = LocalInspectionMode.current
+    val context = LocalContext.current
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
+    val currentLanguage by rememberUpdatedState(language)
     val refreshRegistry = LocalKuyRefresh.current
     val auth = remember { FirebaseAuth.getInstance() }
     var user by remember { mutableStateOf(auth.currentUser) }
@@ -56,11 +69,21 @@ fun LoggedInProfileScreen(
     }
 
     key(currentUser.uid) {
-        val fallbackName = currentUser.displayName?.takeIf { it.isNotBlank() }
-            ?: currentUser.email?.substringBefore("@")?.takeIf { it.isNotBlank() }
-            ?: "Pengguna"
-        var username by remember { mutableStateOf(fallbackName) }
-        var displayName by remember { mutableStateOf(fallbackName) }
+        val fallbackDisplayName = currentUser.displayName
+            ?.let(::normalizeDisplayName)
+            ?.takeIf { it.isNotEmpty() }
+            ?: currentUser.email?.substringBefore("@")
+                ?.let(::normalizeDisplayName)
+                ?.takeIf { it.isNotEmpty() }
+            ?: strings.profile.defaultUserName
+        val fallbackUsername = resolveSafeUsernameFallback(
+            rawUsername = null,
+            rawDisplayName = fallbackDisplayName,
+            rawEmail = currentUser.email,
+        )
+        var username by remember { mutableStateOf(fallbackUsername) }
+        var displayName by remember { mutableStateOf(fallbackDisplayName) }
+        var photoUrl by remember { mutableStateOf(currentUser.photoUrl?.toString()) }
         var bio by remember { mutableStateOf("") }
         var userRole by remember(initialRole) { mutableStateOf(initialRole) }
         var businessName by remember { mutableStateOf("") }
@@ -78,7 +101,10 @@ fun LoggedInProfileScreen(
         var retry by remember { mutableIntStateOf(0) }
 
         LaunchedEffect(currentUser.uid) {
-            ensureUserProfile(currentUser)
+            ensureUserProfile(
+                user = currentUser,
+                language = AppLanguageHolder.resolve(context),
+            )
         }
 
         DisposableEffect(currentUser.uid, retry) {
@@ -91,11 +117,35 @@ fun LoggedInProfileScreen(
                         if (error != null) {
                             showError = true
                         } else {
-                            val loadedUsername = (document?.get("username") as? String)
-                                ?.takeIf { it.isNotBlank() } ?: fallbackName
+                            val activeFallbackDisplayName = currentUser.displayName
+                                ?.let(::normalizeDisplayName)
+                                ?.takeIf { it.isNotEmpty() }
+                                ?: currentUser.email?.substringBefore("@")
+                                    ?.let(::normalizeDisplayName)
+                                    ?.takeIf { it.isNotEmpty() }
+                                ?: AppStringsProvider.get(context).profile.defaultUserName
+                            val loadedDisplayName = document?.getString("displayName")
+                                ?.let(::normalizeDisplayName)
+                                ?.takeIf { it.isNotEmpty() }
+                                ?: document?.getString("name")
+                                    ?.let(::normalizeDisplayName)
+                                    ?.takeIf { it.isNotEmpty() }
+                                ?: document?.getString("username")
+                                    ?.let(::normalizeDisplayName)
+                                    ?.takeIf { it.isNotEmpty() }
+                                ?: activeFallbackDisplayName
+                            val loadedUsername = resolveSafeUsernameFallback(
+                                rawUsername = document?.getString("usernameLower")?.takeIf { it.isNotBlank() }
+                                    ?: document?.getString("username"),
+                                rawDisplayName = loadedDisplayName,
+                                rawEmail = currentUser.email,
+                            )
+                            val loadedPhotoUrl = document?.getString("photoUrl")?.trim()?.takeIf { it.isNotEmpty() }
+                                ?: document?.getString("avatarUrl")?.trim()?.takeIf { it.isNotEmpty() }
+                                ?: currentUser.photoUrl?.toString()
+                            displayName = loadedDisplayName
                             username = loadedUsername
-                            displayName = (document?.get("displayName") as? String)
-                                ?.takeIf { it.isNotBlank() } ?: loadedUsername
+                            photoUrl = loadedPhotoUrl
                             bio = (document?.get("bio") as? String) ?: ""
                             userRole = (document?.getString("role"))
                                 ?.takeIf { it.isNotBlank() } ?: initialRole
@@ -113,7 +163,7 @@ fun LoggedInProfileScreen(
                 .whereEqualTo("authorId", currentUser.uid)
                 .addRefreshableSnapshotListener(refreshRegistry) { snapshot, _ ->
                     if (auth.currentUser?.uid == currentUser.uid && snapshot != null) {
-                        userPosts = snapshot.documents.toSortedUserPosts()
+                        userPosts = snapshot.documents.toSortedUserPosts(language = currentLanguage)
                     }
                 }
 
@@ -121,7 +171,7 @@ fun LoggedInProfileScreen(
                 .whereArrayContains("taggedFriendIds", currentUser.uid)
                 .addRefreshableSnapshotListener(refreshRegistry) { snapshot, _ ->
                     if (auth.currentUser?.uid == currentUser.uid && snapshot != null) {
-                        taggedPosts = snapshot.documents.toSortedUserPosts()
+                        taggedPosts = snapshot.documents.toSortedUserPosts(language = currentLanguage)
                     }
                 }
 
@@ -177,7 +227,7 @@ fun LoggedInProfileScreen(
         }
 
         if (loading) {
-            Scaffold(containerColor = KuyNavy) { padding ->
+            Scaffold(containerColor = HomeNavy) { padding ->
                 Box(
                     modifier = Modifier.fillMaxSize().padding(padding),
                     contentAlignment = Alignment.Center,
@@ -187,14 +237,41 @@ fun LoggedInProfileScreen(
             }
         } else {
             val handleProfileSaved: (String, String) -> Unit = { updatedUsername, updatedBio ->
-                username = updatedUsername
-                displayName = updatedUsername
-                bio = updatedBio
-                saveUserProfileToFirestore(
+                val targetDisplayName = displayName.ifBlank { fallbackDisplayName }
+                saveUserProfileWithUsernameTransaction(
                     user = currentUser,
+                    displayName = targetDisplayName,
                     username = updatedUsername,
                     bio = updatedBio,
+                    onSuccess = { savedDisplayName, savedUsername ->
+                        displayName = savedDisplayName
+                        username = savedUsername
+                        bio = updatedBio.trim()
+                    },
                     onError = { saveError = it },
+                    language = AppLanguageHolder.resolve(context),
+                )
+            }
+            val handleProfileSavedWithResult: (
+                String,
+                String,
+                String,
+                () -> Unit,
+                (String) -> Unit,
+            ) -> Unit = { updatedDisplayName, updatedUsername, updatedBio, onSuccess, onError ->
+                saveUserProfileWithUsernameTransaction(
+                    user = currentUser,
+                    displayName = updatedDisplayName,
+                    username = updatedUsername,
+                    bio = updatedBio,
+                    onSuccess = { savedDisplayName, savedUsername ->
+                        displayName = savedDisplayName
+                        username = savedUsername
+                        bio = updatedBio.trim()
+                        onSuccess()
+                    },
+                    onError = onError,
+                    language = AppLanguageHolder.resolve(context),
                 )
             }
             val handleDeletePost: (UserPost) -> Unit = { post ->
@@ -207,6 +284,7 @@ fun LoggedInProfileScreen(
                         userPosts = previousPosts
                         saveError = err
                     },
+                    language = AppLanguageHolder.resolve(context),
                 )
             }
             val handleOpenEditPost: ((UserPost) -> Unit)? = onEditPostRequest?.let { openEdit ->
@@ -237,6 +315,7 @@ fun LoggedInProfileScreen(
                         userPosts = previousPosts
                         saveError = err
                     },
+                    language = AppLanguageHolder.resolve(context),
                 )
             }
 
@@ -260,6 +339,10 @@ fun LoggedInProfileScreen(
                     onEditPost = handleEditPost,
                     onOpenDashboardReport = onOpenAdminDashboard,
                     onOpenAdminBusinessNameRequests = onOpenAdminBusinessNameRequests,
+                    photoUrl = photoUrl,
+                    unreadChatCount = unreadChatCount,
+                    onProfileSavedWithResult = handleProfileSavedWithResult,
+                    onTaggedFriendClick = onTaggedFriendClick,
                 )
             } else {
                 ProfileScreen(
@@ -288,6 +371,11 @@ fun LoggedInProfileScreen(
                         onRoleChanged?.invoke(newRole)
                     },
                     onOpenVenueSettings = onOpenVenueSettings,
+                    photoUrl = photoUrl,
+                    showBackButton = false,
+                    unreadChatCount = unreadChatCount,
+                    onProfileSavedWithResult = handleProfileSavedWithResult,
+                    onTaggedFriendClick = onTaggedFriendClick,
                 )
             }
         }
@@ -295,16 +383,16 @@ fun LoggedInProfileScreen(
         if (showError) {
             AlertDialog(
                 onDismissRequest = { showError = false },
-                title = { Text("Profil belum dapat dimuat") },
-                text = { Text("Data profil terbaru belum tersedia. Nama akun dari Firebase Authentication digunakan jika data profil belum pernah dimuat.") },
+                title = { Text(strings.profile.profileLoadErrorTitle) },
+                text = { Text(strings.profile.ownProfileLoadErrorMessage) },
                 confirmButton = {
                     TextButton(onClick = {
                         showError = false
                         retry++
-                    }) { Text("Coba lagi") }
+                    }) { Text(strings.common.retry) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { showError = false }) { Text("Tutup") }
+                    TextButton(onClick = { showError = false }) { Text(strings.common.close) }
                 },
             )
         }
@@ -312,10 +400,10 @@ fun LoggedInProfileScreen(
         saveError?.let { errMsg ->
             AlertDialog(
                 onDismissRequest = { saveError = null },
-                title = { Text("Gagal memperbarui data") },
+                title = { Text(strings.profile.updateDataErrorTitle) },
                 text = { Text(errMsg) },
                 confirmButton = {
-                    TextButton(onClick = { saveError = null }) { Text("Mengerti") }
+                    TextButton(onClick = { saveError = null }) { Text(strings.common.gotIt) }
                 },
             )
         }

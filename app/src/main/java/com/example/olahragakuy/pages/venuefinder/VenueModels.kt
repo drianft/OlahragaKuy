@@ -1,5 +1,11 @@
 package com.example.olahragakuy.pages.venuefinder
 
+import com.example.olahragakuy.ui.i18n.AppStrings
+import com.example.olahragakuy.ui.i18n.venue
+import java.util.Locale
+
+private val OperatingHoursWhitespaceRegex = Regex("\\s+")
+
 /**
  * Representasi titik koordinat geografis (lintang & bujur) untuk peta dan perhitungan rute.
  */
@@ -18,12 +24,42 @@ const val VENUE_DESCRIPTION_MAX_WORDS = 50
 const val VENUE_DESCRIPTION_MAX_CHARS = 300
 const val VENUE_OPERATING_HOURS_MAX_LENGTH = 100
 
-/** Preset cepat jam operasional pada form Tambah/Edit Lokasi. */
+/** Preset cepat jam operasional kanonis pada form Tambah/Edit Lokasi. */
 val VenueOperatingHoursPresets: List<String> = listOf(
     "24 Jam",
     "06:00 - 22:00",
     "08:00 - 23:00",
 )
+
+/**
+ * Memeriksa secara defensif apakah teks jam operasional merepresentasikan preset 24 jam
+ * (menerima `"24 Jam"` maupun `"24 Hours"` secara case-insensitive).
+ */
+fun is24HoursOperatingHours(raw: String): Boolean {
+    val normalized = raw.trim().lowercase(Locale.ROOT).replace(OperatingHoursWhitespaceRegex, " ")
+    return normalized == "24 jam" ||
+        normalized == "24 hours" ||
+        normalized == "24/7" ||
+        normalized == "24 jam penuh"
+}
+
+/**
+ * Memetakan kategori olahraga kanonis Firestore (mis. `"Sepak Bola"`, `"Lari & Atletik"`)
+ * ke label tampilan sesuai bahasa aktif, dengan fallback aman ke nilai asli bila kustom.
+ */
+fun localizedVenueCategoryLabel(
+    canonical: String,
+    strings: AppStrings,
+): String = strings.venue.localizeSportCategory(canonical)
+
+/**
+ * Melokalisasi tampilan preset jam operasional (`"24 Jam"` ↔ `"24 Hours"`), sambil
+ * menjaga rentang waktu numerik seperti `"06:00 - 22:00"` tetap utuh.
+ */
+fun localizedOperatingHoursLabel(
+    raw: String,
+    strings: AppStrings,
+): String = strings.venue.localizeOperatingHours(raw)
 
 /**
  * Model data lokasi olahraga (venue) yang ditampilkan di peta, bottom sheet detail,
@@ -143,8 +179,20 @@ enum class VenueSportFilter(
             "lari",
             "running",
             "atletik",
+            "athletics",
         ),
     ),
+    ;
+
+    fun localizedLabel(strings: AppStrings): String = when (this) {
+        ALL -> strings.venue.categoryAll
+        FOOTBALL -> strings.venue.categoryFootball
+        BADMINTON -> strings.venue.categoryBadminton
+        GYM -> strings.venue.categoryGym
+        TENNIS -> strings.venue.categoryTennis
+        BASKETBALL -> strings.venue.categoryBasketball
+        JOGGING -> strings.venue.categoryJogging
+    }
 }
 
 /** Opsi filter radius jarak (meter) dari titik lokasi pengguna aktif / fallback USU Medan. */
@@ -157,6 +205,15 @@ enum class VenueRadiusFilter(
     KM_3(label = "3 km", maxDistanceMeters = 3_000.0),
     KM_5(label = "5 km", maxDistanceMeters = 5_000.0),
     KM_10(label = "10 km", maxDistanceMeters = 10_000.0),
+    ;
+
+    fun localizedLabel(strings: AppStrings): String = when (this) {
+        ALL -> strings.venue.radiusAll
+        KM_1 -> strings.venue.radius1Km
+        KM_3 -> strings.venue.radius3Km
+        KM_5 -> strings.venue.radius5Km
+        KM_10 -> strings.venue.radius10Km
+    }
 }
 
 /** Keempat tampilan overlay utama pada layar Venue Finder (State 1 sampai State 4). */

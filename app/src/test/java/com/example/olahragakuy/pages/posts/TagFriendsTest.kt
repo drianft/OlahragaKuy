@@ -1,6 +1,7 @@
 package com.example.olahragakuy.pages.posts
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -11,19 +12,55 @@ class TagFriendsTest {
     fun followingFriendFrom_usesFallbackFields() {
         val friend = followingFriendFrom("doc-1", mapOf("name" to " Gurita bola ", "avatarUrl" to "https://a/b.png"))
 
-        assertEquals(FollowingFriend("doc-1", "Gurita bola", "https://a/b.png"), friend)
+        assertEquals(
+            FollowingFriend(
+                uid = "doc-1",
+                displayName = "Gurita bola",
+                photoUrl = "https://a/b.png",
+                username = "gurita_bola",
+            ),
+            friend,
+        )
     }
 
     @Test
     fun followingFriendFrom_prefersUidFieldAndDefaultsName() {
         val friend = followingFriendFrom("doc-1", mapOf("uid" to "user-9"))
 
-        assertEquals(FollowingFriend("user-9", "Teman"), friend)
+        assertEquals(
+            FollowingFriend(
+                uid = "user-9",
+                displayName = "Pengguna",
+                photoUrl = null,
+                username = "pengguna",
+            ),
+            friend,
+        )
     }
 
     @Test
     fun followingFriendFrom_blankIdReturnsNull() {
         assertNull(followingFriendFrom("", emptyMap()))
+    }
+
+    @Test
+    fun matchesTagFriendQuery_andFilterTagFriends_matchDisplayNameAndUsername() {
+        val raka = FollowingFriend(uid = "u-1", displayName = "Raka Pratama", username = "raka.lari")
+        val nadia = FollowingFriend(uid = "u-2", displayName = "Nadia Kusuma", username = "nadia_fit")
+        val legacyFriend = FollowingFriend(uid = "u-3", displayName = "Bima Sakti")
+        val allFriends = listOf(raka, nadia, legacyFriend)
+
+        assertTrue(matchesTagFriendQuery(raka, "Raka"))
+        assertTrue(matchesTagFriendQuery(raka, "raka.lari"))
+        assertTrue(matchesTagFriendQuery(raka, "@RAKA.LARI"))
+        assertTrue(matchesTagFriendQuery(legacyFriend, "@bima_sakti"))
+        assertTrue(matchesTagFriendQuery(raka, "   "))
+        assertFalse(matchesTagFriendQuery(raka, "@nadia_fit"))
+
+        assertEquals(allFriends, filterTagFriends(allFriends, ""))
+        assertEquals(listOf("u-1"), filterTagFriends(allFriends, "@raka.lari").map { it.uid })
+        assertEquals(listOf("u-2"), filterTagFriends(allFriends, "KUSUMA").map { it.uid })
+        assertTrue(filterTagFriends(allFriends, "tidak_cocok").isEmpty())
     }
 
     @Test
@@ -33,7 +70,7 @@ class TagFriendsTest {
                 FollowingFriend("2", "monster basket"),
                 FollowingFriend("1", "Gurita bola"),
                 FollowingFriend("2", "Monster basket"),
-            )
+            ),
         )
 
         assertEquals(listOf("1", "2"), sorted.map { it.uid })
@@ -198,5 +235,33 @@ class TagFriendsTest {
 
         assertEquals(listOf("Teman Baru"), peopleOnly.map { it.name })
         assertEquals(listOf("GymClub"), groupOnly.map { it.name })
+    }
+
+    @Test
+    fun formatTaggedFriendsSummary_formatsEmptySinglePairAndMoreThanTwo() {
+        assertEquals("", formatTaggedFriendsSummary(emptyList()))
+        assertEquals("", formatTaggedFriendsSummary(listOf("", "   ")))
+        assertEquals("Evan", formatTaggedFriendsSummary(listOf(" Evan ")))
+        assertEquals("Evan & Farel", formatTaggedFriendsSummary(listOf("Evan", "Farel")))
+        assertEquals(
+            "Evan, Farel & 3 lainnya",
+            formatTaggedFriendsSummary(listOf("Evan", "Farel", "Budi", "Siti", "Raka")),
+        )
+        assertEquals(
+            "Evan, Farel & 1 lainnya",
+            formatTaggedFriendsSummary(listOf(" ", "Evan", "", "Farel", "Budi")),
+        )
+    }
+
+    @Test
+    fun formatPostTopicHashtags_formatsSingleMultipleDeduplicatesAndHandlesBlank() {
+        assertEquals("", formatPostTopicHashtags(""))
+        assertEquals("", formatPostTopicHashtags("   , ; #  "))
+        assertEquals("#Kardio", formatPostTopicHashtags("Kardio"))
+        assertEquals("#Foto Orang  #Kardio", formatPostTopicHashtags("Foto Orang, Kardio"))
+        assertEquals(
+            "#Lari Pagi  #Sehat",
+            formatPostTopicHashtags(" #Lari Pagi , #lari pagi ;  #Sehat "),
+        )
     }
 }

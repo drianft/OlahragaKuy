@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -64,6 +63,7 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TimePickerDefaults
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -91,9 +91,16 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
-import com.example.olahragakuy.ui.components.KuyBackButton
 import com.example.olahragakuy.ui.components.KuyPrimaryButton
+import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.components.KuyTextField
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.DrinkReminderStringsEn
+import com.example.olahragakuy.ui.i18n.DrinkReminderStringsId
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.common
+import com.example.olahragakuy.ui.i18n.drinkReminder
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -113,7 +120,6 @@ private val EditorBorder = Color(0xFF284B70)
 private val EditorPopupBg = Color(0xFF1E3A5F)
 private val WaterLightBlue = Color(0xFF8AB5EE)
 private val WaterMidBlue = Color(0xFF4C80C8)
-private val SystemDefaultRingtoneLabel = "Default Sistem"
 
 private enum class ActiveTimePickerTarget {
     ACTIVE_START,
@@ -131,6 +137,9 @@ fun DrinkAlarmEditorScreen(
 ) {
     val isPreview = LocalInspectionMode.current
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
+    val drinkStrings = strings.drinkReminder
     val isEditMode = initialAlarm != null
 
     val initialIntervalTotal = (initialAlarm?.intervalMinutes ?: DEFAULT_INTERVAL_MINUTES)
@@ -175,7 +184,12 @@ fun DrinkAlarmEditorScreen(
         )
     }
     var label by rememberSaveable(initialAlarm?.id) {
-        mutableStateOf(initialAlarm?.label ?: DEFAULT_ALARM_LABEL)
+        mutableStateOf(
+            resolveDisplayAlarmLabel(
+                rawLabel = initialAlarm?.label ?: DEFAULT_ALARM_LABEL,
+                language = language,
+            ),
+        )
     }
     var ringtoneUri by rememberSaveable(initialAlarm?.id) {
         mutableStateOf(initialAlarm?.ringtoneUri)
@@ -183,9 +197,9 @@ fun DrinkAlarmEditorScreen(
     var ringtoneTitle by rememberSaveable(initialAlarm?.id) {
         mutableStateOf(
             if (initialAlarm == null || initialAlarm.ringtoneUri.isNullOrBlank()) {
-                SystemDefaultRingtoneLabel
+                DEFAULT_RINGTONE_TITLE
             } else {
-                initialAlarm.ringtoneTitle.ifBlank { SystemDefaultRingtoneLabel }
+                initialAlarm.ringtoneTitle.ifBlank { DEFAULT_RINGTONE_TITLE }
             },
         )
     }
@@ -195,6 +209,17 @@ fun DrinkAlarmEditorScreen(
     var activeTimePicker by remember { mutableStateOf<ActiveTimePickerTarget?>(null) }
     var showSuccessPopup by rememberSaveable { mutableStateOf(false) }
 
+    LaunchedEffect(language) {
+        val trimmed = label.trim()
+        if (
+            trimmed.equals(DEFAULT_ALARM_LABEL, ignoreCase = true) ||
+            trimmed.equals(DrinkReminderStringsId.defaultAlarmLabel, ignoreCase = true) ||
+            trimmed.equals(DrinkReminderStringsEn.defaultAlarmLabel, ignoreCase = true)
+        ) {
+            label = drinkStrings.defaultAlarmLabel
+        }
+    }
+
     val scheduleMode = runCatching { DrinkScheduleMode.valueOf(scheduleModeName) }
         .getOrDefault(DrinkScheduleMode.INTERVAL)
     val repeatMode = runCatching { DrinkRepeatMode.valueOf(repeatModeName) }
@@ -202,6 +227,16 @@ fun DrinkAlarmEditorScreen(
     val customDaysSet = customDaysList.toSet().ifEmpty { ALL_WEEK_DAYS }
     val totalIntervalMinutes = (intervalHours * 60 + intervalMinutes)
         .coerceIn(MIN_INTERVAL_MINUTES, MAX_INTERVAL_MINUTES)
+
+    val displayRingtoneTitle = if (ringtoneUri.isNullOrBlank()) {
+        drinkStrings.systemDefaultRingtoneLabel
+    } else {
+        resolveDisplayRingtoneTitle(
+            rawTitle = ringtoneTitle,
+            language = language,
+            useSystemDefaultFallback = true,
+        )
+    }
 
     val previewAlarm = DrinkAlarm(
         id = initialAlarm?.id ?: "preview",
@@ -236,12 +271,12 @@ fun DrinkAlarmEditorScreen(
         val defaultUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         if (pickedUri == null || pickedUri == defaultUri) {
             ringtoneUri = null
-            ringtoneTitle = SystemDefaultRingtoneLabel
+            ringtoneTitle = DEFAULT_RINGTONE_TITLE
         } else {
             ringtoneUri = pickedUri.toString()
             ringtoneTitle = runCatching {
                 RingtoneManager.getRingtone(context, pickedUri)?.getTitle(context)
-            }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Nada Kustom"
+            }.getOrNull()?.takeIf { it.isNotBlank() } ?: DrinkReminderStringsId.customRingtoneLabel
         }
     }
 
@@ -255,7 +290,7 @@ fun DrinkAlarmEditorScreen(
             contentColor = HomeText,
             topBar = {
                 EditorTopBar(
-                    title = if (isEditMode) "Edit Alarm" else "Tambah Alarm",
+                    title = if (isEditMode) drinkStrings.editAlarmTitle else drinkStrings.addAlarmTitle,
                     onBack = onBack,
                 )
             },
@@ -272,15 +307,62 @@ fun DrinkAlarmEditorScreen(
                             .padding(horizontal = 20.dp, vertical = 14.dp),
                     ) {
                         KuyPrimaryButton(
-                            text = if (isEditMode) "Simpan Perubahan" else "Simpan Alarm",
+                            text = if (isEditMode) {
+                                drinkStrings.saveChangesButton
+                            } else {
+                                drinkStrings.saveAlarmButton
+                            },
                             enabled = true,
                             onClick = {
                                 val normalizedStartTotal = activeStartHour * 60 + activeStartMinute
                                 val normalizedEndTotal = activeEndHour * 60 + activeEndMinute
                                 val finalEndTotal = maxOf(normalizedEndTotal, normalizedStartTotal)
+                                val trimmedLabel = label.trim()
+                                val canonicalLabel = if (
+                                    trimmedLabel.isEmpty() ||
+                                    trimmedLabel.equals(DEFAULT_ALARM_LABEL, ignoreCase = true) ||
+                                    trimmedLabel.equals(
+                                        DrinkReminderStringsId.defaultAlarmLabel,
+                                        ignoreCase = true,
+                                    ) ||
+                                    trimmedLabel.equals(
+                                        DrinkReminderStringsEn.defaultAlarmLabel,
+                                        ignoreCase = true,
+                                    )
+                                ) {
+                                    DEFAULT_ALARM_LABEL
+                                } else {
+                                    trimmedLabel
+                                }
+                                val trimmedRingtone = ringtoneTitle.trim()
+                                val canonicalRingtoneTitle = if (
+                                    ringtoneUri.isNullOrBlank() ||
+                                    trimmedRingtone.isEmpty() ||
+                                    trimmedRingtone.equals(DEFAULT_RINGTONE_TITLE, ignoreCase = true) ||
+                                    trimmedRingtone.equals(
+                                        DrinkReminderStringsId.defaultRingtoneTitle,
+                                        ignoreCase = true,
+                                    ) ||
+                                    trimmedRingtone.equals(
+                                        DrinkReminderStringsEn.defaultRingtoneTitle,
+                                        ignoreCase = true,
+                                    ) ||
+                                    trimmedRingtone.equals(
+                                        DrinkReminderStringsId.systemDefaultRingtoneLabel,
+                                        ignoreCase = true,
+                                    ) ||
+                                    trimmedRingtone.equals(
+                                        DrinkReminderStringsEn.systemDefaultRingtoneLabel,
+                                        ignoreCase = true,
+                                    )
+                                ) {
+                                    DEFAULT_RINGTONE_TITLE
+                                } else {
+                                    trimmedRingtone
+                                }
                                 val alarmToSave = DrinkAlarm(
                                     id = initialAlarm?.id ?: UUID.randomUUID().toString(),
-                                    label = label.trim().ifBlank { DEFAULT_ALARM_LABEL },
+                                    label = canonicalLabel,
                                     scheduleMode = scheduleMode,
                                     intervalMinutes = totalIntervalMinutes,
                                     activeStartHour = activeStartHour,
@@ -292,7 +374,7 @@ fun DrinkAlarmEditorScreen(
                                     repeatMode = repeatMode,
                                     customDays = customDaysSet,
                                     ringtoneUri = ringtoneUri,
-                                    ringtoneTitle = ringtoneTitle.ifBlank { SystemDefaultRingtoneLabel },
+                                    ringtoneTitle = canonicalRingtoneTitle,
                                     vibrate = vibrate,
                                     isEnabled = true,
                                     createdAtMillis = initialAlarm?.createdAtMillis
@@ -387,13 +469,13 @@ fun DrinkAlarmEditorScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Ringkasan Jadwal",
+                                text = drinkStrings.scheduleSummaryTitle,
                                 color = HomeText.copy(alpha = 0.68f),
                                 fontFamily = Poppins,
                                 fontSize = 11.sp,
                             )
                             Text(
-                                text = formatAlarmScheduleSummary(previewAlarm),
+                                text = formatAlarmScheduleSummary(previewAlarm, language),
                                 color = HomeText,
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.SemiBold,
@@ -423,7 +505,7 @@ fun DrinkAlarmEditorScreen(
                 ReminderDetailSettingsCard(
                     label = label,
                     onLabelChange = { label = it.take(60) },
-                    ringtoneTitle = ringtoneTitle,
+                    ringtoneTitle = displayRingtoneTitle,
                     onPickRingtone = {
                         if (isPreview) return@ReminderDetailSettingsCard
                         val defaultUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
@@ -436,7 +518,7 @@ fun DrinkAlarmEditorScreen(
                             )
                             putExtra(
                                 RingtoneManager.EXTRA_RINGTONE_TITLE,
-                                "Pilih Nada Pengingat Minum",
+                                drinkStrings.pickRingtoneIntentTitle,
                             )
                             putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
                             putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
@@ -457,17 +539,17 @@ fun DrinkAlarmEditorScreen(
         activeTimePicker?.let { target ->
             val (dialogTitle, initialH, initialM) = when (target) {
                 ActiveTimePickerTarget.ACTIVE_START -> Triple(
-                    "Jam Aktif Mulai",
+                    drinkStrings.activeStartPickerTitle,
                     activeStartHour,
                     activeStartMinute,
                 )
                 ActiveTimePickerTarget.ACTIVE_END -> Triple(
-                    "Jam Aktif Selesai",
+                    drinkStrings.activeEndPickerTitle,
                     activeEndHour,
                     activeEndMinute,
                 )
                 ActiveTimePickerTarget.SPECIFIC_TIME -> Triple(
-                    "Pilih Jam Pengingat",
+                    drinkStrings.pickReminderTimeTitle,
                     specificHour,
                     specificMinute,
                 )
@@ -513,9 +595,9 @@ fun DrinkAlarmEditorScreen(
         DrinkSuccessPopupOverlay(
             visible = showSuccessPopup,
             subtitle = if (isEditMode) {
-                "Pengingat minum anda berhasil diperbarui"
+                drinkStrings.alarmUpdatedSuccessMessage
             } else {
-                "Pengingat minum anda berhasil ditambahkan"
+                drinkStrings.alarmAddedSuccessMessage
             },
             onContinue = {
                 showSuccessPopup = false
@@ -531,31 +613,13 @@ private fun EditorTopBar(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(HomeNavy)
-            .statusBarsPadding(),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            KuyBackButton(onClick = onBack)
-            Text(
-                text = title,
-                color = HomeText,
-                fontFamily = Poppins,
-                fontWeight = FontWeight.Bold,
-                fontSize = 20.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
+    KuySubScreenTopBar(
+        title = title,
+        onBackClick = onBack,
+        modifier = modifier,
+        containerColor = HomeNavy,
+        showDivider = true,
+    )
 }
 
 @Composable
@@ -564,6 +628,7 @@ private fun ScheduleModeSegmentedToggle(
     onModeSelected: (DrinkScheduleMode) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -577,13 +642,13 @@ private fun ScheduleModeSegmentedToggle(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             SegmentedTabItem(
-                label = "Interval",
+                label = DrinkScheduleMode.INTERVAL.localizedLabel(strings),
                 selected = selectedMode == DrinkScheduleMode.INTERVAL,
                 onClick = { onModeSelected(DrinkScheduleMode.INTERVAL) },
                 modifier = Modifier.weight(1f),
             )
             SegmentedTabItem(
-                label = "Jam Tertentu",
+                label = DrinkScheduleMode.SPECIFIC_TIME.localizedLabel(strings),
                 selected = selectedMode == DrinkScheduleMode.SPECIFIC_TIME,
                 onClick = { onModeSelected(DrinkScheduleMode.SPECIFIC_TIME) },
                 modifier = Modifier.weight(1f),
@@ -631,8 +696,13 @@ private fun IntervalScheduleCard(
     onPickStartTime: () -> Unit,
     onPickEndTime: () -> Unit,
 ) {
+    val drinkStrings = LocalAppStrings.current.drinkReminder
     val totalMinutes = intervalHours * 60 + intervalMinutes
-    val presets = listOf(30 to "30 mnt", 60 to "1 jam", 120 to "2 jam")
+    val presets = listOf(
+        30 to drinkStrings.preset30Min,
+        60 to drinkStrings.preset1Hour,
+        120 to drinkStrings.preset2Hours,
+    )
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -647,7 +717,7 @@ private fun IntervalScheduleCard(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(
-                text = "Frekuensi Pengingat",
+                text = drinkStrings.frequencyTitle,
                 color = HomeText,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.SemiBold,
@@ -697,7 +767,7 @@ private fun IntervalScheduleCard(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = "Atur Custom (Jam : Menit)",
+                    text = drinkStrings.customIntervalTitle,
                     color = HomeText.copy(alpha = 0.7f),
                     fontFamily = Poppins,
                     fontSize = 11.sp,
@@ -708,7 +778,7 @@ private fun IntervalScheduleCard(
                 ) {
                     TimeNumberStepper(
                         value = intervalHours,
-                        unitLabel = "Jam",
+                        unitLabel = drinkStrings.hourUnitLabel,
                         onIncrement = { onChangeHours(intervalHours + 1) },
                         onDecrement = { onChangeHours(intervalHours - 1) },
                         canIncrement = intervalHours < 12,
@@ -724,7 +794,7 @@ private fun IntervalScheduleCard(
                     )
                     TimeNumberStepper(
                         value = intervalMinutes,
-                        unitLabel = "Menit",
+                        unitLabel = drinkStrings.minuteUnitLabel,
                         onIncrement = { onChangeMinutes(intervalMinutes + 1) },
                         onDecrement = { onChangeMinutes(intervalMinutes - 1) },
                         canIncrement = intervalHours < 12,
@@ -732,7 +802,7 @@ private fun IntervalScheduleCard(
                     )
                 }
                 Text(
-                    text = "Minimal 1 menit untuk pengujian cepat",
+                    text = drinkStrings.minIntervalHint,
                     color = HomeText.copy(alpha = 0.55f),
                     fontFamily = Poppins,
                     fontSize = 10.sp,
@@ -742,14 +812,14 @@ private fun IntervalScheduleCard(
             // Pengaturan Jam Aktif
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Jam Aktif",
+                    text = drinkStrings.activeHoursTitle,
                     color = HomeText,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
                 )
                 Text(
-                    text = "Pengingat hanya berbunyi pada rentang jam ini agar tidak mengganggu waktu tidur.",
+                    text = drinkStrings.activeHoursDescription,
                     color = HomeText.copy(alpha = 0.68f),
                     fontFamily = Poppins,
                     fontSize = 11.sp,
@@ -760,13 +830,13 @@ private fun IntervalScheduleCard(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     ActiveWindowTimeTile(
-                        caption = "Mulai",
+                        caption = drinkStrings.activeStartCaption,
                         timeText = formatTimeHHmm(activeStartHour, activeStartMinute),
                         onClick = onPickStartTime,
                         modifier = Modifier.weight(1f),
                     )
                     ActiveWindowTimeTile(
-                        caption = "Selesai",
+                        caption = drinkStrings.activeEndCaption,
                         timeText = formatTimeHHmm(activeEndHour, activeEndMinute),
                         onClick = onPickEndTime,
                         modifier = Modifier.weight(1f),
@@ -784,6 +854,7 @@ private fun ActiveWindowTimeTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val drinkStrings = LocalAppStrings.current.drinkReminder
     Surface(
         onClick = onClick,
         modifier = modifier,
@@ -815,7 +886,7 @@ private fun ActiveWindowTimeTile(
             }
             Icon(
                 imageVector = Icons.Rounded.AccessTime,
-                contentDescription = "Ubah $caption",
+                contentDescription = drinkStrings.formatChangeTimeContentDescription(caption),
                 tint = WaterLightBlue,
                 modifier = Modifier.size(20.dp),
             )
@@ -831,6 +902,7 @@ private fun SpecificTimeScheduleCard(
     onChangeMinute: (Int) -> Unit,
     onOpenClockPicker: () -> Unit,
 ) {
+    val drinkStrings = LocalAppStrings.current.drinkReminder
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -845,7 +917,7 @@ private fun SpecificTimeScheduleCard(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = "Pilih Jam Pengingat",
+                text = drinkStrings.pickReminderTimeTitle,
                 color = HomeText,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.SemiBold,
@@ -866,7 +938,7 @@ private fun SpecificTimeScheduleCard(
                 ) {
                     TimeNumberStepper(
                         value = hour,
-                        unitLabel = "Jam",
+                        unitLabel = drinkStrings.hourUnitLabel,
                         onIncrement = { onChangeHour(hour + 1) },
                         onDecrement = { onChangeHour(hour - 1) },
                         largeDisplay = true,
@@ -881,7 +953,7 @@ private fun SpecificTimeScheduleCard(
                     )
                     TimeNumberStepper(
                         value = minute,
-                        unitLabel = "Menit",
+                        unitLabel = drinkStrings.minuteUnitLabel,
                         onIncrement = { onChangeMinute(minute + 1) },
                         onDecrement = { onChangeMinute(minute - 1) },
                         largeDisplay = true,
@@ -898,7 +970,7 @@ private fun SpecificTimeScheduleCard(
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "Pilih lewat Jam Digital",
+                    text = drinkStrings.pickViaDigitalClockButton,
                     color = WaterLightBlue,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
@@ -919,6 +991,7 @@ private fun TimeNumberStepper(
     canDecrement: Boolean = true,
     largeDisplay: Boolean = false,
 ) {
+    val drinkStrings = LocalAppStrings.current.drinkReminder
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -930,7 +1003,7 @@ private fun TimeNumberStepper(
         ) {
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowUp,
-                contentDescription = "Tambah $unitLabel",
+                contentDescription = drinkStrings.formatIncrementUnitContentDescription(unitLabel),
                 tint = if (canIncrement) WaterLightBlue else HomeText.copy(alpha = 0.28f),
                 modifier = Modifier.size(28.dp),
             )
@@ -964,7 +1037,7 @@ private fun TimeNumberStepper(
         ) {
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowDown,
-                contentDescription = "Kurangi $unitLabel",
+                contentDescription = drinkStrings.formatDecrementUnitContentDescription(unitLabel),
                 tint = if (canDecrement) WaterLightBlue else HomeText.copy(alpha = 0.28f),
                 modifier = Modifier.size(28.dp),
             )
@@ -986,10 +1059,13 @@ private fun RepeatSettingsCard(
     onSelectRepeatMode: (DrinkRepeatMode) -> Unit,
     onToggleDay: (Int) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
+    val drinkStrings = strings.drinkReminder
     val options = listOf(
-        DrinkRepeatMode.DAILY to "Harian",
-        DrinkRepeatMode.ONCE to "Sekali",
-        DrinkRepeatMode.CUSTOM_DAYS to "Pilih Hari",
+        DrinkRepeatMode.DAILY to DrinkRepeatMode.DAILY.localizedLabel(strings),
+        DrinkRepeatMode.ONCE to DrinkRepeatMode.ONCE.localizedLabel(strings),
+        DrinkRepeatMode.CUSTOM_DAYS to DrinkRepeatMode.CUSTOM_DAYS.localizedLabel(strings),
     )
 
     Surface(
@@ -1005,7 +1081,7 @@ private fun RepeatSettingsCard(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = "Ulangi",
+                text = drinkStrings.repeatSectionTitle,
                 color = HomeText,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.SemiBold,
@@ -1037,6 +1113,8 @@ private fun RepeatSettingsCard(
                                 fontFamily = Poppins,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                 fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -1060,7 +1138,7 @@ private fun RepeatSettingsCard(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    text = dayShortLabelId(isoDay),
+                                    text = dayShortLabel(isoDay, language),
                                     color = if (active) Color.White else HomeText.copy(alpha = 0.72f),
                                     fontFamily = Poppins,
                                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
@@ -1070,7 +1148,7 @@ private fun RepeatSettingsCard(
                         }
                     }
                     Text(
-                        text = "Minimal pilih 1 hari aktif",
+                        text = drinkStrings.minOneActiveDayHint,
                         color = HomeText.copy(alpha = 0.58f),
                         fontFamily = Poppins,
                         fontSize = 11.sp,
@@ -1090,6 +1168,7 @@ private fun ReminderDetailSettingsCard(
     vibrate: Boolean,
     onVibrateChange: (Boolean) -> Unit,
 ) {
+    val drinkStrings = LocalAppStrings.current.drinkReminder
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -1103,7 +1182,7 @@ private fun ReminderDetailSettingsCard(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(
-                text = "Pengaturan Pengingat",
+                text = drinkStrings.reminderSettingsTitle,
                 color = HomeText,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.SemiBold,
@@ -1113,7 +1192,7 @@ private fun ReminderDetailSettingsCard(
             KuyTextField(
                 value = label,
                 onValueChange = onLabelChange,
-                label = "Label pengingat",
+                label = drinkStrings.reminderLabelFieldLabel,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             )
 
@@ -1147,14 +1226,14 @@ private fun ReminderDetailSettingsCard(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Nada Dering",
+                            text = drinkStrings.ringtoneTitle,
                             color = HomeText,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.Medium,
                             fontSize = 14.sp,
                         )
                         Text(
-                            text = ringtoneTitle.ifBlank { SystemDefaultRingtoneLabel },
+                            text = ringtoneTitle.ifBlank { drinkStrings.systemDefaultRingtoneLabel },
                             color = HomeText.copy(alpha = 0.68f),
                             fontFamily = Poppins,
                             fontSize = 12.sp,
@@ -1164,7 +1243,7 @@ private fun ReminderDetailSettingsCard(
                     }
                     Icon(
                         imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = "Pilih Nada Dering",
+                        contentDescription = drinkStrings.pickRingtoneContentDescription,
                         tint = HomeText.copy(alpha = 0.65f),
                     )
                 }
@@ -1199,14 +1278,14 @@ private fun ReminderDetailSettingsCard(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Getar",
+                            text = drinkStrings.vibrateTitle,
                             color = HomeText,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.Medium,
                             fontSize = 14.sp,
                         )
                         Text(
-                            text = "Getarkan perangkat saat notifikasi muncul",
+                            text = drinkStrings.vibrateDescription,
                             color = HomeText.copy(alpha = 0.68f),
                             fontFamily = Poppins,
                             fontSize = 11.sp,
@@ -1238,6 +1317,8 @@ private fun DrinkTimePickerDialog(
     onDismiss: () -> Unit,
     onConfirm: (Int, Int) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
+    val drinkStrings = strings.drinkReminder
     val state = rememberTimePickerState(
         initialHour = initialHour.coerceIn(0, 23),
         initialMinute = initialMinute.coerceIn(0, 59),
@@ -1281,7 +1362,7 @@ private fun DrinkTimePickerDialog(
         confirmButton = {
             TextButton(onClick = { onConfirm(state.hour, state.minute) }) {
                 Text(
-                    text = "Pilih",
+                    text = drinkStrings.selectAction,
                     color = HomeOrange,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
@@ -1291,7 +1372,7 @@ private fun DrinkTimePickerDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) {
                 Text(
-                    text = "Batal",
+                    text = strings.common.cancel,
                     color = HomeText.copy(alpha = 0.78f),
                     fontFamily = Poppins,
                 )
@@ -1310,8 +1391,9 @@ private fun DrinkSuccessPopupOverlay(
     subtitle: String,
     onContinue: () -> Unit,
     modifier: Modifier = Modifier,
-    title: String = "Selamat",
+    title: String = LocalAppStrings.current.drinkReminder.congratulationsTitle,
 ) {
+    val commonStrings = LocalAppStrings.current.common
     BackHandler(enabled = visible) { }
 
     AnimatedVisibility(
@@ -1384,7 +1466,7 @@ private fun DrinkSuccessPopupOverlay(
                         ),
                     ) {
                         Text(
-                            text = "Lanjutkan",
+                            text = commonStrings.continueAction,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 15.sp,
@@ -1481,10 +1563,10 @@ private fun HydrationSuccessIllustration(modifier: Modifier = Modifier) {
     }
 }
 
-@Preview(name = "Tambah Alarm (Interval)", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Tambah Alarm (Interval - ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun DrinkAlarmEditorIntervalPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         DrinkAlarmEditorScreen(
             initialAlarm = null,
             onBack = {},
@@ -1494,10 +1576,23 @@ private fun DrinkAlarmEditorIntervalPreview() {
     }
 }
 
-@Preview(name = "Edit Alarm (Jam Tertentu)", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Add Alarm (Interval - EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun DrinkAlarmEditorIntervalEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        DrinkAlarmEditorScreen(
+            initialAlarm = null,
+            onBack = {},
+            onSaveAlarm = {},
+            onCompleted = {},
+        )
+    }
+}
+
+@Preview(name = "Edit Alarm (Jam Tertentu - ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun DrinkAlarmEditorSpecificPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         DrinkAlarmEditorScreen(
             initialAlarm = DrinkAlarm(
                 id = "demo-1",
@@ -1507,12 +1602,71 @@ private fun DrinkAlarmEditorSpecificPreview() {
                 specificMinute = 30,
                 repeatMode = DrinkRepeatMode.CUSTOM_DAYS,
                 customDays = setOf(1, 3, 5),
-                ringtoneTitle = "Default Sistem",
+                ringtoneTitle = DEFAULT_RINGTONE_TITLE,
                 vibrate = true,
             ),
             onBack = {},
             onSaveAlarm = {},
             onCompleted = {},
         )
+    }
+}
+
+@Preview(name = "Edit Alarm (Specific Time - EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun DrinkAlarmEditorSpecificEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        DrinkAlarmEditorScreen(
+            initialAlarm = DrinkAlarm(
+                id = "demo-1",
+                label = DEFAULT_ALARM_LABEL,
+                scheduleMode = DrinkScheduleMode.SPECIFIC_TIME,
+                specificHour = 8,
+                specificMinute = 30,
+                repeatMode = DrinkRepeatMode.CUSTOM_DAYS,
+                customDays = setOf(1, 3, 5),
+                ringtoneTitle = DEFAULT_RINGTONE_TITLE,
+                vibrate = true,
+            ),
+            onBack = {},
+            onSaveAlarm = {},
+            onCompleted = {},
+        )
+    }
+}
+
+@Preview(name = "Popup Sukses Alarm (ID)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun DrinkSuccessPopupIdPreview() {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(HomeNavy),
+        ) {
+            DrinkSuccessPopupOverlay(
+                visible = true,
+                subtitle = LocalAppStrings.current.drinkReminder.alarmAddedSuccessMessage,
+                onContinue = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "Alarm Success Popup (EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun DrinkSuccessPopupEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(HomeNavy),
+        ) {
+            DrinkSuccessPopupOverlay(
+                visible = true,
+                subtitle = LocalAppStrings.current.drinkReminder.alarmUpdatedSuccessMessage,
+                onContinue = {},
+            )
+        }
     }
 }

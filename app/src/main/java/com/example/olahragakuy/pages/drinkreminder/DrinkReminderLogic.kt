@@ -1,5 +1,8 @@
 package com.example.olahragakuy.pages.drinkreminder
 
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.drinkReminder
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -10,16 +13,6 @@ import kotlin.math.roundToInt
 
 private const val MINUTES_PER_DAY = 24 * 60
 private const val MILLIS_PER_MINUTE = 60_000L
-
-private val DAY_LABELS_ID = mapOf(
-    1 to "Sen",
-    2 to "Sel",
-    3 to "Rab",
-    4 to "Kam",
-    5 to "Jum",
-    6 to "Sab",
-    7 to "Min",
-)
 
 fun formatDateKey(date: LocalDate): String = date.toString()
 
@@ -200,33 +193,57 @@ fun findNearestNextAlarm(
     return best
 }
 
-fun formatCountdownText(nextAlarm: NextAlarmInfo?): String {
-    if (nextAlarm == null) return NO_ACTIVE_ALARM_TEXT
+fun formatCountdownText(
+    nextAlarm: NextAlarmInfo?,
+    language: AppLanguage = AppLanguage.ID,
+): String {
+    val strings = AppStringsProvider.get(language).drinkReminder
+    if (nextAlarm == null) return strings.noActiveAlarmText
     val totalMinutes = nextAlarm.remainingMinutes.coerceAtLeast(0L)
     val hours = totalMinutes / 60L
     val minutes = totalMinutes % 60L
     val formatted = String.format(Locale.ROOT, "%02d:%02d", hours, minutes)
-    return "Alarm selanjutnya dalam $formatted"
+    return strings.formatNextAlarmIn(formatted)
 }
 
-fun formatVolumeMl(ml: Int): String {
+fun formatVolumeMl(
+    ml: Int,
+    language: AppLanguage = AppLanguage.ID,
+): String {
     val safeValue = ml.coerceAtLeast(0)
     val digits = safeValue.toString()
     if (digits.length <= 3) return digits
 
+    val separator = if (language == AppLanguage.EN) ',' else '.'
     val builder = StringBuilder(digits.length + digits.length / 3)
     val remainder = digits.length % 3
     for (index in digits.indices) {
         if (index > 0 && (index - remainder) % 3 == 0) {
-            builder.append('.')
+            builder.append(separator)
         }
         builder.append(digits[index])
     }
     return builder.toString()
 }
 
-fun formatHydrationProgressText(consumedMl: Int, targetMl: Int): String {
-    return "${formatVolumeMl(consumedMl)} / ${formatVolumeMl(targetMl)} ml"
+fun formatWaterMl(
+    ml: Int,
+    language: AppLanguage = AppLanguage.ID,
+): String {
+    val unit = AppStringsProvider.get(language).drinkReminder.volumeMlUnit
+    return "${formatVolumeMl(ml, language)} $unit"
+}
+
+fun formatHydrationProgressText(
+    consumedMl: Int,
+    targetMl: Int,
+    language: AppLanguage = AppLanguage.ID,
+): String {
+    val strings = AppStringsProvider.get(language).drinkReminder
+    return strings.formatHydrationProgress(
+        consumedFormatted = formatVolumeMl(consumedMl, language),
+        targetFormatted = formatVolumeMl(targetMl, language),
+    )
 }
 
 fun formatTimeHHmm(hour: Int, minute: Int): String {
@@ -238,40 +255,46 @@ fun formatTimeHHmm(hour: Int, minute: Int): String {
     )
 }
 
-fun formatIntervalDuration(intervalMinutes: Int): String {
+fun formatIntervalDuration(
+    intervalMinutes: Int,
+    language: AppLanguage = AppLanguage.ID,
+): String {
     val safeMinutes = intervalMinutes.coerceIn(MIN_INTERVAL_MINUTES, MAX_INTERVAL_MINUTES)
     val hours = safeMinutes / 60
     val minutes = safeMinutes % 60
-    return when {
-        hours > 0 && minutes > 0 -> "$hours Jam $minutes Menit sekali"
-        hours > 0 -> "$hours Jam sekali"
-        else -> "$minutes Menit sekali"
-    }
+    return AppStringsProvider.get(language).drinkReminder.formatIntervalDuration(hours, minutes)
 }
 
 fun formatRepeatSummary(
     repeatMode: DrinkRepeatMode,
     customDays: Set<Int>,
+    language: AppLanguage = AppLanguage.ID,
 ): String {
+    val strings = AppStringsProvider.get(language).drinkReminder
     return when (repeatMode) {
-        DrinkRepeatMode.DAILY -> "Harian"
-        DrinkRepeatMode.ONCE -> "Sekali"
+        DrinkRepeatMode.DAILY -> strings.repeatDaily
+        DrinkRepeatMode.ONCE -> strings.repeatOnce
         DrinkRepeatMode.CUSTOM_DAYS -> {
             val sortedValidDays = customDays.filter { it in 1..7 }.distinct().sorted()
             when {
-                sortedValidDays.isEmpty() -> "Sekali"
-                sortedValidDays.size == 7 -> "Harian"
-                else -> sortedValidDays.mapNotNull { DAY_LABELS_ID[it] }.joinToString(", ")
+                sortedValidDays.isEmpty() -> strings.repeatOnce
+                sortedValidDays.size == 7 -> strings.repeatDaily
+                else -> sortedValidDays
+                    .mapNotNull { dayShortLabel(it, language).takeIf(String::isNotEmpty) }
+                    .joinToString(", ")
             }
         }
     }
 }
 
-fun formatAlarmScheduleSummary(alarm: DrinkAlarm): String {
-    val repeatText = formatRepeatSummary(alarm.repeatMode, alarm.customDays)
+fun formatAlarmScheduleSummary(
+    alarm: DrinkAlarm,
+    language: AppLanguage = AppLanguage.ID,
+): String {
+    val repeatText = formatRepeatSummary(alarm.repeatMode, alarm.customDays, language)
     return when (alarm.scheduleMode) {
         DrinkScheduleMode.INTERVAL -> {
-            val intervalText = formatIntervalDuration(alarm.intervalMinutes)
+            val intervalText = formatIntervalDuration(alarm.intervalMinutes, language)
             val startText = formatTimeHHmm(alarm.activeStartHour, alarm.activeStartMinute)
             val endText = formatTimeHHmm(alarm.activeEndHour, alarm.activeEndMinute)
             "$intervalText • $startText–$endText ($repeatText)"
@@ -283,13 +306,19 @@ fun formatAlarmScheduleSummary(alarm: DrinkAlarm): String {
     }
 }
 
-fun dayShortLabelId(isoDayOfWeek: Int): String = DAY_LABELS_ID[isoDayOfWeek] ?: ""
+fun dayShortLabel(
+    isoDayOfWeek: Int,
+    language: AppLanguage = AppLanguage.ID,
+): String = AppStringsProvider.get(language).drinkReminder.dayShortLabel(isoDayOfWeek)
+
+fun dayShortLabelId(isoDayOfWeek: Int): String = dayShortLabel(isoDayOfWeek, AppLanguage.ID)
 
 fun buildDrinkReminderUiState(
     progress: HydrationProgress,
     alarms: List<DrinkAlarm>,
     now: LocalDateTime = LocalDateTime.now(),
     zoneId: ZoneId = ZoneId.systemDefault(),
+    language: AppLanguage = AppLanguage.ID,
 ): DrinkReminderUiState {
     val normalizedProgress = normalizeHydrationProgress(progress, now.toLocalDate())
     val nearest = findNearestNextAlarm(alarms, now, zoneId)
@@ -297,6 +326,6 @@ fun buildDrinkReminderUiState(
         progress = normalizedProgress,
         alarms = alarms,
         nextAlarmInfo = nearest,
-        countdownText = formatCountdownText(nearest),
+        countdownText = formatCountdownText(nearest, language),
     )
 }

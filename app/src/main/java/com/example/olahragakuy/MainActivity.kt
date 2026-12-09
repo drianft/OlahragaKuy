@@ -12,7 +12,9 @@ import androidx.compose.runtime.setValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.example.olahragakuy.pages.drinkreminder.DrinkReminderScheduler
 import com.example.olahragakuy.pages.posts.RealtimeSystemNotifier
+import com.example.olahragakuy.pages.posts.UserPresenceManager
 import com.example.olahragakuy.pages.steptracker.StepTrackerService
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 
 class MainActivity : ComponentActivity() {
@@ -26,6 +28,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
+
+        AppLanguageHolder.ensureInitialized(applicationContext)
 
         handleDrinkReminderIntent(intent)
         handleStepTrackerIntent(intent)
@@ -64,6 +68,16 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        UserPresenceManager.onAppForegrounded()
+    }
+
+    override fun onStop() {
+        UserPresenceManager.onAppBackgrounded()
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
