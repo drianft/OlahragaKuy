@@ -181,13 +181,15 @@ fun HomeScreen(
         )
     }
 
-    val feedScrollState = rememberHomeFeedScrollState()
     val lazyListState = rememberLazyListState()
     val isAtTop by remember(lazyListState) {
         derivedStateOf {
             lazyListState.firstVisibleItemIndex == 0 && lazyListState.firstVisibleItemScrollOffset == 0
         }
     }
+    val feedScrollState = rememberHomeFeedScrollState(
+        isAtTop = { isAtTop },
+    )
 
     LaunchedEffect(isAtTop) {
         if (isAtTop) {

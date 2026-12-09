@@ -1,6 +1,7 @@
 package com.example.olahragakuy.pages.posts
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -120,5 +121,134 @@ class SearchFilterTest {
             listOf("p-photo-1"),
             filterSearchPostsByTab(handleMatches, SearchSubTab.FOTO).map { it.id },
         )
+    }
+
+    // =========================================================================
+    // Explore Tab Semua — 3 Seksi Terpisah (buildSearchExploreAllSections)
+    // =========================================================================
+
+    private fun sampleAccount(index: Int): SearchAccountItem = SearchAccountItem(
+        uid = "acc-$index",
+        displayName = "Pengguna $index",
+        username = "pengguna_$index",
+    )
+
+    private fun samplePhotoPost(index: Int): PostUiModel = PostUiModel(
+        id = "photo-$index",
+        authorName = "Fotografer $index",
+        authorDisplayName = "Fotografer $index",
+        authorUsername = "foto_$index",
+        time = "${index}j",
+        caption = "Post foto ke-$index",
+        imageUrl = "https://example.com/photo-$index.jpg",
+        category = "Lari",
+    )
+
+    @Test
+    fun buildSearchExploreAllSectionsCapsAccountsAtThreeAndSetsHasMoreFlag() {
+        val fiveAccounts = (1..5).map(::sampleAccount)
+        val moreResult = buildSearchExploreAllSections(
+            accounts = fiveAccounts,
+            posts = emptyList(),
+        )
+        assertEquals(listOf("acc-1", "acc-2", "acc-3"), moreResult.accounts.map { it.uid })
+        assertTrue(moreResult.hasMoreAccounts)
+
+        val threeAccounts = (1..3).map(::sampleAccount)
+        val exactResult = buildSearchExploreAllSections(
+            accounts = threeAccounts,
+            posts = emptyList(),
+        )
+        assertEquals(listOf("acc-1", "acc-2", "acc-3"), exactResult.accounts.map { it.uid })
+        assertFalse(exactResult.hasMoreAccounts)
+
+        val twoAccounts = (1..2).map(::sampleAccount)
+        val fewerResult = buildSearchExploreAllSections(
+            accounts = twoAccounts,
+            posts = emptyList(),
+        )
+        assertEquals(listOf("acc-1", "acc-2"), fewerResult.accounts.map { it.uid })
+        assertFalse(fewerResult.hasMoreAccounts)
+    }
+
+    @Test
+    fun buildSearchExploreAllSectionsCapsTextOnlyPostsAtThreeAndSetsHasMoreFlag() {
+        val fourthTextPost = textPostNullImage.copy(
+            id = "p-text-4",
+            imageUrl = null,
+            caption = "Postingan teks keempat untuk menguji batas 3",
+        )
+        val mixedMorePosts = listOf(
+            textPostNullImage,
+            photoPost1,
+            textPostEmptyImage,
+            textPostBlankImage,
+            photoPost2,
+            fourthTextPost,
+        )
+        val moreResult = buildSearchExploreAllSections(
+            accounts = emptyList(),
+            posts = mixedMorePosts,
+        )
+        assertEquals(
+            listOf("p-text-null", "p-text-empty", "p-text-blank"),
+            moreResult.textPosts.map { it.id },
+        )
+        assertTrue(moreResult.hasMoreTextPosts)
+
+        val exactThreeTextPosts = listOf(
+            textPostNullImage,
+            textPostEmptyImage,
+            textPostBlankImage,
+            photoPost1,
+        )
+        val exactResult = buildSearchExploreAllSections(
+            accounts = emptyList(),
+            posts = exactThreeTextPosts,
+        )
+        assertEquals(
+            listOf("p-text-null", "p-text-empty", "p-text-blank"),
+            exactResult.textPosts.map { it.id },
+        )
+        assertFalse(exactResult.hasMoreTextPosts)
+    }
+
+    @Test
+    fun buildSearchExploreAllSectionsKeepsAllPhotoPostsUncappedAndExcludesTextPosts() {
+        val fivePhotoPosts = (1..5).map(::samplePhotoPost)
+        val mixedPosts = listOf(
+            textPostNullImage,
+            fivePhotoPosts[0],
+            textPostEmptyImage,
+            fivePhotoPosts[1],
+            textPostBlankImage,
+            fivePhotoPosts[2],
+            fivePhotoPosts[3],
+            fivePhotoPosts[4],
+        )
+        val result = buildSearchExploreAllSections(
+            accounts = (1..4).map(::sampleAccount),
+            posts = mixedPosts,
+        )
+
+        assertEquals(
+            listOf("photo-1", "photo-2", "photo-3", "photo-4", "photo-5"),
+            result.photoPosts.map { it.id },
+        )
+        assertTrue(result.photoPosts.all { !it.imageUrl.isNullOrBlank() })
+        assertTrue(result.textPosts.all { it.imageUrl.isNullOrBlank() })
+    }
+
+    @Test
+    fun buildSearchExploreAllSectionsHandlesEmptyInputsSafely() {
+        val result = buildSearchExploreAllSections(
+            accounts = emptyList(),
+            posts = emptyList(),
+        )
+        assertTrue(result.accounts.isEmpty())
+        assertFalse(result.hasMoreAccounts)
+        assertTrue(result.textPosts.isEmpty())
+        assertFalse(result.hasMoreTextPosts)
+        assertTrue(result.photoPosts.isEmpty())
     }
 }

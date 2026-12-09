@@ -93,6 +93,26 @@ val KuyBottomNavHeight = 54.dp
 /** Tinggi konten Top Bar Home (di luar inset `statusBarsPadding`). */
 val KuyHomeTopBarHeight = 54.dp
 
+/** Tingkat transparansi seragam untuk seluruh permukaan *dark frosted* saat melayang di atas feed. */
+const val KuyFrostedSurfaceAlpha: Float = 0.85f
+
+/** Garis pembatas *hairline* tipis pada tepi paling luar permukaan *dark frosted*. */
+val KuyFrostedHairlineColor: Color = Color.White.copy(alpha = 0.14f)
+
+/**
+ * Mengembalikan warna latar *dark frosted* flat seragam (`HomeNavy` solid 100% di puncak scroll
+ * bertransisi halus `200ms` ke `HomeNavy.copy(alpha = 0.85f)` saat melayang di atas konten).
+ */
+@Composable
+fun rememberKuyFrostedSurfaceColor(isScrolledOverFeed: Boolean): Color {
+    val alpha by animateFloatAsState(
+        targetValue = if (isScrolledOverFeed) KuyFrostedSurfaceAlpha else 1f,
+        animationSpec = tween(durationMillis = 200),
+        label = "kuy_frosted_surface_alpha",
+    )
+    return HomeNavy.copy(alpha = alpha)
+}
+
 /** Tombol kembali gaya 1: ikon panah kiri bersih tanpa pil, area sentuh nyaman 40.dp. */
 @Composable
 fun KuyBackIconButton(
@@ -262,6 +282,7 @@ fun KuyHomeTopBar(
     isScrolledOverFeed: Boolean = false,
     showStreak: Boolean = true,
     showBottomDivider: Boolean = true,
+    applyStatusBarsPadding: Boolean = true,
     expandCenterContent: Boolean = false,
     centerContent: (@Composable () -> Unit)? = null,
     trailingContent: (@Composable RowScope.() -> Unit)? = null,
@@ -280,28 +301,23 @@ fun KuyHomeTopBar(
     } else {
         TopBarOpticalEdgeInset
     }
+    val topBarContainerColor = rememberKuyFrostedSurfaceColor(isScrolledOverFeed)
     val frostedProgress by animateFloatAsState(
         targetValue = if (isScrolledOverFeed) 1f else 0f,
         animationSpec = tween(durationMillis = 200),
-        label = "kuyHomeTopBarFrostedProgress",
-    )
-    val topBarBrush = Brush.verticalGradient(
-        colors = listOf(
-            HomeNavy.copy(alpha = 1f - (0.08f * frostedProgress)),
-            HomeNavy.copy(alpha = 1f - (0.20f * frostedProgress)),
-        ),
+        label = "kuyHomeTopBarDividerProgress",
     )
     val bottomDividerColor = lerp(
         start = HomeBlue.copy(alpha = 0.7f),
-        stop = Color.White.copy(alpha = 0.14f),
+        stop = KuyFrostedHairlineColor,
         fraction = frostedProgress,
     )
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(topBarBrush)
-            .statusBarsPadding(),
+            .background(topBarContainerColor)
+            .then(if (applyStatusBarsPadding) Modifier.statusBarsPadding() else Modifier),
     ) {
         if (expandCenterContent) {
             Row(
@@ -525,27 +541,22 @@ fun KuyBottomNavBar(
     isScrolledOverFeed: Boolean = false,
 ) {
     val chatBadgeText = formatBadgeCount(unreadChatCount)
+    val bottomBarContainerColor = rememberKuyFrostedSurfaceColor(isScrolledOverFeed)
     val frostedProgress by animateFloatAsState(
         targetValue = if (isScrolledOverFeed) 1f else 0f,
         animationSpec = tween(durationMillis = 200),
-        label = "kuyBottomNavBarFrostedProgress",
-    )
-    val bottomBarBrush = Brush.verticalGradient(
-        colors = listOf(
-            HomeNavy.copy(alpha = 1f - (0.18f * frostedProgress)),
-            HomeNavy.copy(alpha = 1f - (0.06f * frostedProgress)),
-        ),
+        label = "kuyBottomNavBarDividerProgress",
     )
     val topDividerColor = lerp(
         start = NavDividerColor,
-        stop = Color.White.copy(alpha = 0.14f),
+        stop = KuyFrostedHairlineColor,
         fraction = frostedProgress,
     )
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(bottomBarBrush),
+            .background(bottomBarContainerColor),
     ) {
         HorizontalDivider(thickness = 0.8.dp, color = topDividerColor)
         Row(

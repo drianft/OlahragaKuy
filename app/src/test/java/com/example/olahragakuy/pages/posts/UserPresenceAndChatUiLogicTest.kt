@@ -1,5 +1,7 @@
 package com.example.olahragakuy.pages.posts
 
+import com.example.olahragakuy.ui.components.computeAutoSnapTargetOffsetPx
+import com.example.olahragakuy.ui.components.computeAutoSnapTargetProgress
 import com.example.olahragakuy.ui.components.computeStickySubHeaderTranslationYPx
 import java.util.Calendar
 import java.util.TimeZone
@@ -361,6 +363,143 @@ class UserPresenceAndChatUiLogicTest {
         assertEquals(
             0f,
             computeStickySubHeaderTranslationYPx(hiddenProgress = 0.6f, topBarContentHeightPx = -50f),
+            0.0001f,
+        )
+    }
+
+    // =========================================================================
+    // 4. Auto-Snap Hide/Show Scroll State (HomeFeedScrollState.kt)
+    // =========================================================================
+
+    @Test
+    fun computeAutoSnapTargetProgressSnapsByHalfThresholdWhenAllowedAndNotAtTop() {
+        // Di bawah 0.5f -> snap kembali tampil penuh (0f)
+        assertEquals(
+            0f,
+            computeAutoSnapTargetProgress(hiddenProgress = 0.49f, isAtTop = false),
+            0.0001f,
+        )
+        // Tepat di ambang 0.5f -> snap sembunyi penuh (1f)
+        assertEquals(
+            1f,
+            computeAutoSnapTargetProgress(hiddenProgress = 0.5f, isAtTop = false),
+            0.0001f,
+        )
+        // Di atas 0.5f -> snap sembunyi penuh (1f)
+        assertEquals(
+            1f,
+            computeAutoSnapTargetProgress(hiddenProgress = 0.78f, isAtTop = false),
+            0.0001f,
+        )
+    }
+
+    @Test
+    fun computeAutoSnapTargetProgressRespectsTopAndScrollHideDisabledGuards() {
+        // Guard puncak list: selalu tampil penuh (0f) meski hiddenProgress tinggi
+        assertEquals(
+            0f,
+            computeAutoSnapTargetProgress(hiddenProgress = 0.85f, isAtTop = true),
+            0.0001f,
+        )
+        // Guard scroll-hide ditahan: selalu tampil penuh (0f) meski tidak di puncak
+        assertEquals(
+            0f,
+            computeAutoSnapTargetProgress(
+                hiddenProgress = 0.9f,
+                isAtTop = false,
+                isScrollHideEnabled = false,
+            ),
+            0.0001f,
+        )
+    }
+
+    @Test
+    fun computeAutoSnapTargetOffsetPxHandlesThresholdsGuardsAndSafeClamping() {
+        val scrollRange = 200f
+
+        assertEquals(
+            0f,
+            computeAutoSnapTargetOffsetPx(
+                currentOffsetPx = 98f, // 0.49f < 0.5f
+                scrollRangePx = scrollRange,
+                isAtTop = false,
+            ),
+            0.0001f,
+        )
+        assertEquals(
+            scrollRange,
+            computeAutoSnapTargetOffsetPx(
+                currentOffsetPx = 100f, // 0.5f >= 0.5f
+                scrollRangePx = scrollRange,
+                isAtTop = false,
+            ),
+            0.0001f,
+        )
+        assertEquals(
+            scrollRange,
+            computeAutoSnapTargetOffsetPx(
+                currentOffsetPx = 156f, // 0.78f > 0.5f
+                scrollRangePx = scrollRange,
+                isAtTop = false,
+            ),
+            0.0001f,
+        )
+        // Guard isAtTop & isScrollHideEnabled
+        assertEquals(
+            0f,
+            computeAutoSnapTargetOffsetPx(
+                currentOffsetPx = 170f,
+                scrollRangePx = scrollRange,
+                isAtTop = true,
+            ),
+            0.0001f,
+        )
+        assertEquals(
+            0f,
+            computeAutoSnapTargetOffsetPx(
+                currentOffsetPx = 180f,
+                scrollRangePx = scrollRange,
+                isAtTop = false,
+                isScrollHideEnabled = false,
+            ),
+            0.0001f,
+        )
+
+        // Clamp & batas aman: scrollRange <= 0, offset negatif, offset melebihi scrollRange
+        assertEquals(
+            0f,
+            computeAutoSnapTargetOffsetPx(
+                currentOffsetPx = 100f,
+                scrollRangePx = 0f,
+                isAtTop = false,
+            ),
+            0.0001f,
+        )
+        assertEquals(
+            0f,
+            computeAutoSnapTargetOffsetPx(
+                currentOffsetPx = 100f,
+                scrollRangePx = -50f,
+                isAtTop = false,
+            ),
+            0.0001f,
+        )
+        assertEquals(
+            0f,
+            computeAutoSnapTargetOffsetPx(
+                currentOffsetPx = -40f,
+                scrollRangePx = scrollRange,
+                isAtTop = false,
+            ),
+            0.0001f,
+        )
+        assertEquals(
+            scrollRange,
+            computeAutoSnapTargetOffsetPx(
+                currentOffsetPx = 350f,
+                scrollRangePx = scrollRange,
+                isAtTop = false,
+            ),
             0.0001f,
         )
     }

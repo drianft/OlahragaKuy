@@ -18,15 +18,18 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -79,6 +82,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -90,10 +94,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -118,9 +127,14 @@ import com.example.olahragakuy.pages.venuefinder.VenueChatBridge
 import com.example.olahragakuy.ui.components.HomeNavTab
 import com.example.olahragakuy.ui.components.KuyBackIconButton
 import com.example.olahragakuy.ui.components.KuyBottomNavBar
+import com.example.olahragakuy.ui.components.KuyBottomNavHeight
+import com.example.olahragakuy.ui.components.KuyFrostedHairlineColor
 import com.example.olahragakuy.ui.components.KuyHomeTopBar
+import com.example.olahragakuy.ui.components.KuyHomeTopBarHeight
 import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.components.KuyUserAvatar
+import com.example.olahragakuy.ui.components.rememberHomeFeedScrollState
+import com.example.olahragakuy.ui.components.rememberKuyFrostedSurfaceColor
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -3142,6 +3156,21 @@ private fun ChatBatchDeleteDialog(
     }
 }
 
+private val ChatSearchBarHeight = 62.dp
+
+/**
+ * Menentukan apakah bar atas & bawah pada layar Daftar Chat harus dikunci tetap tampil penuh:
+ * - User fokus atau sedang mengetik di Search Inbox,
+ * - Dropdown kategori (`"Semua ▾"`) sedang terbuka, atau
+ * - Mode Multi-Select (`"X dipilih"`) sedang aktif.
+ */
+fun shouldLockChatBarsExpanded(
+    isSearchFocused: Boolean,
+    searchQuery: String,
+    isFilterMenuExpanded: Boolean,
+    isSelectionMode: Boolean,
+): Boolean = isSearchFocused || searchQuery.isNotBlank() || isFilterMenuExpanded || isSelectionMode
+
 @Composable
 private fun ChatListContent(
     rooms: List<ChatRoomUiModel>,
@@ -3170,172 +3199,323 @@ private fun ChatListContent(
     unreadChatCount: Int = 0,
     onSelectTab: (HomeNavTab) -> Unit = {},
 ) {
+    val isPreview = LocalInspectionMode.current
+    val density = LocalDensity.current
     var filterMenuExpanded by remember { mutableStateOf(false) }
+    var isSearchFocused by remember { mutableStateOf(false) }
     val isSelectionMode = selectedRoomIds.isNotEmpty()
 
-    Scaffold(
-        modifier = modifier,
-        containerColor = HomeNavy,
-        contentColor = HomeText,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        topBar = {
-            if (isSelectionMode) {
-                ChatSelectionTopBar(
-                    selectedCount = selectedRoomIds.size,
-                    deleteEnabled = !isBatchProcessing,
-                    onCloseClick = onExitSelectionMode,
-                    onDeleteClick = onRequestBatchDelete,
-                )
-            } else if (showBackButton) {
-                KuySubScreenTopBar(
-                    title = "Pesan",
-                    onBackClick = onBack,
-                    showDivider = true,
-                )
-            } else {
-                KuyHomeTopBar(
-                    userAvatarUrl = userPhotoUrl,
-                    userDisplayName = userDisplayName,
-                    showStreak = false,
-                    showBottomDivider = true,
-                    expandCenterContent = false,
-                    onProfileClick = onProfileClick,
-                    centerContent = {
-                        Text(
-                            text = "Pesan",
-                            color = Color.White,
-                            fontFamily = Poppins,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                        )
-                    },
-                    trailingContent = {
-                        Box {
-                            Surface(
-                                onClick = { filterMenuExpanded = true },
-                                shape = CircleShape,
-                                color = ChatSearchPillBg,
-                                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.16f)),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
-                                    Text(
-                                        text = selectedFilter.label,
-                                        color = Color.White,
-                                        fontFamily = Poppins,
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                    )
-                                    Icon(
-                                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                                        contentDescription = "Pilih kategori pesan",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            }
+    val listState = rememberLazyListState()
+    val isAtTop by remember(listState) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+        }
+    }
+    val barsLocked = shouldLockChatBarsExpanded(
+        isSearchFocused = isSearchFocused,
+        searchQuery = searchQuery,
+        isFilterMenuExpanded = filterMenuExpanded,
+        isSelectionMode = isSelectionMode,
+    )
+    val chatScrollState = rememberHomeFeedScrollState(
+        isAtTop = { isAtTop },
+        isScrollHideEnabled = { !barsLocked },
+    )
 
-                            ChatCategoryDropdownMenu(
-                                expanded = filterMenuExpanded,
-                                selectedFilter = selectedFilter,
-                                onDismiss = { filterMenuExpanded = false },
-                                onSelectFilter = { filter ->
-                                    filterMenuExpanded = false
-                                    onFilterChange(filter)
-                                },
-                                onOpenSettings = {
-                                    filterMenuExpanded = false
-                                    onOpenSettings()
-                                },
-                                onMarkAllRead = {
-                                    filterMenuExpanded = false
-                                    onMarkAllRead()
-                                },
-                            )
-                        }
-                    },
-                )
-            }
-        },
-        floatingActionButton = {
-            if (!isSelectionMode) {
-                FloatingActionButton(
-                    onClick = onOpenNewChat,
-                    shape = CircleShape,
-                    containerColor = HomeOrange,
-                    contentColor = Color.White,
-                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp),
-                    modifier = Modifier.size(56.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.AddComment,
-                        contentDescription = "Pesan baru",
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp),
+    LaunchedEffect(barsLocked) {
+        if (barsLocked) {
+            chatScrollState.reset()
+        }
+    }
+    LaunchedEffect(isAtTop) {
+        if (isAtTop) {
+            chatScrollState.reset()
+        }
+    }
+    LaunchedEffect(selectedFilter) {
+        chatScrollState.reset()
+    }
+    com.example.olahragakuy.ui.components.RegisterKuyRefresh {
+        chatScrollState.reset()
+    }
+
+    val isScrolledOverFeed = !isAtTop
+    val frostedSurfaceColor = rememberKuyFrostedSurfaceColor(isScrolledOverFeed)
+
+    val statusBarTopPadding = if (isPreview) {
+        0.dp
+    } else {
+        WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    }
+    val navBarBottomPadding = if (isPreview) {
+        0.dp
+    } else {
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    }
+    val statusBarTopPx = with(density) { statusBarTopPadding.toPx() }
+    val listTopPadding = statusBarTopPadding + KuyHomeTopBarHeight + ChatSearchBarHeight
+    val listBottomPadding = navBarBottomPadding + (if (showBottomBar) KuyBottomNavHeight else 0.dp) + 88.dp
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(HomeNavy)
+            .nestedScroll(chatScrollState.nestedScrollConnection),
+    ) {
+        // Lapisan 1: Daftar percakapan edge-to-edge di atas kanvas gelap bersih
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .background(HomeNavy),
+            contentPadding = PaddingValues(
+                top = listTopPadding,
+                bottom = listBottomPadding,
+            ),
+        ) {
+            if (rooms.isEmpty()) {
+                item(key = "chat_empty_state") {
+                    ChatListEmptyState(
+                        selectedFilter = selectedFilter,
+                        hasQuery = searchQuery.isNotBlank(),
+                        query = searchQuery,
+                        onComposeClick = onOpenNewChat,
+                    )
+                }
+            } else {
+                items(rooms, key = { it.id }) { room ->
+                    ChatRoomRow(
+                        room = room,
+                        unreadCount = unreadCountsByRoom[room.id] ?: 0,
+                        isSelected = room.id in selectedRoomIds,
+                        onClick = { onRoomClick(room) },
+                        onLongClick = { onRoomLongClick(room) },
                     )
                 }
             }
-        },
-        bottomBar = {
-            if (showBottomBar) {
-                KuyBottomNavBar(
-                    selectedTab = HomeNavTab.CHAT,
-                    onSelectTab = onSelectTab,
-                    unreadChatCount = unreadChatCount,
-                )
-            }
-        },
-    ) { insets ->
+        }
+
+        // Lapisan 2: Header atas seragam frosted + Sticky Search Inbox (zero double-alpha & zero garis belang)
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .background(HomeNavy)
-                .padding(insets),
+                .align(Alignment.TopCenter)
+                .fillMaxWidth(),
         ) {
-            // Search bar pill gelap ramping ala X DM
-            ChatSearchPillField(
-                query = searchQuery,
-                onQueryChange = onSearchQueryChange,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-            )
+            if (statusBarTopPadding > 0.dp) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(statusBarTopPadding)
+                        .background(frostedSurfaceColor),
+                )
+            }
 
-            // Daftar percakapan nyata di atas kanvas gelap bersih
-            LazyColumn(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
-                    .background(HomeNavy),
-                contentPadding = PaddingValues(bottom = 88.dp),
+                    .clipToBounds(),
             ) {
-                if (rooms.isEmpty()) {
-                    item(key = "chat_empty_state") {
-                        ChatListEmptyState(
-                            selectedFilter = selectedFilter,
-                            hasQuery = searchQuery.isNotBlank(),
-                            query = searchQuery,
-                            onComposeClick = onOpenNewChat,
-                        )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            translationY = chatScrollState.stickySubHeaderTranslationYPx
+                        },
+                ) {
+                    // Baris 1: TopBar Chat (tanpa statusBarsPadding ganda & tanpa divider tengah)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onSizeChanged { size ->
+                                val contentHeightPx = size.height.toFloat()
+                                if (contentHeightPx > 0f) {
+                                    chatScrollState.updateTopBarContentHeightPx(contentHeightPx)
+                                    chatScrollState.updateTopBarHeightPx(contentHeightPx + statusBarTopPx)
+                                }
+                            },
+                    ) {
+                        if (isSelectionMode) {
+                            ChatSelectionTopBar(
+                                selectedCount = selectedRoomIds.size,
+                                deleteEnabled = !isBatchProcessing,
+                                onCloseClick = onExitSelectionMode,
+                                onDeleteClick = onRequestBatchDelete,
+                                containerColor = frostedSurfaceColor,
+                                applyStatusBarsPadding = false,
+                                showBottomDivider = false,
+                            )
+                        } else if (showBackButton) {
+                            KuySubScreenTopBar(
+                                title = "Pesan",
+                                onBackClick = onBack,
+                                containerColor = frostedSurfaceColor,
+                                showDivider = false,
+                                applyStatusBarsPadding = false,
+                            )
+                        } else {
+                            KuyHomeTopBar(
+                                userAvatarUrl = userPhotoUrl,
+                                userDisplayName = userDisplayName,
+                                isScrolledOverFeed = isScrolledOverFeed,
+                                showStreak = false,
+                                showBottomDivider = false,
+                                applyStatusBarsPadding = false,
+                                expandCenterContent = false,
+                                onProfileClick = onProfileClick,
+                                centerContent = {
+                                    Text(
+                                        text = "Pesan",
+                                        color = Color.White,
+                                        fontFamily = Poppins,
+                                        fontSize = 17.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                    )
+                                },
+                                trailingContent = {
+                                    Box {
+                                        Surface(
+                                            onClick = { filterMenuExpanded = true },
+                                            shape = CircleShape,
+                                            color = ChatSearchPillBg,
+                                            border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.16f)),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                            ) {
+                                                Text(
+                                                    text = selectedFilter.label,
+                                                    color = Color.White,
+                                                    fontFamily = Poppins,
+                                                    fontSize = 12.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                                    contentDescription = "Pilih kategori pesan",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        }
+
+                                        ChatCategoryDropdownMenu(
+                                            expanded = filterMenuExpanded,
+                                            selectedFilter = selectedFilter,
+                                            onDismiss = { filterMenuExpanded = false },
+                                            onSelectFilter = { filter ->
+                                                filterMenuExpanded = false
+                                                onFilterChange(filter)
+                                            },
+                                            onOpenSettings = {
+                                                filterMenuExpanded = false
+                                                onOpenSettings()
+                                            },
+                                            onMarkAllRead = {
+                                                filterMenuExpanded = false
+                                                onMarkAllRead()
+                                            },
+                                        )
+                                    }
+                                },
+                            )
+                        }
                     }
-                } else {
-                    items(rooms, key = { it.id }) { room ->
-                        ChatRoomRow(
-                            room = room,
-                            unreadCount = unreadCountsByRoom[room.id] ?: 0,
-                            isSelected = room.id in selectedRoomIds,
-                            onClick = { onRoomClick(room) },
-                            onLongClick = { onRoomLongClick(room) },
+
+                    // Baris 2: Sticky Search Inbox Container (menyatu mulus + hairline hanya di tepi bawah)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(ChatSearchBarHeight)
+                            .background(frostedSurfaceColor),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .padding(horizontal = 16.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ChatSearchPillField(
+                                query = searchQuery,
+                                onQueryChange = onSearchQueryChange,
+                                onFocusChanged = { isSearchFocused = it },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        HorizontalDivider(
+                            thickness = 0.8.dp,
+                            color = if (isScrolledOverFeed) {
+                                KuyFrostedHairlineColor
+                            } else {
+                                HomeBlue.copy(alpha = 0.5f)
+                            },
                         )
                     }
                 }
             }
         }
+
+        // Lapisan 3: FAB Chat `+` melayang di kanan bawah, ikut turun sinkron bersama Bottom Nav Bar
+        if (!isSelectionMode) {
+            FloatingActionButton(
+                onClick = onOpenNewChat,
+                shape = CircleShape,
+                containerColor = HomeOrange,
+                contentColor = Color.White,
+                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(
+                        end = 16.dp,
+                        bottom = (if (showBottomBar) KuyBottomNavHeight else 0.dp) + 16.dp,
+                    )
+                    .graphicsLayer {
+                        translationY = if (showBottomBar) chatScrollState.fabTranslationYPx else 0f
+                    }
+                    .size(56.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.AddComment,
+                    contentDescription = "Pesan baru",
+                    tint = Color.White,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+        }
+
+        // Lapisan 4: Bottom Navigation Bar 5 tab dengan auto-hide + auto-snap & dark frosted seragam
+        if (showBottomBar) {
+            KuyBottomNavBar(
+                selectedTab = HomeNavTab.CHAT,
+                onSelectTab = onSelectTab,
+                unreadChatCount = unreadChatCount,
+                isScrolledOverFeed = isScrolledOverFeed,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .onSizeChanged { size ->
+                        chatScrollState.updateBottomBarHeightPx(size.height.toFloat())
+                    }
+                    .graphicsLayer {
+                        translationY = chatScrollState.bottomBarTranslationYPx
+                    },
+            )
+        }
+
+        // Lapisan 5: SnackbarHost feedback aman di atas navbar
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(
+                    bottom = if (showBottomBar) KuyBottomNavHeight + 8.dp else 12.dp,
+                ),
+        )
     }
 }
 
@@ -3345,17 +3525,20 @@ private fun ChatSelectionTopBar(
     deleteEnabled: Boolean,
     onCloseClick: () -> Unit,
     onDeleteClick: () -> Unit,
+    containerColor: Color = ChatSearchPillBg,
+    applyStatusBarsPadding: Boolean = true,
+    showBottomDivider: Boolean = true,
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(ChatSearchPillBg)
-            .statusBarsPadding(),
+            .background(containerColor)
+            .then(if (applyStatusBarsPadding) Modifier.statusBarsPadding() else Modifier),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(54.dp)
+                .height(KuyHomeTopBarHeight)
                 .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -3396,10 +3579,12 @@ private fun ChatSelectionTopBar(
                 )
             }
         }
-        HorizontalDivider(
-            thickness = 0.6.dp,
-            color = ChatHairlineDivider,
-        )
+        if (showBottomDivider) {
+            HorizontalDivider(
+                thickness = 0.6.dp,
+                color = ChatHairlineDivider,
+            )
+        }
     }
 }
 
@@ -3524,6 +3709,7 @@ private fun ChatSearchPillField(
     query: String,
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onFocusChanged: (Boolean) -> Unit = {},
 ) {
     Row(
         modifier = modifier
@@ -3552,7 +3738,11 @@ private fun ChatSearchPillField(
             ),
             cursorBrush = SolidColor(HomeOrange),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .onFocusChanged { focusState ->
+                    onFocusChanged(focusState.isFocused)
+                },
             decorationBox = { innerTextField ->
                 Box(contentAlignment = Alignment.CenterStart) {
                     if (query.isEmpty()) {

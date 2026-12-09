@@ -898,4 +898,92 @@ class ChatInboxFilterTest {
         assertEquals(0L, mergedFullReset.myHistoryVisibleFromSeconds)
         assertEquals(0, mergedFullReset.myHistoryVisibleFromNanoseconds)
     }
+
+    // =========================================================================
+    // Guard Scroll-Hide Chat Inbox (shouldLockChatBarsExpanded)
+    // =========================================================================
+
+    @Test
+    fun shouldLockChatBarsExpandedReturnsFalseWhenAllGuardsInactiveAndQueryBlank() {
+        assertFalse(
+            shouldLockChatBarsExpanded(
+                isSearchFocused = false,
+                searchQuery = "",
+                isFilterMenuExpanded = false,
+                isSelectionMode = false,
+            ),
+        )
+        assertFalse(
+            shouldLockChatBarsExpanded(
+                isSearchFocused = false,
+                searchQuery = "   \t  ",
+                isFilterMenuExpanded = false,
+                isSelectionMode = false,
+            ),
+        )
+    }
+
+    @Test
+    fun shouldLockChatBarsExpandedReturnsTrueWhenAnySingleGuardIsActive() {
+        assertTrue(
+            shouldLockChatBarsExpanded(
+                isSearchFocused = true,
+                searchQuery = "",
+                isFilterMenuExpanded = false,
+                isSelectionMode = false,
+            ),
+        )
+        assertTrue(
+            shouldLockChatBarsExpanded(
+                isSearchFocused = false,
+                searchQuery = "futsal",
+                isFilterMenuExpanded = false,
+                isSelectionMode = false,
+            ),
+        )
+        assertTrue(
+            shouldLockChatBarsExpanded(
+                isSearchFocused = false,
+                searchQuery = "",
+                isFilterMenuExpanded = true,
+                isSelectionMode = false,
+            ),
+        )
+        assertTrue(
+            shouldLockChatBarsExpanded(
+                isSearchFocused = false,
+                searchQuery = "",
+                isFilterMenuExpanded = false,
+                isSelectionMode = true,
+            ),
+        )
+    }
+
+    @Test
+    fun shouldLockChatBarsExpandedReturnsTrueWhenMultipleGuardsCombined() {
+        assertTrue(
+            shouldLockChatBarsExpanded(
+                isSearchFocused = true,
+                searchQuery = "lari pagi",
+                isFilterMenuExpanded = false,
+                isSelectionMode = false,
+            ),
+        )
+        assertTrue(
+            shouldLockChatBarsExpanded(
+                isSearchFocused = false,
+                searchQuery = "futsal",
+                isFilterMenuExpanded = true,
+                isSelectionMode = true,
+            ),
+        )
+        assertTrue(
+            shouldLockChatBarsExpanded(
+                isSearchFocused = true,
+                searchQuery = "komunitas",
+                isFilterMenuExpanded = true,
+                isSelectionMode = true,
+            ),
+        )
+    }
 }
