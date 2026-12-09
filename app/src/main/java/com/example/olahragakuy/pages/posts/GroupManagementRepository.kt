@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldPath
@@ -19,7 +20,8 @@ private class GroupMutationException(message: String) : Exception(message)
 
 /**
  * Repository transaksional untuk aksi hapus riwayat DM per-user dan manajemen Komunitas
- * (ganti nama, ganti foto via Cloudinary, tambah/kick anggota, keluar, dan hapus komunitas).
+ * (ganti nama, ganti foto via Cloudinary, kelola Admin 3 tingkat, tambah/kick anggota
+ * dengan opsi riwayat pesan, keluar + suksesi Creator, dan hapus komunitas).
  *
  * Seluruh operasi tulis Firestore menggunakan `db.runTransaction` (read-before-write)
  * yang selaras ketat dengan `firestore.rules`, dan seluruh callback di-dispatch ke Main Thread.
@@ -136,8 +138,9 @@ object GroupManagementRepository {
     }
 
     /**
-     * Mengganti nama komunitas (khusus Admin) dalam 1 transaksi Firestore.
-     * Sekaligus menyertakan `adminIds` efektif agar komunitas legacy tetap lolos `firestore.rules`.
+     * Mengganti nama komunitas (Creator atau Admin operasional) dalam 1 transaksi Firestore.
+     * - Creator boleh sekaligus menyertakan `adminIds` efektif dan backfill `ownerId` legacy.
+     * - Admin non-Creator DILARANG menyentuh `ownerId` maupun `adminIds`.
      */
     fun renameCommunity(
         roomId: String,
@@ -172,23 +175,39 @@ object GroupManagementRepository {
                 }
                 val participants = extractStringList(snap, "participantIds")
                 val admins = extractStringList(snap, "adminIds")
-                val createdBy = snap.getString("createdBy").orEmpty()
-                if (!canAdminManageGroup(cleanActor, participants, admins, createdBy)) {
+                val createdBy = snap.getString("createdBy")?.trim().orEmpty()
+                val currentOwnerId = snap.getString("ownerId")?.trim().orEmpty()
+                if (!canAdminManageGroup(cleanActor, participants, admins, createdBy, currentOwnerId)) {
                     throw GroupMutationException("Hanya admin komunitas yang dapat mengganti nama.")
                 }
-                val effectiveAdmins = resolveEffectiveGroupAdminIds(participants, admins, createdBy)
-                if (effectiveAdmins.isEmpty()) {
-                    throw GroupMutationException("Daftar admin komunitas tidak valid.")
-                }
-
-                transaction.update(
-                    roomRef,
-                    mapOf(
-                        "name" to trimmedName,
-                        "adminIds" to effectiveAdmins,
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    ),
+                val actorIsCreator = isUserGroupCreator(
+                    userId = cleanActor,
+                    participantIds = participants,
+                    ownerId = currentOwnerId,
+                    createdBy = createdBy,
+                    adminIds = admins,
                 )
+
+                val updates = buildList<Pair<FieldPath, Any>> {
+                    add(FieldPath.of("name") to trimmedName)
+                    if (actorIsCreator) {
+                        val effectiveAdmins = resolveEffectiveGroupAdminIds(
+                            participantIds = participants,
+                            adminIds = admins,
+                            createdBy = createdBy,
+                            ownerId = currentOwnerId,
+                        )
+                        if (effectiveAdmins.isEmpty()) {
+                            throw GroupMutationException("Daftar admin komunitas tidak valid.")
+                        }
+                        add(FieldPath.of("adminIds") to effectiveAdmins)
+                        if (currentOwnerId.isBlank()) {
+                            add(FieldPath.of("ownerId") to cleanActor)
+                        }
+                    }
+                    add(FieldPath.of("updatedAt") to FieldValue.serverTimestamp())
+                }
+                updateDocumentAtomically(transaction, roomRef, updates)
                 trimmedName
             }
                 .addOnSuccessListener { savedName ->
@@ -217,7 +236,9 @@ object GroupManagementRepository {
     }
 
     /**
-     * Memperbarui URL foto komunitas (khusus Admin) dalam 1 transaksi Firestore.
+     * Memperbarui URL foto komunitas (Creator atau Admin operasional) dalam 1 transaksi Firestore.
+     * - Creator boleh sekaligus menyertakan `adminIds` efektif dan backfill `ownerId` legacy.
+     * - Admin non-Creator DILARANG menyentuh `ownerId` maupun `adminIds`.
      */
     fun updateCommunityPhoto(
         roomId: String,
@@ -253,23 +274,39 @@ object GroupManagementRepository {
                 }
                 val participants = extractStringList(snap, "participantIds")
                 val admins = extractStringList(snap, "adminIds")
-                val createdBy = snap.getString("createdBy").orEmpty()
-                if (!canAdminManageGroup(cleanActor, participants, admins, createdBy)) {
+                val createdBy = snap.getString("createdBy")?.trim().orEmpty()
+                val currentOwnerId = snap.getString("ownerId")?.trim().orEmpty()
+                if (!canAdminManageGroup(cleanActor, participants, admins, createdBy, currentOwnerId)) {
                     throw GroupMutationException("Hanya admin komunitas yang dapat mengganti foto.")
                 }
-                val effectiveAdmins = resolveEffectiveGroupAdminIds(participants, admins, createdBy)
-                if (effectiveAdmins.isEmpty()) {
-                    throw GroupMutationException("Daftar admin komunitas tidak valid.")
-                }
-
-                transaction.update(
-                    roomRef,
-                    mapOf(
-                        "photoUrl" to trimmedUrl,
-                        "adminIds" to effectiveAdmins,
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    ),
+                val actorIsCreator = isUserGroupCreator(
+                    userId = cleanActor,
+                    participantIds = participants,
+                    ownerId = currentOwnerId,
+                    createdBy = createdBy,
+                    adminIds = admins,
                 )
+
+                val updates = buildList<Pair<FieldPath, Any>> {
+                    add(FieldPath.of("photoUrl") to trimmedUrl)
+                    if (actorIsCreator) {
+                        val effectiveAdmins = resolveEffectiveGroupAdminIds(
+                            participantIds = participants,
+                            adminIds = admins,
+                            createdBy = createdBy,
+                            ownerId = currentOwnerId,
+                        )
+                        if (effectiveAdmins.isEmpty()) {
+                            throw GroupMutationException("Daftar admin komunitas tidak valid.")
+                        }
+                        add(FieldPath.of("adminIds") to effectiveAdmins)
+                        if (currentOwnerId.isBlank()) {
+                            add(FieldPath.of("ownerId") to cleanActor)
+                        }
+                    }
+                    add(FieldPath.of("updatedAt") to FieldValue.serverTimestamp())
+                }
+                updateDocumentAtomically(transaction, roomRef, updates)
                 trimmedUrl
             }
                 .addOnSuccessListener { savedUrl ->
@@ -298,16 +335,20 @@ object GroupManagementRepository {
     }
 
     /**
-     * Menambahkan anggota baru ke komunitas (khusus Admin) memakai [planAddCommunityMembers]
-     * di dalam 1 transaksi Firestore.
+     * Menambahkan anggota baru ke komunitas (Creator atau Admin operasional) memakai
+     * [planAddCommunityMembers] di dalam 1 transaksi Firestore.
      *
-     * Jika ada anggota baru yang sebelumnya tercatat di `removedAtByUser`, key tersebut
-     * ikut dibersihkan dengan `FieldValue.delete()` dalam 1 `transaction.update` atomik.
+     * - Jika ada anggota baru yang sebelumnya tercatat di `removedAtByUser`, key tersebut
+     *   ikut dibersihkan dengan `FieldValue.delete()`.
+     * - Menulis `historyVisibleFromByUser.<uid>` secara atomik:
+     *   - `sharePreviousHistory == true` (ON) → sentinel `Timestamp(0, 0)` (buka riwayat penuh).
+     *   - `sharePreviousHistory == false` (OFF) → `FieldValue.serverTimestamp()` (cutoff mulai sekarang).
      */
     fun addCommunityMembers(
         roomId: String,
         actorUid: String,
         membersToAdd: List<FollowingFriend>,
+        sharePreviousHistory: Boolean = false,
         onSuccess: (GroupMemberMutationPlan) -> Unit,
         onError: (String) -> Unit,
     ) {
@@ -336,7 +377,8 @@ object GroupManagementRepository {
                 val currentParticipants = extractStringList(snap, "participantIds")
                 val currentNames = extractStringList(snap, "participantNames")
                 val currentAdmins = extractStringList(snap, "adminIds")
-                val createdBy = snap.getString("createdBy").orEmpty()
+                val createdBy = snap.getString("createdBy")?.trim().orEmpty()
+                val currentOwnerId = snap.getString("ownerId")?.trim().orEmpty()
 
                 val plan = planAddCommunityMembers(
                     actorUid = cleanActor,
@@ -345,21 +387,34 @@ object GroupManagementRepository {
                     currentAdminIds = currentAdmins,
                     createdBy = createdBy,
                     membersToAdd = membersToAdd,
+                    ownerId = currentOwnerId,
                 ).getOrElse { err ->
                     throw GroupMutationException(err.message ?: "Gagal menambahkan anggota komunitas.")
                 }
 
                 val existingRemovedKeys = extractTimestampMapKeys(snap, "removedAtByUser")
-                val uidsToClearFromRemoved = plan.addedParticipantIds.filter { it in existingRemovedKeys }
+                val historyVisibilityValue: Any = if (sharePreviousHistory) {
+                    Timestamp(HISTORY_FULL_RESET_SENTINEL_SECONDS, 0)
+                } else {
+                    FieldValue.serverTimestamp()
+                }
 
                 val updates = buildList<Pair<FieldPath, Any>> {
                     add(FieldPath.of("participantIds") to plan.nextParticipantIds)
                     add(FieldPath.of("participantNames") to plan.nextParticipantNames.take(GROUP_MAX_MEMBERS))
                     add(FieldPath.of("statusOrMembers") to plan.nextStatusOrMembers)
-                    add(FieldPath.of("adminIds") to plan.nextAdminIds)
+                    if (plan.shouldUpdateAdminIds) {
+                        add(FieldPath.of("adminIds") to plan.nextAdminIds)
+                    }
+                    if (plan.shouldUpdateOwnerId) {
+                        add(FieldPath.of("ownerId") to plan.nextOwnerId)
+                    }
                     add(FieldPath.of("updatedAt") to FieldValue.serverTimestamp())
-                    uidsToClearFromRemoved.forEach { reAddedUid ->
-                        add(FieldPath.of("removedAtByUser", reAddedUid) to FieldValue.delete())
+                    plan.addedParticipantIds.forEach { addedUid ->
+                        if (addedUid in existingRemovedKeys) {
+                            add(FieldPath.of("removedAtByUser", addedUid) to FieldValue.delete())
+                        }
+                        add(FieldPath.of("historyVisibleFromByUser", addedUid) to historyVisibilityValue)
                     }
                 }
                 updateDocumentAtomically(transaction, roomRef, updates)
@@ -391,8 +446,8 @@ object GroupManagementRepository {
     }
 
     /**
-     * Mengeluarkan (*kick*) anggota lain dari komunitas (khusus Admin) memakai
-     * [planKickCommunityMember] di dalam 1 transaksi Firestore, sekaligus mencatat
+     * Mengeluarkan (*kick*) anggota lain dari komunitas sesuai proteksi 3 tingkat
+     * ([planKickCommunityMember]) di dalam 1 transaksi Firestore, sekaligus mencatat
      * `removedAtByUser.<targetUid> = FieldValue.serverTimestamp()` secara atomik.
      */
     fun kickCommunityMember(
@@ -424,7 +479,8 @@ object GroupManagementRepository {
                 val currentParticipants = extractStringList(snap, "participantIds")
                 val currentNames = extractStringList(snap, "participantNames")
                 val currentAdmins = extractStringList(snap, "adminIds")
-                val createdBy = snap.getString("createdBy").orEmpty()
+                val createdBy = snap.getString("createdBy")?.trim().orEmpty()
+                val currentOwnerId = snap.getString("ownerId")?.trim().orEmpty()
 
                 val plan = planKickCommunityMember(
                     actorUid = cleanActor,
@@ -433,18 +489,24 @@ object GroupManagementRepository {
                     currentParticipantNames = currentNames,
                     currentAdminIds = currentAdmins,
                     createdBy = createdBy,
+                    ownerId = currentOwnerId,
                 ).getOrElse { err ->
                     throw GroupMutationException(err.message ?: "Gagal mengeluarkan anggota komunitas.")
                 }
 
-                val updates = listOf<Pair<FieldPath, Any>>(
-                    FieldPath.of("participantIds") to plan.nextParticipantIds,
-                    FieldPath.of("participantNames") to plan.nextParticipantNames.take(GROUP_MAX_MEMBERS),
-                    FieldPath.of("statusOrMembers") to plan.nextStatusOrMembers,
-                    FieldPath.of("adminIds") to plan.nextAdminIds,
-                    FieldPath.of("removedAtByUser", cleanTarget) to FieldValue.serverTimestamp(),
-                    FieldPath.of("updatedAt") to FieldValue.serverTimestamp(),
-                )
+                val updates = buildList<Pair<FieldPath, Any>> {
+                    add(FieldPath.of("participantIds") to plan.nextParticipantIds)
+                    add(FieldPath.of("participantNames") to plan.nextParticipantNames.take(GROUP_MAX_MEMBERS))
+                    add(FieldPath.of("statusOrMembers") to plan.nextStatusOrMembers)
+                    if (plan.shouldUpdateAdminIds) {
+                        add(FieldPath.of("adminIds") to plan.nextAdminIds)
+                    }
+                    if (plan.shouldUpdateOwnerId) {
+                        add(FieldPath.of("ownerId") to plan.nextOwnerId)
+                    }
+                    add(FieldPath.of("removedAtByUser", cleanTarget) to FieldValue.serverTimestamp())
+                    add(FieldPath.of("updatedAt") to FieldValue.serverTimestamp())
+                }
                 updateDocumentAtomically(transaction, roomRef, updates)
                 plan
             }
@@ -474,16 +536,94 @@ object GroupManagementRepository {
     }
 
     /**
-     * Keluar dari komunitas (*exit*) untuk anggota biasa maupun Admin memakai [planExitCommunity]
-     * dalam 1 transaksi Firestore:
-     * - Jika anggota terakhir (0 tersisa) → menghapus dokumen induk `chats/{roomId}`.
-     * - Jika masih ada anggota lain → mencatat `removedAtByUser.<actorUid>` secara atomik
-     *   sehingga pengguna beralih ke mode arsip *read-only* di Inbox.
-     * - Khusus non-admin (`!wasAdmin`): DILARANG menyertakan field `adminIds`.
+     * Memperbarui daftar Admin komunitas (multiple promote & multiple demote sekaligus)
+     * secara atomik dalam 1 transaksi Firestore — khusus Creator.
+     */
+    fun updateCommunityAdmins(
+        roomId: String,
+        actorUid: String,
+        desiredAdminIds: Set<String>,
+        onSuccess: (GroupAdminUpdatePlan) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        val cleanRoomId = roomId.trim()
+        val cleanActor = actorUid.trim()
+        if (cleanRoomId.isEmpty() || !isValidChatUserUid(cleanActor)) {
+            runOnMainThread { onError("Data komunitas atau akun tidak valid.") }
+            return
+        }
+
+        try {
+            val db = FirebaseFirestore.getInstance()
+            val roomRef = db.collection(CHAT_COLLECTION).document(cleanRoomId)
+            db.runTransaction { transaction ->
+                val snap = transaction.get(roomRef)
+                if (!snap.exists()) {
+                    throw GroupMutationException("Komunitas tidak ditemukan atau sudah dihapus.")
+                }
+                if (snap.getBoolean("isGroup") != true) {
+                    throw GroupMutationException("Ruang obrolan ini bukan komunitas.")
+                }
+                val currentParticipants = extractStringList(snap, "participantIds")
+                val currentAdmins = extractStringList(snap, "adminIds")
+                val createdBy = snap.getString("createdBy")?.trim().orEmpty()
+                val currentOwnerId = snap.getString("ownerId")?.trim().orEmpty()
+
+                val plan = planUpdateCommunityAdmins(
+                    actorUid = cleanActor,
+                    currentParticipantIds = currentParticipants,
+                    currentAdminIds = currentAdmins,
+                    desiredAdminIds = desiredAdminIds,
+                    ownerId = currentOwnerId,
+                    createdBy = createdBy,
+                ).getOrElse { err ->
+                    throw GroupMutationException(err.message ?: "Gagal memperbarui daftar Admin komunitas.")
+                }
+
+                val updates = buildList<Pair<FieldPath, Any>> {
+                    add(FieldPath.of("adminIds") to plan.nextAdminIds)
+                    if (currentOwnerId.isBlank()) {
+                        add(FieldPath.of("ownerId") to plan.effectiveOwnerId)
+                    }
+                    add(FieldPath.of("updatedAt") to FieldValue.serverTimestamp())
+                }
+                updateDocumentAtomically(transaction, roomRef, updates)
+                plan
+            }
+                .addOnSuccessListener { plan ->
+                    runOnMainThread { onSuccess(plan) }
+                }
+                .addOnFailureListener { error ->
+                    Log.e(
+                        TAG_GROUP_MANAGEMENT_REPO,
+                        "Gagal memperbarui daftar Admin room=$cleanRoomId: ${error.message}",
+                        error,
+                    )
+                    runOnMainThread {
+                        onError(friendlyRepositoryError(error, "Gagal memperbarui daftar Admin. Coba lagi."))
+                    }
+                }
+        } catch (error: Exception) {
+            Log.e(
+                TAG_GROUP_MANAGEMENT_REPO,
+                "Exception saat memperbarui daftar Admin room=$cleanRoomId: ${error.message}",
+                error,
+            )
+            runOnMainThread {
+                onError(friendlyRepositoryError(error, "Gagal memperbarui daftar Admin. Coba lagi."))
+            }
+        }
+    }
+
+    /**
+     * Keluar dari komunitas (*exit*) untuk Anggota biasa, Admin non-Creator, maupun Creator
+     * (dengan suksesi `ownerId` otomatis atau eksplisit melalui [requestedSuccessorUid])
+     * memakai [planExitCommunity] dalam 1 transaksi Firestore.
      */
     fun exitCommunity(
         roomId: String,
         actorUid: String,
+        requestedSuccessorUid: String? = null,
         onSuccess: (GroupExitPlan) -> Unit,
         onError: (String) -> Unit,
     ) {
@@ -491,6 +631,7 @@ object GroupManagementRepository {
             roomId = roomId,
             actorUid = actorUid,
             alsoDeleteForSelf = false,
+            requestedSuccessorUid = requestedSuccessorUid,
             onSuccess = onSuccess,
             onError = onError,
         )
@@ -498,15 +639,12 @@ object GroupManagementRepository {
 
     /**
      * Keluar dari komunitas sekaligus menghapusnya dari daftar chat akun [actorUid] sendiri
-     * dalam 1 transaksi Firestore atomik:
-     * - Jika anggota terakhir (0 tersisa) → menghapus dokumen induk `chats/{roomId}`.
-     * - Jika masih ada anggota lain → mencatat `removedAtByUser.<actorUid>` dan
-     *   `deletedAtByUser.<actorUid>` secara bersamaan tanpa menghapus komunitas di akun lain.
-     * - Khusus non-admin (`!wasAdmin`): DILARANG menyertakan field `adminIds`.
+     * dalam 1 transaksi Firestore atomik (mendukung suksesi Creator via [requestedSuccessorUid]).
      */
     fun exitAndDeleteCommunityForSelf(
         roomId: String,
         actorUid: String,
+        requestedSuccessorUid: String? = null,
         onSuccess: (GroupExitPlan) -> Unit,
         onError: (String) -> Unit,
     ) {
@@ -514,6 +652,7 @@ object GroupManagementRepository {
             roomId = roomId,
             actorUid = actorUid,
             alsoDeleteForSelf = true,
+            requestedSuccessorUid = requestedSuccessorUid,
             onSuccess = onSuccess,
             onError = onError,
         )
@@ -523,6 +662,7 @@ object GroupManagementRepository {
         roomId: String,
         actorUid: String,
         alsoDeleteForSelf: Boolean,
+        requestedSuccessorUid: String? = null,
         onSuccess: (GroupExitPlan) -> Unit,
         onError: (String) -> Unit,
     ) {
@@ -558,13 +698,8 @@ object GroupManagementRepository {
                 val currentParticipants = extractStringList(snap, "participantIds")
                 val currentNames = extractStringList(snap, "participantNames")
                 val currentAdmins = extractStringList(snap, "adminIds")
-                val createdBy = snap.getString("createdBy").orEmpty()
-                val wasAdmin = isUserGroupAdmin(
-                    userId = cleanActor,
-                    participantIds = currentParticipants,
-                    adminIds = currentAdmins,
-                    createdBy = createdBy,
-                )
+                val createdBy = snap.getString("createdBy")?.trim().orEmpty()
+                val currentOwnerId = snap.getString("ownerId")?.trim().orEmpty()
 
                 val exitPlan = planExitCommunity(
                     actorUid = cleanActor,
@@ -572,6 +707,8 @@ object GroupManagementRepository {
                     currentParticipantNames = currentNames,
                     currentAdminIds = currentAdmins,
                     createdBy = createdBy,
+                    ownerId = currentOwnerId,
+                    requestedSuccessorUid = requestedSuccessorUid,
                 ).getOrElse { err ->
                     throw GroupMutationException(err.message ?: fallbackError)
                 }
@@ -587,8 +724,11 @@ object GroupManagementRepository {
                             add(FieldPath.of("participantIds") to mutation.nextParticipantIds)
                             add(FieldPath.of("participantNames") to mutation.nextParticipantNames.take(GROUP_MAX_MEMBERS))
                             add(FieldPath.of("statusOrMembers") to mutation.nextStatusOrMembers)
-                            if (wasAdmin) {
+                            if (mutation.shouldUpdateAdminIds) {
                                 add(FieldPath.of("adminIds") to mutation.nextAdminIds)
+                            }
+                            if (mutation.shouldUpdateOwnerId) {
+                                add(FieldPath.of("ownerId") to mutation.nextOwnerId)
                             }
                             add(FieldPath.of("removedAtByUser", cleanActor) to FieldValue.serverTimestamp())
                             if (alsoDeleteForSelf) {
@@ -710,7 +850,8 @@ object GroupManagementRepository {
     }
 
     /**
-     * Menghapus dokumen induk komunitas `chats/{roomId}` (khusus Admin) dalam 1 transaksi Firestore.
+     * Menghapus dokumen induk komunitas `chats/{roomId}` secara permanen (eksklusif Creator)
+     * dalam 1 transaksi Firestore.
      */
     fun deleteCommunity(
         roomId: String,
@@ -738,9 +879,18 @@ object GroupManagementRepository {
                 }
                 val participants = extractStringList(snap, "participantIds")
                 val admins = extractStringList(snap, "adminIds")
-                val createdBy = snap.getString("createdBy").orEmpty()
-                if (!canAdminManageGroup(cleanActor, participants, admins, createdBy)) {
-                    throw GroupMutationException("Hanya admin komunitas yang dapat menghapus komunitas ini.")
+                val createdBy = snap.getString("createdBy")?.trim().orEmpty()
+                val currentOwnerId = snap.getString("ownerId")?.trim().orEmpty()
+                if (
+                    !canDeleteCommunityPermanently(
+                        actorUid = cleanActor,
+                        participantIds = participants,
+                        ownerId = currentOwnerId,
+                        createdBy = createdBy,
+                        adminIds = admins,
+                    )
+                ) {
+                    throw GroupMutationException("Hanya Creator yang dapat menghapus komunitas secara permanen")
                 }
                 transaction.delete(roomRef)
                 Unit

@@ -442,10 +442,20 @@ class ChatInboxFilterTest {
             ),
         )
 
-        // Urutan: akun aktif paling atas -> Admin lain alfabetis (Andi, Zara Live) -> anggota biasa alfabetis (Budi, Cici)
+        // Urutan hierarki 3 tingkat: akun aktif paling atas -> Creator (Zara) -> Admin (Andi) -> Anggota (Budi, Cici)
         assertEquals(
-            listOf(currentUid, "uid_andi", "uid_zara", "uid_budi", "uid_cici"),
+            listOf(currentUid, "uid_zara", "uid_andi", "uid_budi", "uid_cici"),
             rows.map { it.uid },
+        )
+        assertEquals(
+            listOf(
+                CommunityMemberRole.MEMBER,
+                CommunityMemberRole.CREATOR,
+                CommunityMemberRole.ADMIN,
+                CommunityMemberRole.MEMBER,
+                CommunityMemberRole.MEMBER,
+            ),
+            rows.map { it.role },
         )
         assertTrue(rows[0].isCurrentUser)
         assertFalse(rows[0].isAdmin)
@@ -454,13 +464,13 @@ class ChatInboxFilterTest {
         assertEquals("https://example.com/rina.jpg", rows[0].photoUrl)
 
         assertTrue(rows[1].isAdmin)
+        assertEquals("Zara Live", rows[1].displayName)
+        assertEquals("zara.live", rows[1].username)
         assertTrue(rows[2].isAdmin)
-        assertEquals("Zara Live", rows[2].displayName)
-        assertEquals("zara.live", rows[2].username)
         assertFalse(rows[3].isAdmin)
         assertFalse(rows[4].isAdmin)
 
-        // Fallback Admin legacy (adminIds kosong & createdBy kosong -> peserta pertama jadi Admin)
+        // Fallback Creator legacy (ownerId, adminIds & createdBy kosong -> peserta pertama jadi Creator)
         val legacyRows = buildCommunityMemberRows(
             participantIds = listOf("uid_first", "uid_second"),
             participantNames = listOf("Pendiri Lama", "Anggota Kedua"),
@@ -470,6 +480,10 @@ class ChatInboxFilterTest {
             liveProfiles = emptyMap(),
         )
         assertEquals(listOf("uid_second", "uid_first"), legacyRows.map { it.uid })
+        assertEquals(
+            listOf(CommunityMemberRole.MEMBER, CommunityMemberRole.CREATOR),
+            legacyRows.map { it.role },
+        )
         assertFalse(legacyRows[0].isAdmin)
         assertTrue(legacyRows[0].isCurrentUser)
         assertTrue(legacyRows[1].isAdmin)
@@ -826,5 +840,62 @@ class ChatInboxFilterTest {
         assertEquals(12L, mergedSecond.myRemovedAtSeconds)
         assertEquals(345_000_000, mergedSecond.myRemovedAtNanoseconds)
         assertEquals(6_000L, mergedSecond.myDeletedAtMillis)
+    }
+
+    @Test
+    fun deduplicateChatRoomsPreservesOwnerIdAndHistoryVisibilityMetadata() {
+        val remoteWithCutoff = communityRoom.copy(
+            id = "group_history_cutoff",
+            ownerId = "uid_creator_new",
+            myHistoryVisibleFromMillis = 50_750L,
+            myHistoryVisibleFromSeconds = 50L,
+            myHistoryVisibleFromNanoseconds = 750_000_000,
+            hasHistoryFullReset = false,
+        )
+        val staleLocalCopy = communityRoom.copy(
+            id = "group_history_cutoff",
+            ownerId = "",
+            myHistoryVisibleFromMillis = 0L,
+            myHistoryVisibleFromSeconds = 0L,
+            myHistoryVisibleFromNanoseconds = 0,
+            hasHistoryFullReset = false,
+        )
+
+        val mergedCutoff = deduplicateChatRooms(
+            rooms = listOf(staleLocalCopy, remoteWithCutoff),
+            currentUserId = currentUid,
+        ).single()
+        assertEquals("uid_creator_new", mergedCutoff.ownerId)
+        assertEquals(50_750L, mergedCutoff.myHistoryVisibleFromMillis)
+        assertEquals(50L, mergedCutoff.myHistoryVisibleFromSeconds)
+        assertEquals(750_000_000, mergedCutoff.myHistoryVisibleFromNanoseconds)
+        assertFalse(mergedCutoff.hasHistoryFullReset)
+
+        val remoteWithFullReset = communityRoom.copy(
+            id = "group_history_reset",
+            ownerId = "uid_creator_reset",
+            myHistoryVisibleFromMillis = 0L,
+            myHistoryVisibleFromSeconds = 0L,
+            myHistoryVisibleFromNanoseconds = 0,
+            hasHistoryFullReset = true,
+        )
+        val localWithoutReset = communityRoom.copy(
+            id = "group_history_reset",
+            ownerId = "",
+            myHistoryVisibleFromMillis = 0L,
+            myHistoryVisibleFromSeconds = 0L,
+            myHistoryVisibleFromNanoseconds = 0,
+            hasHistoryFullReset = false,
+        )
+
+        val mergedFullReset = deduplicateChatRooms(
+            rooms = listOf(localWithoutReset, remoteWithFullReset),
+            currentUserId = currentUid,
+        ).single()
+        assertEquals("uid_creator_reset", mergedFullReset.ownerId)
+        assertTrue(mergedFullReset.hasHistoryFullReset)
+        assertEquals(0L, mergedFullReset.myHistoryVisibleFromMillis)
+        assertEquals(0L, mergedFullReset.myHistoryVisibleFromSeconds)
+        assertEquals(0, mergedFullReset.myHistoryVisibleFromNanoseconds)
     }
 }

@@ -522,15 +522,32 @@ fun KuyBottomNavBar(
     onSelectTab: (HomeNavTab) -> Unit,
     modifier: Modifier = Modifier,
     unreadChatCount: Int = 0,
+    isScrolledOverFeed: Boolean = false,
 ) {
     val chatBadgeText = formatBadgeCount(unreadChatCount)
+    val frostedProgress by animateFloatAsState(
+        targetValue = if (isScrolledOverFeed) 1f else 0f,
+        animationSpec = tween(durationMillis = 200),
+        label = "kuyBottomNavBarFrostedProgress",
+    )
+    val bottomBarBrush = Brush.verticalGradient(
+        colors = listOf(
+            HomeNavy.copy(alpha = 1f - (0.18f * frostedProgress)),
+            HomeNavy.copy(alpha = 1f - (0.06f * frostedProgress)),
+        ),
+    )
+    val topDividerColor = lerp(
+        start = NavDividerColor,
+        stop = Color.White.copy(alpha = 0.14f),
+        fraction = frostedProgress,
+    )
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(HomeNavy),
+            .background(bottomBarBrush),
     ) {
-        HorizontalDivider(thickness = 0.8.dp, color = NavDividerColor)
+        HorizontalDivider(thickness = 0.8.dp, color = topDividerColor)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -588,12 +605,14 @@ fun KuyBottomNavBar(
     modifier: Modifier = Modifier,
     selectedTab: HomeNavTab? = HomeNavTab.HOME,
     unreadChatCount: Int = 0,
+    isScrolledOverFeed: Boolean = false,
 ) {
     KuyBottomNavBar(
         selectedTab = selectedTab,
         onSelectTab = onTabSelected,
         modifier = modifier,
         unreadChatCount = unreadChatCount,
+        isScrolledOverFeed = isScrolledOverFeed,
     )
 }
 
@@ -885,5 +904,156 @@ private fun KuyBottomNavBarUnselectedPreview() {
             onSelectTab = {},
             unreadChatCount = 120,
         )
+    }
+}
+
+@Preview(
+    name = "Bottom Nav Solid vs Frosted",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+)
+@Composable
+private fun KuyBottomNavBarSolidVsFrostedPreview() {
+    OlahragaKuyTheme {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(HomeNavy)
+                .padding(vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Solid (Puncak Scroll / Tab Lain)",
+                    color = Color.White,
+                    fontFamily = Poppins,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(92.dp)
+                        .background(HomeNavy),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(HomeOrange),
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "Lari pagi 5K bareng komunitas",
+                                color = Color.White,
+                                fontFamily = Poppins,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "Konten feed tertutup penuh oleh BottomBar solid 100%",
+                                color = Color(0xFF93C5FD),
+                                fontFamily = Poppins,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    KuyBottomNavBar(
+                        selectedTab = HomeNavTab.HOME,
+                        onSelectTab = {},
+                        unreadChatCount = 4,
+                        isScrolledOverFeed = false,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Dark Frosted Translucent (Scroll di Atas Feed)",
+                    color = HomeOrange,
+                    fontFamily = Poppins,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(92.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    Color(0xFF1D4ED8),
+                                    Color(0xFFEA580C),
+                                    Color(0xFF0EA5E9),
+                                ),
+                            ),
+                        ),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White.copy(alpha = 0.90f)),
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "Sesi basket sore GOR Cikal",
+                                color = Color.White,
+                                fontFamily = Poppins,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "Konten feed tampak samar di balik BottomBar frosted",
+                                color = Color.White.copy(alpha = 0.92f),
+                                fontFamily = Poppins,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    KuyBottomNavBar(
+                        selectedTab = HomeNavTab.HOME,
+                        onSelectTab = {},
+                        unreadChatCount = 4,
+                        isScrolledOverFeed = true,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+            }
+        }
     }
 }

@@ -145,9 +145,11 @@ rules_version = '2';
 //   - updatedAt: timestamp (optional)
 //   - photoUrl: string (optional, <= 1000 chars)
 //   - createdBy: string (optional, <= 128 chars, immutable once set)
-//   - adminIds: list<string> (optional, <= 50 items, group admin UIDs)
+//   - ownerId: string (optional, <= 128 chars, current group Creator UID; mutable only on Creator exit succession or legacy backfill)
+//   - adminIds: list<string> (optional, <= 50 items, group admin UIDs including Creator)
 //   - deletedAtByUser: map<string, timestamp> (optional, per-user self-delete timestamps for DM & archived/exited communities)
 //   - removedAtByUser: map<string, timestamp> (optional, group former-member exit/kick timestamps)
+//   - historyVisibleFromByUser: map<string, timestamp> (optional, per-member chat history cutoff; Timestamp(0, 0) resets full history on re-add ON)
 //
 // Subcollection: chats/{chatId}/messages/{messageId}
 // Fields:
@@ -512,9 +514,22 @@ service cloud.firestore {
               && (!('username' in next) || next.usernameLower == next.username)));
       }
 
+      function validPresenceUpdate() {
+        let next = request.resource.data;
+        let changed = next.diff(resource.data).affectedKeys();
+        return isOwner(userId)
+          && changed.hasOnly(['isOnline', 'lastActiveAt'])
+          && 'isOnline' in next
+          && next.isOnline is bool
+          && 'lastActiveAt' in next
+          && next.lastActiveAt is timestamp
+          && next.lastActiveAt == request.time;
+      }
+
       allow read: if isAuthenticated();
       allow create: if validOwnerProfileCreate();
       allow update: if validOwnerProfileUpdate()
+        || validPresenceUpdate()
         || validSelfBusinessRoleSwitch()
         || validAdminBusinessNameUpdate()
         || validFollowerCountUpdate();
@@ -694,8 +709,8 @@ service cloud.firestore {
       return hasOnlyAllowedFields([
           'name', 'isGroup', 'statusOrMembers', 'lastMessage',
           'dateLabel', 'participantIds', 'participantNames', 'updatedAt',
-          'photoUrl', 'createdBy', 'adminIds', 'deletedAtByUser',
-          'removedAtByUser'
+          'photoUrl', 'createdBy', 'ownerId', 'adminIds', 'deletedAtByUser',
+          'removedAtByUser', 'historyVisibleFromByUser'
         ])
         && data.name is string
         && data.name.size() >= 1
@@ -709,9 +724,11 @@ service cloud.firestore {
         && (!('updatedAt' in data) || data.updatedAt is timestamp)
         && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 1000))
         && (!('createdBy' in data) || (data.createdBy is string && data.createdBy.size() <= 128))
+        && (!('ownerId' in data) || (data.ownerId is string && data.ownerId.size() <= 128))
         && (!('adminIds' in data) || (data.adminIds is list && data.adminIds.size() <= 50))
         && (!('deletedAtByUser' in data) || data.deletedAtByUser is map)
-        && (!('removedAtByUser' in data) || data.removedAtByUser is map);
+        && (!('removedAtByUser' in data) || data.removedAtByUser is map)
+        && (!('historyVisibleFromByUser' in data) || data.historyVisibleFromByUser is map);
     }
 
     function chatDocPath(chatId) {
@@ -756,13 +773,36 @@ service cloud.firestore {
         && data.removedAtByUser[request.auth.uid] is timestamp;
     }
 
+    function hasUserHistoryCutoff(chatData) {
+      return chatData.get('isGroup', false) == true
+        && ('historyVisibleFromByUser' in chatData)
+        && chatData.historyVisibleFromByUser is map
+        && (request.auth.uid in chatData.historyVisibleFromByUser)
+        && chatData.historyVisibleFromByUser[request.auth.uid] is timestamp
+        && chatData.historyVisibleFromByUser[request.auth.uid] > timestamp.value(0);
+    }
+
     function canReadChatMessagesFromData(chatId, chatData) {
-      return isChatRoomDataMessageParticipant(chatId, chatData)
+      return (
+          isChatRoomDataMessageParticipant(chatId, chatData)
+          && (
+            !hasUserHistoryCutoff(chatData)
+            || (
+              ('createdAt' in resource.data)
+              && resource.data.createdAt is timestamp
+              && resource.data.createdAt >= chatData.historyVisibleFromByUser[request.auth.uid]
+            )
+          )
+        )
         || (
           isFormerGroupMember(chatData)
           && ('createdAt' in resource.data)
           && resource.data.createdAt is timestamp
           && resource.data.createdAt <= chatData.removedAtByUser[request.auth.uid]
+          && (
+            !hasUserHistoryCutoff(chatData)
+            || resource.data.createdAt >= chatData.historyVisibleFromByUser[request.auth.uid]
+          )
         );
     }
 
@@ -774,24 +814,36 @@ service cloud.firestore {
         || (!exists(chatDocPath(chatId)) && isDirectRoomIdOwnedByAuth(chatId));
     }
 
-    function hasExplicitGroupAdmins(data) {
-      return ('adminIds' in data)
-        && data.adminIds is list
-        && data.adminIds.size() > 0;
+    function effectiveGroupOwnerId(data) {
+      let participants = data.get('participantIds', []);
+      let owner = data.get('ownerId', '');
+      let creator = data.get('createdBy', '');
+      let admins = data.get('adminIds', []);
+      return (participants is list && owner is string && owner != '' && owner in participants)
+        ? owner
+        : ((participants is list && creator is string && creator != '' && creator in participants)
+          ? creator
+          : ((participants is list && admins is list && admins.size() > 0 && admins[0] is string && admins[0] in participants)
+            ? admins[0]
+            : ((participants is list && participants.size() > 0 && participants[0] is string)
+              ? participants[0]
+              : '')));
     }
 
-    function isGroupChatAdmin(data) {
-      return (hasExplicitGroupAdmins(data) && request.auth.uid in data.adminIds)
-        || (!hasExplicitGroupAdmins(data)
-          && ('createdBy' in data)
-          && data.createdBy is string
-          && data.createdBy == request.auth.uid)
-        || (!hasExplicitGroupAdmins(data)
-          && (!('createdBy' in data) || data.createdBy == '')
-          && ('participantIds' in data)
-          && data.participantIds is list
-          && data.participantIds.size() > 0
-          && data.participantIds[0] == request.auth.uid);
+    function isGroupCreator(data) {
+      return data.get('isGroup', false) == true
+        && isChatParticipant(data)
+        && effectiveGroupOwnerId(data) == request.auth.uid;
+    }
+
+    function isGroupAdmin(data) {
+      let admins = data.get('adminIds', []);
+      return data.get('isGroup', false) == true
+        && isChatParticipant(data)
+        && (
+          isGroupCreator(data)
+          || (admins is list && request.auth.uid in admins)
+        );
     }
 
     function isValidSelfDeleteMapUpdate() {
@@ -840,43 +892,61 @@ service cloud.firestore {
 
     function isValidGroupExitUpdate() {
       let affected = request.resource.data.diff(resource.data).affectedKeys();
-      let prevParticipants = resource.data.participantIds;
-      let nextParticipants = request.resource.data.participantIds;
+      let prevParticipants = resource.data.get('participantIds', []);
+      let nextParticipants = request.resource.data.get('participantIds', []);
+      let prevAdmins = resource.data.get('adminIds', []);
+      let nextAdmins = request.resource.data.get('adminIds', []);
+      let prevOwner = effectiveGroupOwnerId(resource.data);
+      let isCreatorExiting = isGroupCreator(resource.data);
+      let isNonCreatorAdminExiting = isGroupAdmin(resource.data) && !isCreatorExiting;
       return affected.hasOnly([
           'participantIds', 'participantNames', 'statusOrMembers',
-          'adminIds', 'removedAtByUser', 'deletedAtByUser', 'updatedAt'
+          'ownerId', 'adminIds', 'removedAtByUser', 'deletedAtByUser', 'updatedAt'
         ])
         && affected.hasAny(['removedAtByUser'])
         && isValidSelfRemoveMapUpdate()
         && (!affected.hasAny(['deletedAtByUser']) || isValidSelfDeleteMapUpdate())
+        && prevParticipants is list
         && nextParticipants is list
         && nextParticipants.size() >= 1
         && nextParticipants.size() == prevParticipants.size() - 1
         && prevParticipants.hasAll(nextParticipants)
         && !(request.auth.uid in nextParticipants)
         && (
-          (!isGroupChatAdmin(resource.data) && !affected.hasAny(['adminIds']))
+          (
+            !isCreatorExiting
+            && !isNonCreatorAdminExiting
+            && !affected.hasAny(['ownerId', 'adminIds'])
+          )
           || (
-            isGroupChatAdmin(resource.data)
+            isNonCreatorAdminExiting
+            && !affected.hasAny(['ownerId'])
             && ('adminIds' in request.resource.data)
-            && request.resource.data.adminIds is list
-            && request.resource.data.adminIds.size() >= 1
-            && !(request.auth.uid in request.resource.data.adminIds)
-            && nextParticipants.hasAll(request.resource.data.adminIds)
-            && (
-              (
-                'adminIds' in resource.data
-                && resource.data.adminIds is list
-                && resource.data.adminIds.size() > 1
-                && request.resource.data.adminIds.size() == resource.data.adminIds.size() - 1
-                && resource.data.adminIds.hasAll(request.resource.data.adminIds)
-              )
-              || (
-                !('adminIds' in resource.data && resource.data.adminIds is list && resource.data.adminIds.size() > 1)
-                && request.resource.data.adminIds.size() == 1
-                && request.resource.data.adminIds[0] == nextParticipants[0]
-              )
-            )
+            && nextAdmins is list
+            && nextAdmins.size() >= 1
+            && !(request.auth.uid in nextAdmins)
+            && nextParticipants.hasAll(nextAdmins)
+            && (prevOwner == '' || prevOwner in nextAdmins)
+            && prevAdmins is list
+            && nextAdmins.size() == prevAdmins.size() - 1
+            && prevAdmins.hasAll(nextAdmins)
+          )
+          || (
+            isCreatorExiting
+            && ('ownerId' in request.resource.data)
+            && request.resource.data.ownerId is string
+            && request.resource.data.ownerId != ''
+            && request.resource.data.ownerId != request.auth.uid
+            && request.resource.data.ownerId in nextParticipants
+            && ('adminIds' in request.resource.data)
+            && nextAdmins is list
+            && nextAdmins.size() >= 1
+            && !(request.auth.uid in nextAdmins)
+            && request.resource.data.ownerId in nextAdmins
+            && nextParticipants.hasAll(nextAdmins)
+            && prevAdmins is list
+            && nextAdmins.toSet().difference([request.resource.data.ownerId].toSet())
+              == prevAdmins.toSet().difference([request.auth.uid, request.resource.data.ownerId].toSet())
           )
         );
     }
@@ -885,41 +955,92 @@ service cloud.firestore {
       let prevRemovedMap = resource.data.get('removedAtByUser', {});
       let nextRemovedMap = request.resource.data.get('removedAtByUser', {});
       let removedDiff = nextRemovedMap.diff(prevRemovedMap);
+      let prevParticipants = resource.data.get('participantIds', []);
+      let nextParticipants = request.resource.data.get('participantIds', []);
       return ('removedAtByUser' in request.resource.data)
         && request.resource.data.removedAtByUser is map
+        && prevParticipants is list
+        && nextParticipants is list
         && (
           (
             removedDiff.removedKeys().size() == 0
             && removedDiff.affectedKeys().size() == 1
-            && removedDiff.affectedKeys().hasOnly(resource.data.participantIds)
-            && removedDiff.affectedKeys().intersection(request.resource.data.participantIds.toSet()).size() == 0
+            && removedDiff.affectedKeys().hasOnly(prevParticipants)
+            && removedDiff.affectedKeys().intersection(nextParticipants.toSet()).size() == 0
           )
           || (
             removedDiff.addedKeys().size() == 0
             && removedDiff.changedKeys().size() == 0
             && removedDiff.removedKeys().size() >= 1
-            && removedDiff.removedKeys().hasOnly(request.resource.data.participantIds)
+            && removedDiff.removedKeys().hasOnly(nextParticipants)
           )
         );
     }
 
-    function isValidGroupAdminManageUpdate() {
+    function isValidGroupHistoryVisibleFromUpdate() {
+      let prevMap = resource.data.get('historyVisibleFromByUser', {});
+      let nextMap = request.resource.data.get('historyVisibleFromByUser', {});
+      let historyDiff = nextMap.diff(prevMap);
+      let prevParticipants = resource.data.get('participantIds', []);
+      let nextParticipants = request.resource.data.get('participantIds', []);
+      return ('historyVisibleFromByUser' in request.resource.data)
+        && request.resource.data.historyVisibleFromByUser is map
+        && prevParticipants is list
+        && nextParticipants is list
+        && historyDiff.removedKeys().size() == 0
+        && historyDiff.affectedKeys().hasOnly(nextParticipants)
+        && historyDiff.affectedKeys().intersection(prevParticipants.toSet()).size() == 0;
+    }
+
+    function isValidGroupCreatorManageUpdate() {
       let affected = request.resource.data.diff(resource.data).affectedKeys();
-      return isGroupChatAdmin(resource.data)
+      let nextParticipants = request.resource.data.get('participantIds', []);
+      let nextAdmins = request.resource.data.get('adminIds', []);
+      return isGroupCreator(resource.data)
         && affected.hasOnly([
           'name', 'photoUrl', 'participantIds', 'participantNames',
-          'statusOrMembers', 'adminIds', 'createdBy', 'removedAtByUser', 'updatedAt'
+          'statusOrMembers', 'ownerId', 'adminIds', 'removedAtByUser',
+          'historyVisibleFromByUser', 'updatedAt'
+        ])
+        && (!affected.hasAny(['ownerId'])
+          || (
+            'ownerId' in request.resource.data
+            && request.resource.data.ownerId is string
+            && request.resource.data.ownerId == request.auth.uid
+          ))
+        && ('participantIds' in request.resource.data)
+        && nextParticipants is list
+        && nextParticipants.size() >= 1
+        && request.auth.uid in nextParticipants
+        && ('adminIds' in request.resource.data)
+        && nextAdmins is list
+        && nextAdmins.size() >= 1
+        && request.auth.uid in nextAdmins
+        && nextParticipants.hasAll(nextAdmins)
+        && (!affected.hasAny(['removedAtByUser']) || isValidGroupAdminRemovedAtUpdate())
+        && (!affected.hasAny(['historyVisibleFromByUser']) || isValidGroupHistoryVisibleFromUpdate());
+    }
+
+    function isValidGroupAdminOperationalUpdate() {
+      let affected = request.resource.data.diff(resource.data).affectedKeys();
+      let prevOwner = effectiveGroupOwnerId(resource.data);
+      let prevAdmins = resource.data.get('adminIds', []);
+      let nextParticipants = request.resource.data.get('participantIds', []);
+      return isGroupAdmin(resource.data)
+        && !isGroupCreator(resource.data)
+        && affected.hasOnly([
+          'name', 'photoUrl', 'participantIds', 'participantNames',
+          'statusOrMembers', 'removedAtByUser', 'historyVisibleFromByUser',
+          'updatedAt'
         ])
         && ('participantIds' in request.resource.data)
-        && request.resource.data.participantIds is list
-        && request.resource.data.participantIds.size() >= 1
-        && request.auth.uid in request.resource.data.participantIds
-        && ('adminIds' in request.resource.data)
-        && request.resource.data.adminIds is list
-        && request.resource.data.adminIds.size() >= 1
-        && request.auth.uid in request.resource.data.adminIds
-        && request.resource.data.participantIds.hasAll(request.resource.data.adminIds)
-        && (!affected.hasAny(['removedAtByUser']) || isValidGroupAdminRemovedAtUpdate());
+        && nextParticipants is list
+        && nextParticipants.size() >= 1
+        && request.auth.uid in nextParticipants
+        && (prevOwner == '' || prevOwner in nextParticipants)
+        && (!(prevAdmins is list) || nextParticipants.hasAll(prevAdmins))
+        && (!affected.hasAny(['removedAtByUser']) || isValidGroupAdminRemovedAtUpdate())
+        && (!affected.hasAny(['historyVisibleFromByUser']) || isValidGroupHistoryVisibleFromUpdate());
     }
 
     match /chats/{chatId} {
@@ -936,6 +1057,9 @@ service cloud.firestore {
             && ('createdBy' in request.resource.data)
             && request.resource.data.createdBy is string
             && request.resource.data.createdBy == request.auth.uid
+            && ('ownerId' in request.resource.data)
+            && request.resource.data.ownerId is string
+            && request.resource.data.ownerId == request.auth.uid
             && ('adminIds' in request.resource.data)
             && request.resource.data.adminIds is list
             && request.resource.data.adminIds.size() >= 1
@@ -944,6 +1068,8 @@ service cloud.firestore {
             && request.resource.data.participantIds.size() <= 50
             && request.resource.data.participantIds.hasAll(request.resource.data.adminIds)
             && !('deletedAtByUser' in request.resource.data)
+            && (!('historyVisibleFromByUser' in request.resource.data)
+              || request.resource.data.historyVisibleFromByUser is map)
           )
           || (
             request.resource.data.isGroup == false
@@ -951,6 +1077,8 @@ service cloud.firestore {
             && request.resource.data.participantIds.size() <= 2
             && !('adminIds' in request.resource.data)
             && !('createdBy' in request.resource.data)
+            && !('ownerId' in request.resource.data)
+            && !('historyVisibleFromByUser' in request.resource.data)
           )
         );
       allow update: if isAuthenticated()
@@ -981,15 +1109,16 @@ service cloud.firestore {
             && (
               isValidGroupMessageUpdate()
               || isValidGroupExitUpdate()
-              || isValidGroupAdminManageUpdate()
+              || isValidGroupCreatorManageUpdate()
+              || isValidGroupAdminOperationalUpdate()
             )
           )
         );
       allow delete: if isAuthenticated()
         && resource.data.isGroup == true
         && (
-          isGroupChatAdmin(resource.data)
-          || (isChatParticipant(resource.data) && resource.data.participantIds.size() <= 1)
+          isGroupCreator(resource.data)
+          || (isChatParticipant(resource.data) && resource.data.get('participantIds', []).size() <= 1)
         );
 
       match /messages/{messageId} {

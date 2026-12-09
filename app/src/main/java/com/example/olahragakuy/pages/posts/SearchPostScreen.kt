@@ -1,5 +1,7 @@
 package com.example.olahragakuy.pages.posts
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,15 +11,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -29,11 +39,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,18 +48,27 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.painter.ColorPainter
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.Role
@@ -72,10 +88,14 @@ import com.example.olahragakuy.ui.components.HomeNavTab
 import com.example.olahragakuy.ui.components.HomePostCard
 import com.example.olahragakuy.ui.components.KuyBackIconButton
 import com.example.olahragakuy.ui.components.KuyBottomNavBar
+import com.example.olahragakuy.ui.components.KuyBottomNavHeight
 import com.example.olahragakuy.ui.components.KuyHomeTopBar
+import com.example.olahragakuy.ui.components.KuyHomeTopBarHeight
 import com.example.olahragakuy.ui.components.KuyUserAvatar
 import com.example.olahragakuy.ui.components.LocalKuyRefresh
+import com.example.olahragakuy.ui.components.RegisterKuyRefresh
 import com.example.olahragakuy.ui.components.addRefreshableSnapshotListener
+import com.example.olahragakuy.ui.components.rememberHomeFeedScrollState
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -85,7 +105,9 @@ import com.example.olahragakuy.ui.theme.Poppins
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
+import kotlinx.coroutines.launch
 
+private val SearchSubTabRowHeight = 44.dp
 private val SuggestionCardColor = Color(0xFF0E2238)
 private val SearchPillBgColor = Color(0xFF13263B)
 private val SearchPillBorderColor = Color.White.copy(alpha = 0.12f)
@@ -388,113 +410,88 @@ fun SearchPostScreen(
         filterSearchAccounts(accounts, query)
     }
 
+    val density = LocalDensity.current
+    val coroutineScope = rememberCoroutineScope()
+    val searchScrollState = rememberHomeFeedScrollState()
+    val listState = rememberLazyListState()
+    val isAtTop by remember(listState) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+        }
+    }
+
+    LaunchedEffect(isAtTop) {
+        if (isAtTop) {
+            searchScrollState.reset()
+        }
+    }
+
+    LaunchedEffect(query) {
+        searchScrollState.reset()
+    }
+
+    LaunchedEffect(selectedSubTab) {
+        searchScrollState.reset()
+    }
+
+    RegisterKuyRefresh {
+        if (postsError != null) postsRetry++
+        if (accountsError != null) accountsRetry++
+        searchScrollState.reset()
+    }
+
     val runSearch: (String) -> Unit = { selectedQuery ->
         query = selectedQuery.trim()
         showResults = true
+        searchScrollState.reset()
         focusManager.clearFocus()
     }
 
-    Scaffold(
-        modifier = modifier,
-        containerColor = HomeNavy,
-        contentColor = HomeText,
-        topBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(HomeNavy),
-            ) {
-                if (showBackButton) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(start = 8.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        KuyBackIconButton(onClick = onBack)
-                        SearchTopBarPillInput(
-                            query = query,
-                            onQueryChange = { newValue ->
-                                query = newValue
-                                if (newValue.isNotBlank()) {
-                                    showResults = true
-                                }
-                            },
-                            onSearch = { runSearch(query) },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                } else {
-                    KuyHomeTopBar(
-                        userAvatarUrl = currentUserPhotoUrl,
-                        userDisplayName = currentUserDisplayName,
-                        unreadNotificationCount = unreadNotificationCount,
-                        showStreak = false,
-                        showBottomDivider = false,
-                        expandCenterContent = true,
-                        onProfileClick = onProfileClick,
-                        onNotificationClick = onNotificationClick,
-                        centerContent = {
-                            SearchTopBarPillInput(
-                                query = query,
-                                onQueryChange = { newValue ->
-                                    query = newValue
-                                    if (newValue.isNotBlank()) {
-                                        showResults = true
-                                    }
-                                },
-                                onSearch = { runSearch(query) },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        },
-                    )
-                }
+    val statusBarTopPadding = if (isPreview) {
+        0.dp
+    } else {
+        WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    }
+    val statusBarTopPx = with(density) { statusBarTopPadding.toPx() }
+    val navBarBottomPadding = if (isPreview) {
+        0.dp
+    } else {
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    }
+    val feedTopPadding = statusBarTopPadding + KuyHomeTopBarHeight + SearchSubTabRowHeight + 6.dp
+    val feedBottomPadding = navBarBottomPadding + KuyBottomNavHeight + 88.dp
 
-                SearchSubTabRow(
-                    selectedSubTab = selectedSubTab,
-                    onSelectSubTab = { selectedSubTab = it },
-                )
-                HorizontalDivider(thickness = 0.8.dp, color = SearchDividerColor)
-            }
-        },
-        floatingActionButton = {
-            if (!showBackButton) {
-                FloatingActionButton(
-                    onClick = onCreatePost,
-                    shape = CircleShape,
-                    containerColor = HomeOrange,
-                    contentColor = Color.White,
-                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp),
-                    modifier = Modifier.size(56.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = "Buat Postingan",
-                        tint = Color.White,
-                        modifier = Modifier.size(28.dp),
-                    )
-                }
-            }
-        },
-        bottomBar = {
-            KuyBottomNavBar(
-                selectedTab = HomeNavTab.SEARCH,
-                onSelectTab = onTabSelected,
-                unreadChatCount = unreadChatCount,
-            )
-        },
-    ) { insets ->
-        when (selectedSubTab) {
-            SearchSubTab.SEMUA, SearchSubTab.TEKS, SearchSubTab.FOTO -> {
-                val showSuggestionBox = !showResults && query.isBlank() && suggestions.isNotEmpty()
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(insets),
-                    contentPadding = PaddingValues(top = 6.dp, bottom = 88.dp),
-                ) {
+    val headerFrostedProgress by animateFloatAsState(
+        targetValue = if (!isAtTop) 1f else 0f,
+        animationSpec = tween(durationMillis = 200),
+        label = "searchHeaderFrostedProgress",
+    )
+    val statusBarScrimColor = HomeNavy.copy(alpha = 1f - (0.08f * headerFrostedProgress))
+    val backTopBarBrush = Brush.verticalGradient(
+        colors = listOf(
+            HomeNavy.copy(alpha = 1f - (0.08f * headerFrostedProgress)),
+            HomeNavy.copy(alpha = 1f - (0.20f * headerFrostedProgress)),
+        ),
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(HomeNavy)
+            .nestedScroll(searchScrollState.nestedScrollConnection),
+    ) {
+        // Lapisan 1: Daftar hasil pencarian edge-to-edge (Semua / Teks / Foto / Akun)
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                top = feedTopPadding,
+                bottom = feedBottomPadding,
+            ),
+        ) {
+            when (selectedSubTab) {
+                SearchSubTab.SEMUA, SearchSubTab.TEKS, SearchSubTab.FOTO -> {
+                    val showSuggestionBox = !showResults && query.isBlank() && suggestions.isNotEmpty()
                     if (showSuggestionBox) {
                         item(key = "search_suggestions") {
                             Surface(
@@ -588,6 +585,7 @@ fun SearchPostScreen(
                                 onReset = {
                                     query = ""
                                     showResults = false
+                                    searchScrollState.reset()
                                 },
                             )
                         }
@@ -615,15 +613,8 @@ fun SearchPostScreen(
                         }
                     }
                 }
-            }
 
-            SearchSubTab.AKUN -> {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(insets),
-                    contentPadding = PaddingValues(top = 6.dp, bottom = 88.dp),
-                ) {
+                SearchSubTab.AKUN -> {
                     when {
                         accountsLoading -> item(key = "accounts_loading") {
                             Box(
@@ -663,6 +654,7 @@ fun SearchPostScreen(
                                 onReset = {
                                     query = ""
                                     showResults = false
+                                    searchScrollState.reset()
                                 },
                             )
                         }
@@ -685,6 +677,162 @@ fun SearchPostScreen(
                 }
             }
         }
+
+        // Lapisan 2A: Top Bar Pencarian yang ikut bersembunyi 1:1 saat scroll ke bawah
+        if (showBackButton) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .onSizeChanged { size ->
+                        searchScrollState.updateTopBarHeightPx(size.height.toFloat())
+                        searchScrollState.updateTopBarContentHeightPx(
+                            (size.height.toFloat() - statusBarTopPx).coerceAtLeast(1f),
+                        )
+                    }
+                    .graphicsLayer {
+                        translationY = searchScrollState.stickySubHeaderTranslationYPx
+                        alpha = (1f - searchScrollState.hiddenProgress).coerceIn(0f, 1f)
+                    }
+                    .background(backTopBarBrush)
+                    .statusBarsPadding(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(KuyHomeTopBarHeight)
+                        .padding(start = 8.dp, end = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    KuyBackIconButton(onClick = onBack)
+                    SearchTopBarPillInput(
+                        query = query,
+                        onQueryChange = { newValue ->
+                            query = newValue
+                            searchScrollState.reset()
+                            if (newValue.isNotBlank()) {
+                                showResults = true
+                            }
+                        },
+                        onSearch = { runSearch(query) },
+                        onFocused = { searchScrollState.reset() },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        } else {
+            KuyHomeTopBar(
+                userAvatarUrl = currentUserPhotoUrl,
+                userDisplayName = currentUserDisplayName,
+                unreadNotificationCount = unreadNotificationCount,
+                isScrolledOverFeed = !isAtTop,
+                showStreak = false,
+                showBottomDivider = false,
+                expandCenterContent = true,
+                onProfileClick = onProfileClick,
+                onNotificationClick = onNotificationClick,
+                centerContent = {
+                    SearchTopBarPillInput(
+                        query = query,
+                        onQueryChange = { newValue ->
+                            query = newValue
+                            searchScrollState.reset()
+                            if (newValue.isNotBlank()) {
+                                showResults = true
+                            }
+                        },
+                        onSearch = { runSearch(query) },
+                        onFocused = { searchScrollState.reset() },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .onSizeChanged { size ->
+                        searchScrollState.updateTopBarHeightPx(size.height.toFloat())
+                        searchScrollState.updateTopBarContentHeightPx(
+                            (size.height.toFloat() - statusBarTopPx).coerceAtLeast(1f),
+                        )
+                    }
+                    .graphicsLayer {
+                        translationY = searchScrollState.stickySubHeaderTranslationYPx
+                        alpha = (1f - searchScrollState.hiddenProgress).coerceIn(0f, 1f)
+                    },
+            )
+        }
+
+        // Lapisan 2B: Sub-Tab Pencarian Sticky dengan dark frosted glass saat melayang di atas hasil
+        SearchSubTabRow(
+            selectedSubTab = selectedSubTab,
+            onSelectSubTab = { tab ->
+                selectedSubTab = tab
+                searchScrollState.reset()
+                coroutineScope.launch { listState.scrollToItem(0) }
+            },
+            isScrolledOverFeed = !isAtTop,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = statusBarTopPadding + KuyHomeTopBarHeight)
+                .graphicsLayer {
+                    translationY = searchScrollState.stickySubHeaderTranslationYPx
+                },
+        )
+
+        // Lapisan 2C: Scrim status bar agar Top Bar yang bergeser tidak tumpang tindih dengan ikon sistem
+        if (!isPreview) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .windowInsetsTopHeight(WindowInsets.statusBars)
+                    .background(statusBarScrimColor),
+            )
+        }
+
+        // Lapisan 3: FAB `+` Oranye melayang di kanan bawah, ikut turun 1:1 bersama Bottom Nav Bar
+        if (!showBackButton) {
+            Surface(
+                onClick = onCreatePost,
+                shape = CircleShape,
+                color = HomeOrange,
+                contentColor = Color.White,
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 16.dp, bottom = KuyBottomNavHeight + 16.dp)
+                    .graphicsLayer {
+                        translationY = searchScrollState.fabTranslationYPx
+                    }
+                    .size(56.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "Buat Postingan",
+                        tint = Color.White,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+            }
+        }
+
+        // Lapisan 4: Bottom Navigation Bar 5 tab dengan auto-hide 1:1 + dark frosted glass saat melayang
+        KuyBottomNavBar(
+            selectedTab = HomeNavTab.SEARCH,
+            onSelectTab = onTabSelected,
+            unreadChatCount = unreadChatCount,
+            isScrolledOverFeed = !isAtTop,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .onSizeChanged { size ->
+                    searchScrollState.updateBottomBarHeightPx(size.height.toFloat())
+                }
+                .graphicsLayer {
+                    translationY = searchScrollState.bottomBarTranslationYPx
+                },
+        )
     }
 
     notice?.let { message ->
@@ -709,6 +857,7 @@ private fun SearchTopBarPillInput(
     onQueryChange: (String) -> Unit,
     onSearch: () -> Unit,
     modifier: Modifier = Modifier,
+    onFocused: () -> Unit = {},
 ) {
     Row(
         modifier = modifier
@@ -738,7 +887,13 @@ private fun SearchTopBarPillInput(
             cursorBrush = SolidColor(HomeOrange),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .onFocusChanged { focusState ->
+                    if (focusState.isFocused) {
+                        onFocused()
+                    }
+                },
             decorationBox = { innerTextField ->
                 Box(contentAlignment = Alignment.CenterStart) {
                     if (query.isEmpty()) {
@@ -783,39 +938,66 @@ private fun SearchSubTabRow(
     selectedSubTab: SearchSubTab,
     onSelectSubTab: (SearchSubTab) -> Unit,
     modifier: Modifier = Modifier,
+    isScrolledOverFeed: Boolean = false,
 ) {
-    Row(
+    val frostedProgress by animateFloatAsState(
+        targetValue = if (isScrolledOverFeed) 1f else 0f,
+        animationSpec = tween(durationMillis = 200),
+        label = "searchSubTabFrostedProgress",
+    )
+    val subTabBrush = Brush.verticalGradient(
+        colors = listOf(
+            HomeNavy.copy(alpha = 1f - (0.14f * frostedProgress)),
+            HomeNavy.copy(alpha = 1f - (0.20f * frostedProgress)),
+        ),
+    )
+    val dividerColor = lerp(
+        start = SearchDividerColor,
+        stop = Color.White.copy(alpha = 0.14f),
+        fraction = frostedProgress,
+    )
+
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(HomeNavy),
+            .height(SearchSubTabRowHeight)
+            .background(subTabBrush),
     ) {
-        SearchSubTab.entries.forEach { tab ->
-            val selected = tab == selectedSubTab
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable(role = Role.Tab) { onSelectSubTab(tab) }
-                    .padding(top = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = tab.label,
-                    color = if (selected) Color.White else MutedSearchTextColor,
-                    fontFamily = Poppins,
-                    fontSize = 13.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 1,
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Box(
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+        ) {
+            SearchSubTab.entries.forEach { tab ->
+                val selected = tab == selectedSubTab
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth(0.55f)
-                        .height(2.5.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (selected) HomeOrange else Color.Transparent),
-                )
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(role = Role.Tab) { onSelectSubTab(tab) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Bottom,
+                ) {
+                    Text(
+                        text = tab.label,
+                        color = if (selected) Color.White else MutedSearchTextColor,
+                        fontFamily = Poppins,
+                        fontSize = 13.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.55f)
+                            .height(2.5.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (selected) HomeOrange else Color.Transparent),
+                    )
+                }
             }
         }
+        HorizontalDivider(thickness = 0.8.dp, color = dividerColor)
     }
 }
 
@@ -904,7 +1086,7 @@ private fun SearchEmptyState(
 
 @Preview(name = "Search Ala X - Semua", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
-private fun SearchSemuaTabPreview() {
+private fun SearchExploreAllTabPreview() {
     OlahragaKuyTheme {
         SearchPostScreen(
             onBack = {},

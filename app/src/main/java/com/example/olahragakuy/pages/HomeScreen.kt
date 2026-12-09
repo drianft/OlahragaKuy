@@ -526,11 +526,12 @@ fun HomeScreen(
             }
         }
 
-        // Lapisan bawah: Bottom Navigation Bar 5 tab dengan auto-hide 1:1
+        // Lapisan bawah: Bottom Navigation Bar 5 tab dengan auto-hide 1:1 + dark frosted glass saat melayang
         KuyBottomNavBar(
             selectedTab = HomeNavTab.HOME,
             onSelectTab = onTabSelected,
             unreadChatCount = effectiveUnreadChatCount,
+            isScrolledOverFeed = !isAtTop,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .onSizeChanged { size ->

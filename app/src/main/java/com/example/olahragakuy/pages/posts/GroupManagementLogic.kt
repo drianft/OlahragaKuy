@@ -7,7 +7,20 @@ const val GROUP_MAX_MEMBERS = 50
 const val GROUP_PHOTO_URL_MAX_LENGTH = 1000
 
 /**
- * Rencana hasil mutasi daftar anggota & admin komunitas yang siap dieksekusi
+ * Nilai sentinel `Timestamp(0, 0)` pada `historyVisibleFromByUser[uid]` yang menandakan
+ * riwayat pesan komunitas dibuka penuh kembali (termasuk saat *re-add* ON pasca self-delete).
+ */
+const val HISTORY_FULL_RESET_SENTINEL_SECONDS: Long = 0L
+
+/** Hierarki 3 tingkat anggota komunitas: Creator > Admin > Anggota biasa. */
+enum class CommunityMemberRole {
+    CREATOR,
+    ADMIN,
+    MEMBER,
+}
+
+/**
+ * Rencana hasil mutasi daftar anggota, admin, dan kepemilikan komunitas yang siap dieksekusi
  * secara atomik di dalam transaksi Firestore.
  */
 data class GroupMemberMutationPlan(
@@ -16,11 +29,25 @@ data class GroupMemberMutationPlan(
     val nextAdminIds: List<String>,
     val nextStatusOrMembers: String,
     val addedParticipantIds: List<String> = emptyList(),
+    val nextOwnerId: String = "",
+    val shouldUpdateOwnerId: Boolean = false,
+    val shouldUpdateAdminIds: Boolean = true,
+)
+
+/**
+ * Rencana hasil pembaruan daftar Admin komunitas (multiple promote & multiple demote)
+ * dalam satu transaksi atomik oleh Creator.
+ */
+data class GroupAdminUpdatePlan(
+    val nextAdminIds: List<String>,
+    val promotedUids: List<String>,
+    val demotedUids: List<String>,
+    val effectiveOwnerId: String,
 )
 
 /**
  * Rencana transaksi untuk aksi keluar dari komunitas (*exit*):
- * - [UpdateRemaining]: masih ada anggota tersisa (dengan [UpdateRemaining.promotedAdminUid] bila admin terakhir keluar).
+ * - [UpdateRemaining]: masih ada anggota tersisa (dengan [UpdateRemaining.promotedAdminUid] bila anggota biasa dipromosikan menjadi admin/penerus).
  * - [DeleteGroup]: anggota terakhir keluar sehingga dokumen komunitas perlu dihapus.
  */
 sealed interface GroupExitPlan {
@@ -33,43 +60,106 @@ sealed interface GroupExitPlan {
 }
 
 /**
+ * Menentukan UID Creator/Pemilik efektif komunitas dengan urutan fallback yang identik
+ * dengan `effectiveGroupOwnerId` di `firestore.rules`:
+ * 1. [ownerId] (di-trim) jika valid dan masih berada di `cleanParticipants`.
+ * 2. [createdBy] (di-trim) jika valid dan masih berada di `cleanParticipants`.
+ * 3. Elemen pertama [adminIds] yang valid dan berada di `cleanParticipants`.
+ * 4. Elemen pertama `cleanParticipants`, atau `""` bila kosong.
+ */
+fun resolveEffectiveGroupOwnerId(
+    participantIds: List<String>,
+    ownerId: String = "",
+    createdBy: String = "",
+    adminIds: List<String> = emptyList(),
+): String {
+    val cleanParticipants = sanitizeChatParticipantIds(participantIds)
+    if (cleanParticipants.isEmpty()) return ""
+
+    val participantSet = cleanParticipants.toSet()
+
+    val cleanOwner = ownerId.trim()
+    if (isValidChatUserUid(cleanOwner) && cleanOwner in participantSet) {
+        return cleanOwner
+    }
+
+    val cleanCreator = createdBy.trim()
+    if (isValidChatUserUid(cleanCreator) && cleanCreator in participantSet) {
+        return cleanCreator
+    }
+
+    val firstValidAdmin = sanitizeChatParticipantIds(adminIds).firstOrNull { it in participantSet }
+    if (firstValidAdmin != null) {
+        return firstValidAdmin
+    }
+
+    return cleanParticipants.first()
+}
+
+/**
+ * Mengembalikan `true` jika [userId] merupakan Creator (pemilik aktif) komunitas.
+ */
+fun isUserGroupCreator(
+    userId: String,
+    participantIds: List<String>,
+    ownerId: String = "",
+    createdBy: String = "",
+    adminIds: List<String> = emptyList(),
+): Boolean {
+    val cleanUid = userId.trim()
+    if (!isValidChatUserUid(cleanUid)) return false
+    val effectiveOwner = resolveEffectiveGroupOwnerId(
+        participantIds = participantIds,
+        ownerId = ownerId,
+        createdBy = createdBy,
+        adminIds = adminIds,
+    )
+    return effectiveOwner.isNotEmpty() && effectiveOwner == cleanUid
+}
+
+/**
  * Menentukan daftar UID admin efektif komunitas dengan fallback aman untuk komunitas legacy:
- * 1. Bersihkan & deduplikasi [participantIds] memakai [isValidChatUserUid].
- * 2. Jika [adminIds] berisi UID valid yang masih tergabung di `cleanParticipants`, kembalikan daftar itu.
- * 3. Fallback legacy 1: jika [createdBy] valid dan ada di `cleanParticipants`, kembalikan `listOf(createdBy)`.
- * 4. Fallback legacy 2 (komunitas pra-Fase 2): jika `cleanParticipants` tidak kosong, kembalikan `listOf(cleanParticipants.first())`.
- * 5. Selain itu kembalikan `emptyList()`.
+ * - Seluruh UID valid di [adminIds] yang masih tergabung di [participantIds] dipertahankan.
+ * - Creator efektif ([resolveEffectiveGroupOwnerId]) bila non-blank **selalu** termasuk di hasil
+ *   karena Creator selalu memiliki seluruh wewenang Admin.
  */
 fun resolveEffectiveGroupAdminIds(
     participantIds: List<String>,
     adminIds: List<String>,
     createdBy: String,
+    ownerId: String = "",
 ): List<String> {
     val cleanParticipants = sanitizeChatParticipantIds(participantIds)
     if (cleanParticipants.isEmpty()) return emptyList()
 
     val participantSet = cleanParticipants.toSet()
     val validAdmins = sanitizeChatParticipantIds(adminIds).filter { it in participantSet }
-    if (validAdmins.isNotEmpty()) {
-        return validAdmins
-    }
+    val effectiveOwner = resolveEffectiveGroupOwnerId(
+        participantIds = cleanParticipants,
+        ownerId = ownerId,
+        createdBy = createdBy,
+        adminIds = validAdmins,
+    )
 
-    val cleanCreator = createdBy.trim()
-    if (isValidChatUserUid(cleanCreator) && cleanCreator in participantSet) {
-        return listOf(cleanCreator)
+    if (validAdmins.isEmpty()) {
+        return if (effectiveOwner.isNotEmpty()) listOf(effectiveOwner) else emptyList()
     }
-
-    return listOf(cleanParticipants.first())
+    return if (effectiveOwner.isNotEmpty() && effectiveOwner !in validAdmins) {
+        listOf(effectiveOwner) + validAdmins
+    } else {
+        validAdmins
+    }
 }
 
 /**
- * Mengembalikan `true` jika [userId] merupakan admin efektif komunitas.
+ * Mengembalikan `true` jika [userId] merupakan Creator atau Admin efektif komunitas.
  */
 fun isUserGroupAdmin(
     userId: String,
     participantIds: List<String>,
     adminIds: List<String>,
     createdBy: String,
+    ownerId: String = "",
 ): Boolean {
     val cleanUid = userId.trim()
     if (!isValidChatUserUid(cleanUid)) return false
@@ -77,7 +167,174 @@ fun isUserGroupAdmin(
         participantIds = participantIds,
         adminIds = adminIds,
         createdBy = createdBy,
+        ownerId = ownerId,
     )
+}
+
+/**
+ * Menentukan peran 3 tingkat ([CommunityMemberRole]) untuk [userId] di dalam komunitas.
+ */
+fun resolveCommunityMemberRole(
+    userId: String,
+    participantIds: List<String>,
+    ownerId: String = "",
+    createdBy: String = "",
+    adminIds: List<String> = emptyList(),
+): CommunityMemberRole {
+    val cleanUid = userId.trim()
+    if (!isValidChatUserUid(cleanUid)) return CommunityMemberRole.MEMBER
+    val cleanParticipants = sanitizeChatParticipantIds(participantIds)
+    if (cleanUid !in cleanParticipants) return CommunityMemberRole.MEMBER
+
+    val effectiveOwner = resolveEffectiveGroupOwnerId(
+        participantIds = cleanParticipants,
+        ownerId = ownerId,
+        createdBy = createdBy,
+        adminIds = adminIds,
+    )
+    if (effectiveOwner == cleanUid) return CommunityMemberRole.CREATOR
+
+    val effectiveAdmins = resolveEffectiveGroupAdminIds(
+        participantIds = cleanParticipants,
+        adminIds = adminIds,
+        createdBy = createdBy,
+        ownerId = ownerId,
+    )
+    return if (cleanUid in effectiveAdmins) {
+        CommunityMemberRole.ADMIN
+    } else {
+        CommunityMemberRole.MEMBER
+    }
+}
+
+/**
+ * Mengembalikan `true` jika [actorUid] berhak menghapus komunitas secara permanen.
+ * Selaras dengan `allow delete` di `firestore.rules`, hanya Creator yang berhak.
+ */
+fun canDeleteCommunityPermanently(
+    actorUid: String,
+    participantIds: List<String>,
+    ownerId: String = "",
+    createdBy: String = "",
+    adminIds: List<String> = emptyList(),
+): Boolean {
+    return isUserGroupCreator(
+        userId = actorUid,
+        participantIds = participantIds,
+        ownerId = ownerId,
+        createdBy = createdBy,
+        adminIds = adminIds,
+    )
+}
+
+/**
+ * Mengembalikan `true` jika [actorUid] berhak mengangkat/mencabut Admin komunitas (khusus Creator).
+ */
+fun canManageCommunityAdmins(
+    actorUid: String,
+    participantIds: List<String>,
+    ownerId: String = "",
+    createdBy: String = "",
+    adminIds: List<String> = emptyList(),
+): Boolean {
+    return isUserGroupCreator(
+        userId = actorUid,
+        participantIds = participantIds,
+        ownerId = ownerId,
+        createdBy = createdBy,
+        adminIds = adminIds,
+    )
+}
+
+/**
+ * Memeriksa hak pengeluaran (*kick*) anggota berdasarkan hierarki 3 tingkat:
+ * - Menolak self-kick atau target di luar anggota aktif.
+ * - Creator kebal 100% dari kick.
+ * - Creator boleh mengeluarkan Admin maupun Anggota biasa.
+ * - Admin non-Creator boleh mengeluarkan HANYA Anggota biasa (menolak kick sesama Admin).
+ * - Anggota biasa tidak memiliki hak kick.
+ */
+fun canKickCommunityMember(
+    actorUid: String,
+    targetUid: String,
+    participantIds: List<String>,
+    ownerId: String = "",
+    createdBy: String = "",
+    adminIds: List<String> = emptyList(),
+): Boolean {
+    val cleanActor = actorUid.trim()
+    val cleanTarget = targetUid.trim()
+    if (!isValidChatUserUid(cleanActor) || !isValidChatUserUid(cleanTarget)) return false
+    if (cleanActor == cleanTarget) return false
+
+    val cleanParticipants = sanitizeChatParticipantIds(participantIds)
+    if (cleanActor !in cleanParticipants || cleanTarget !in cleanParticipants) return false
+
+    val actorRole = resolveCommunityMemberRole(
+        userId = cleanActor,
+        participantIds = cleanParticipants,
+        ownerId = ownerId,
+        createdBy = createdBy,
+        adminIds = adminIds,
+    )
+    val targetRole = resolveCommunityMemberRole(
+        userId = cleanTarget,
+        participantIds = cleanParticipants,
+        ownerId = ownerId,
+        createdBy = createdBy,
+        adminIds = adminIds,
+    )
+
+    if (targetRole == CommunityMemberRole.CREATOR) return false
+    return when (actorRole) {
+        CommunityMemberRole.CREATOR -> true
+        CommunityMemberRole.ADMIN -> targetRole == CommunityMemberRole.MEMBER
+        CommunityMemberRole.MEMBER -> false
+    }
+}
+
+/**
+ * Mengurutkan UID anggota untuk tampilan daftar secara deterministik:
+ * akun aktif ([currentUserId]) di paling atas -> `CREATOR` -> `ADMIN` -> `MEMBER`,
+ * sambil mempertahankan urutan relatif asli di dalam tier yang sama.
+ */
+fun sortCommunityMemberIdsForDisplay(
+    participantIds: List<String>,
+    currentUserId: String,
+    ownerId: String = "",
+    createdBy: String = "",
+    adminIds: List<String> = emptyList(),
+): List<String> {
+    val cleanParticipants = sanitizeChatParticipantIds(participantIds)
+    if (cleanParticipants.isEmpty()) return emptyList()
+    val cleanCurrentUser = currentUserId.trim()
+
+    return cleanParticipants
+        .withIndex()
+        .sortedWith(
+            compareBy<IndexedValue<String>>(
+                { (_, uid) ->
+                    when {
+                        uid == cleanCurrentUser -> 0
+                        else -> when (
+                            resolveCommunityMemberRole(
+                                userId = uid,
+                                participantIds = cleanParticipants,
+                                ownerId = ownerId,
+                                createdBy = createdBy,
+                                adminIds = adminIds,
+                            )
+                        ) {
+                            CommunityMemberRole.CREATOR -> 1
+                            CommunityMemberRole.ADMIN -> 2
+                            CommunityMemberRole.MEMBER -> 3
+                        }
+                    }
+                },
+                { (index, _) -> index },
+            ),
+        )
+        .map { it.value }
 }
 
 /**
@@ -102,19 +359,97 @@ fun validateCommunityPhotoUrl(url: String): Boolean {
 }
 
 /**
- * Mengembalikan `true` jika [actorUid] memiliki hak admin untuk mengelola komunitas.
+ * Mengembalikan `true` jika [actorUid] memiliki hak admin (Creator atau Admin) untuk mengelola komunitas.
  */
 fun canAdminManageGroup(
     actorUid: String,
     participantIds: List<String>,
     adminIds: List<String>,
     createdBy: String,
+    ownerId: String = "",
 ): Boolean {
     return isUserGroupAdmin(
         userId = actorUid,
         participantIds = participantIds,
         adminIds = adminIds,
         createdBy = createdBy,
+        ownerId = ownerId,
+    )
+}
+
+/**
+ * Merencanakan pembaruan daftar Admin (multiple promote & multiple demote) secara atomik
+ * oleh Creator. Creator efektif selalu dipertahankan di [GroupAdminUpdatePlan.nextAdminIds].
+ */
+fun planUpdateCommunityAdmins(
+    actorUid: String,
+    currentParticipantIds: List<String>,
+    currentAdminIds: List<String>,
+    desiredAdminIds: Set<String>,
+    ownerId: String = "",
+    createdBy: String = "",
+): Result<GroupAdminUpdatePlan> {
+    val cleanActor = actorUid.trim()
+    val cleanParticipants = sanitizeChatParticipantIds(currentParticipantIds)
+    if (
+        !canManageCommunityAdmins(
+            actorUid = cleanActor,
+            participantIds = cleanParticipants,
+            ownerId = ownerId,
+            createdBy = createdBy,
+            adminIds = currentAdminIds,
+        )
+    ) {
+        return Result.failure(
+            IllegalStateException("Hanya Creator yang dapat mengelola Admin komunitas"),
+        )
+    }
+
+    val participantSet = cleanParticipants.toSet()
+    val effectiveOwnerId = resolveEffectiveGroupOwnerId(
+        participantIds = cleanParticipants,
+        ownerId = ownerId,
+        createdBy = createdBy,
+        adminIds = currentAdminIds,
+    )
+    val currentEffectiveAdmins = resolveEffectiveGroupAdminIds(
+        participantIds = cleanParticipants,
+        adminIds = currentAdminIds,
+        createdBy = createdBy,
+        ownerId = ownerId,
+    )
+
+    val cleanDesiredSet = desiredAdminIds
+        .map { it.trim() }
+        .filter { isValidChatUserUid(it) && it in participantSet }
+        .toSet() + effectiveOwnerId
+
+    val nextAdminIds = buildList {
+        add(effectiveOwnerId)
+        sanitizeChatParticipantIds(currentAdminIds).forEach { uid ->
+            if (uid in cleanDesiredSet && uid != effectiveOwnerId && uid !in this) {
+                add(uid)
+            }
+        }
+        cleanParticipants.forEach { uid ->
+            if (uid in cleanDesiredSet && uid !in this) {
+                add(uid)
+            }
+        }
+    }
+
+    val currentAdminSet = currentEffectiveAdmins.toSet()
+    val nextAdminSet = nextAdminIds.toSet()
+    val promotedUids = nextAdminIds.filter { it !in currentAdminSet }
+    val demotedUids = currentEffectiveAdmins.filter { it !in nextAdminSet }
+
+    return Result.success(
+        GroupAdminUpdatePlan(
+            nextAdminIds = nextAdminIds,
+            promotedUids = promotedUids,
+            demotedUids = demotedUids,
+            effectiveOwnerId = effectiveOwnerId,
+        ),
     )
 }
 
@@ -139,7 +474,9 @@ fun filterAddableCommunityContacts(
 }
 
 /**
- * Merencanakan transaksi penambahan anggota komunitas oleh Admin.
+ * Merencanakan transaksi penambahan anggota komunitas oleh Creator atau Admin operasional.
+ * Admin non-Creator akan mendapatkan `shouldUpdateOwnerId = false` dan `shouldUpdateAdminIds = false`
+ * agar transaksi Firestore mematuhi `isValidGroupAdminOperationalUpdate()`.
  */
 fun planAddCommunityMembers(
     actorUid: String,
@@ -148,10 +485,11 @@ fun planAddCommunityMembers(
     currentAdminIds: List<String>,
     createdBy: String,
     membersToAdd: List<FollowingFriend>,
+    ownerId: String = "",
 ): Result<GroupMemberMutationPlan> {
     val cleanActor = actorUid.trim()
     val cleanParticipants = sanitizeChatParticipantIds(currentParticipantIds)
-    if (!canAdminManageGroup(cleanActor, cleanParticipants, currentAdminIds, createdBy)) {
+    if (!canAdminManageGroup(cleanActor, cleanParticipants, currentAdminIds, createdBy, ownerId)) {
         return Result.failure(
             IllegalStateException("Hanya admin komunitas yang dapat menambahkan anggota."),
         )
@@ -180,10 +518,24 @@ fun planAddCommunityMembers(
         )
     }
 
+    val effectiveOwnerId = resolveEffectiveGroupOwnerId(
+        participantIds = cleanParticipants,
+        ownerId = ownerId,
+        createdBy = createdBy,
+        adminIds = currentAdminIds,
+    )
+    val actorIsCreator = isUserGroupCreator(
+        userId = cleanActor,
+        participantIds = cleanParticipants,
+        ownerId = ownerId,
+        createdBy = createdBy,
+        adminIds = currentAdminIds,
+    )
     val effectiveAdminIds = resolveEffectiveGroupAdminIds(
         participantIds = cleanParticipants,
         adminIds = currentAdminIds,
         createdBy = createdBy,
+        ownerId = ownerId,
     )
     val baseNames = cleanStoredParticipantNames(currentParticipantNames)
     val addedNames = validNewMembers.map { member ->
@@ -198,13 +550,18 @@ fun planAddCommunityMembers(
             nextAdminIds = effectiveAdminIds,
             nextStatusOrMembers = formatCommunityMemberCountLabel(nextParticipantIds.size),
             addedParticipantIds = addedParticipantIds,
+            nextOwnerId = effectiveOwnerId,
+            shouldUpdateOwnerId = actorIsCreator && ownerId.trim().isEmpty() && effectiveOwnerId == cleanActor,
+            shouldUpdateAdminIds = actorIsCreator,
         ),
     )
 }
 
 /**
- * Merencanakan transaksi pengeluaran (*kick*) anggota komunitas oleh Admin.
- * Admin tidak diizinkan mengeluarkan dirinya sendiri (harus memakai alur Keluar).
+ * Merencanakan transaksi pengeluaran (*kick*) anggota komunitas berdasarkan hierarki 3 tingkat:
+ * - Creator kebal dari kick.
+ * - Creator boleh mengeluarkan Admin (menghapus dari `nextAdminIds`) maupun Anggota biasa.
+ * - Admin non-Creator hanya boleh mengeluarkan Anggota biasa (`shouldUpdateAdminIds = false`).
  */
 fun planKickCommunityMember(
     actorUid: String,
@@ -213,12 +570,13 @@ fun planKickCommunityMember(
     currentParticipantNames: List<String>,
     currentAdminIds: List<String>,
     createdBy: String,
+    ownerId: String = "",
 ): Result<GroupMemberMutationPlan> {
     val cleanActor = actorUid.trim()
     val cleanTarget = targetUid.trim()
     val cleanParticipants = sanitizeChatParticipantIds(currentParticipantIds)
 
-    if (!canAdminManageGroup(cleanActor, cleanParticipants, currentAdminIds, createdBy)) {
+    if (!canAdminManageGroup(cleanActor, cleanParticipants, currentAdminIds, createdBy, ownerId)) {
         return Result.failure(
             IllegalStateException("Hanya admin komunitas yang dapat mengeluarkan anggota."),
         )
@@ -239,15 +597,56 @@ fun planKickCommunityMember(
         )
     }
 
+    val targetRole = resolveCommunityMemberRole(
+        userId = cleanTarget,
+        participantIds = cleanParticipants,
+        ownerId = ownerId,
+        createdBy = createdBy,
+        adminIds = currentAdminIds,
+    )
+    if (targetRole == CommunityMemberRole.CREATOR) {
+        return Result.failure(
+            IllegalStateException("Creator komunitas tidak dapat dikeluarkan"),
+        )
+    }
+    if (
+        !canKickCommunityMember(
+            actorUid = cleanActor,
+            targetUid = cleanTarget,
+            participantIds = cleanParticipants,
+            ownerId = ownerId,
+            createdBy = createdBy,
+            adminIds = currentAdminIds,
+        )
+    ) {
+        return Result.failure(
+            IllegalStateException("Admin tidak dapat mengeluarkan sesama Admin"),
+        )
+    }
+
+    val effectiveOwnerId = resolveEffectiveGroupOwnerId(
+        participantIds = cleanParticipants,
+        ownerId = ownerId,
+        createdBy = createdBy,
+        adminIds = currentAdminIds,
+    )
+    val actorIsCreator = isUserGroupCreator(
+        userId = cleanActor,
+        participantIds = cleanParticipants,
+        ownerId = ownerId,
+        createdBy = createdBy,
+        adminIds = currentAdminIds,
+    )
     val nextParticipantIds = cleanParticipants.filterNot { it == cleanTarget }
     val effectiveAdminIds = resolveEffectiveGroupAdminIds(
         participantIds = cleanParticipants,
         adminIds = currentAdminIds,
         createdBy = createdBy,
+        ownerId = ownerId,
     )
     val nextAdminIds = effectiveAdminIds
         .filterNot { it == cleanTarget }
-        .ifEmpty { listOf(cleanActor) }
+        .ifEmpty { listOf(effectiveOwnerId.ifEmpty { cleanActor }) }
     val nextParticipantNames = removeParticipantNameSafely(
         rawParticipantIds = currentParticipantIds,
         rawParticipantNames = currentParticipantNames,
@@ -261,15 +660,42 @@ fun planKickCommunityMember(
             nextParticipantNames = nextParticipantNames,
             nextAdminIds = nextAdminIds,
             nextStatusOrMembers = formatCommunityMemberCountLabel(nextParticipantIds.size),
+            nextOwnerId = effectiveOwnerId,
+            shouldUpdateOwnerId = actorIsCreator && ownerId.trim().isEmpty() && effectiveOwnerId == cleanActor,
+            shouldUpdateAdminIds = actorIsCreator,
         ),
     )
 }
 
 /**
- * Merencanakan transaksi keluar dari komunitas (*exit*) untuk anggota maupun Admin:
- * - Jika 0 anggota tersisa → [GroupExitPlan.DeleteGroup].
- * - Jika yang keluar adalah Admin terakhir dan masih ada anggota tersisa → promosikan
- *   secara deterministik `remainingParticipantIds.first()` sebagai admin baru.
+ * Menentukan kandidat penerus default saat Creator keluar dari komunitas:
+ * 1. Admin paling lama yang tersisa di [remainingParticipantIds].
+ * 2. Anggota paling lama yang tersisa di [remainingParticipantIds].
+ */
+fun resolveDefaultCreatorSuccessor(
+    creatorUid: String,
+    remainingParticipantIds: List<String>,
+    currentAdminIds: List<String>,
+): String? {
+    val cleanCreator = creatorUid.trim()
+    val cleanRemaining = sanitizeChatParticipantIds(remainingParticipantIds)
+        .filterNot { it == cleanCreator }
+    if (cleanRemaining.isEmpty()) return null
+    val remainingSet = cleanRemaining.toSet()
+
+    val oldestRemainingAdmin = sanitizeChatParticipantIds(currentAdminIds)
+        .firstOrNull { it != cleanCreator && it in remainingSet }
+    return oldestRemainingAdmin ?: cleanRemaining.first()
+}
+
+/**
+ * Merencanakan transaksi keluar dari komunitas (*exit*) untuk Anggota biasa, Admin non-Creator,
+ * maupun Creator (dengan suksesi `ownerId` eksplisit atau otomatis):
+ * - Jika 0 anggota tersisa -> [GroupExitPlan.DeleteGroup].
+ * - Anggota biasa keluar -> `shouldUpdateOwnerId = false`, `shouldUpdateAdminIds = false`.
+ * - Admin non-Creator keluar -> `shouldUpdateOwnerId = false`, `shouldUpdateAdminIds = true`.
+ * - Creator keluar -> memindahkan `nextOwnerId` ke penerus, memasukkannya ke `nextAdminIds`,
+ *   dan mempertahankan seluruh Admin tersisa lainnya 100% utuh.
  */
 fun planExitCommunity(
     actorUid: String,
@@ -277,6 +703,8 @@ fun planExitCommunity(
     currentParticipantNames: List<String>,
     currentAdminIds: List<String>,
     createdBy: String,
+    ownerId: String = "",
+    requestedSuccessorUid: String? = null,
 ): Result<GroupExitPlan> {
     val cleanActor = actorUid.trim()
     val cleanParticipants = sanitizeChatParticipantIds(currentParticipantIds)
@@ -291,20 +719,85 @@ fun planExitCommunity(
         return Result.success(GroupExitPlan.DeleteGroup)
     }
 
+    val effectiveOwnerId = resolveEffectiveGroupOwnerId(
+        participantIds = cleanParticipants,
+        ownerId = ownerId,
+        createdBy = createdBy,
+        adminIds = currentAdminIds,
+    )
+    val actorRole = resolveCommunityMemberRole(
+        userId = cleanActor,
+        participantIds = cleanParticipants,
+        ownerId = ownerId,
+        createdBy = createdBy,
+        adminIds = currentAdminIds,
+    )
     val effectiveAdminIds = resolveEffectiveGroupAdminIds(
         participantIds = cleanParticipants,
         adminIds = currentAdminIds,
         createdBy = createdBy,
+        ownerId = ownerId,
     )
     val remainingAdminIds = effectiveAdminIds.filterNot { it == cleanActor }
-    val promotedAdminUid: String?
+    val remainingSet = remainingParticipantIds.toSet()
+
+    val nextOwnerId: String
+    val shouldUpdateOwnerId: Boolean
+    val shouldUpdateAdminIds: Boolean
     val nextAdminIds: List<String>
-    if (remainingAdminIds.isEmpty()) {
-        promotedAdminUid = remainingParticipantIds.first()
-        nextAdminIds = listOf(promotedAdminUid)
-    } else {
-        promotedAdminUid = null
-        nextAdminIds = remainingAdminIds
+    val promotedAdminUid: String?
+
+    when (actorRole) {
+        CommunityMemberRole.MEMBER -> {
+            nextOwnerId = effectiveOwnerId
+            shouldUpdateOwnerId = false
+            shouldUpdateAdminIds = false
+            nextAdminIds = effectiveAdminIds
+            promotedAdminUid = null
+        }
+
+        CommunityMemberRole.ADMIN -> {
+            nextOwnerId = effectiveOwnerId
+            shouldUpdateOwnerId = false
+            shouldUpdateAdminIds = true
+            nextAdminIds = if (effectiveOwnerId.isNotEmpty() && effectiveOwnerId !in remainingAdminIds) {
+                listOf(effectiveOwnerId) + remainingAdminIds
+            } else {
+                remainingAdminIds
+            }
+            promotedAdminUid = null
+        }
+
+        CommunityMemberRole.CREATOR -> {
+            val cleanRequested = requestedSuccessorUid?.trim().orEmpty()
+            val chosenSuccessor = if (cleanRequested.isNotEmpty()) {
+                if (!isValidChatUserUid(cleanRequested) || cleanRequested == cleanActor || cleanRequested !in remainingSet) {
+                    return Result.failure(
+                        IllegalArgumentException("Penerus Creator harus berasal dari anggota aktif yang tersisa."),
+                    )
+                }
+                cleanRequested
+            } else {
+                resolveDefaultCreatorSuccessor(
+                    creatorUid = cleanActor,
+                    remainingParticipantIds = remainingParticipantIds,
+                    currentAdminIds = effectiveAdminIds,
+                ) ?: return Result.failure(
+                    IllegalStateException("Tidak ditemukan penerus Creator yang valid."),
+                )
+            }
+
+            val wasAlreadyAdmin = chosenSuccessor in remainingAdminIds
+            nextOwnerId = chosenSuccessor
+            shouldUpdateOwnerId = true
+            shouldUpdateAdminIds = true
+            nextAdminIds = if (wasAlreadyAdmin) {
+                remainingAdminIds
+            } else {
+                remainingAdminIds + chosenSuccessor
+            }
+            promotedAdminUid = if (wasAlreadyAdmin) null else chosenSuccessor
+        }
     }
 
     val nextParticipantNames = removeParticipantNameSafely(
@@ -321,10 +814,25 @@ fun planExitCommunity(
                 nextParticipantNames = nextParticipantNames,
                 nextAdminIds = nextAdminIds,
                 nextStatusOrMembers = formatCommunityMemberCountLabel(remainingParticipantIds.size),
+                nextOwnerId = nextOwnerId,
+                shouldUpdateOwnerId = shouldUpdateOwnerId,
+                shouldUpdateAdminIds = shouldUpdateAdminIds,
             ),
             promotedAdminUid = promotedAdminUid,
         ),
     )
+}
+
+/**
+ * Mengembalikan `true` jika nilai timestamp `historyVisibleFromByUser[uid]` merepresentasikan
+ * batas cutoff aktif (mode OFF — lebih besar dari sentinel `Timestamp(0, 0)`).
+ */
+fun hasActiveHistoryCutoff(
+    historyVisibleFromSeconds: Long,
+    historyVisibleFromNanoseconds: Int = 0,
+): Boolean {
+    return historyVisibleFromSeconds > HISTORY_FULL_RESET_SENTINEL_SECONDS ||
+        (historyVisibleFromSeconds == HISTORY_FULL_RESET_SENTINEL_SECONDS && historyVisibleFromNanoseconds > 0)
 }
 
 /**
@@ -402,15 +910,18 @@ fun isChatRoomVisibleInInbox(
 }
 
 /**
- * Menyaring daftar pesan ruang chat untuk DM, Komunitas aktif (termasuk pasca *re-add*),
+ * Menyaring daftar pesan ruang chat untuk DM, Komunitas aktif (termasuk pasca *re-add* ON/OFF),
  * maupun Komunitas berstatus arsip mantan anggota:
  * - DM (`!isGroup`): delegasikan ke [filterMessagesAfterSelfDelete].
  * - Komunitas arsip (`isGroup && isArchivedMember`): jika `myRemovedAtMillis <= 0L` kembalikan
- *   kosong; selain itu pertahankan pesan dengan `createdAtMillis <= myRemovedAtMillis`
- *   (dan bila `myDeletedAtMillis in 1 until myRemovedAtMillis`, wajib `createdAtMillis > myDeletedAtMillis`).
- * - Komunitas aktif (`isGroup && !isArchivedMember`): jika `myDeletedAtMillis > 0L` (kasus *re-add*
- *   setelah dulu sempat menghapus arsip), pertahankan hanya pesan `createdAtMillis > myDeletedAtMillis`;
- *   selain itu kembalikan seluruh [messages].
+ *   kosong; selain itu pertahankan pesan dengan `createdAtMillis <= myRemovedAtMillis`, dan
+ *   bila `myHistoryVisibleFromMillis > 0L` wajib `>= myHistoryVisibleFromMillis`, atau bila
+ *   `!hasHistoryFullReset && myDeletedAtMillis in 1 until myRemovedAtMillis` wajib `> myDeletedAtMillis`.
+ * - Komunitas aktif (`isGroup && !isArchivedMember`):
+ *   - `myHistoryVisibleFromMillis > 0L` (OFF): hanya `createdAtMillis >= myHistoryVisibleFromMillis`.
+ *   - `hasHistoryFullReset` (ON dengan sentinel `Timestamp(0, 0)`): tampilkan seluruh pesan.
+ *   - `myDeletedAtMillis > 0L` (legacy *re-add* tanpa sentinel): hanya `createdAtMillis > myDeletedAtMillis`.
+ *   - Selain itu tampilkan seluruh pesan.
  */
 fun filterMessagesForRoom(
     messages: List<ChatMessageUiModel>,
@@ -418,6 +929,8 @@ fun filterMessagesForRoom(
     isArchivedMember: Boolean,
     myRemovedAtMillis: Long,
     myDeletedAtMillis: Long,
+    myHistoryVisibleFromMillis: Long = 0L,
+    hasHistoryFullReset: Boolean = false,
 ): List<ChatMessageUiModel> {
     if (!isGroup) {
         return filterMessagesAfterSelfDelete(
@@ -428,16 +941,28 @@ fun filterMessagesForRoom(
     }
     if (isArchivedMember) {
         if (myRemovedAtMillis <= 0L) return emptyList()
-        val hasPriorDeleteBeforeRemoval = myDeletedAtMillis > 0L && myDeletedAtMillis < myRemovedAtMillis
+        val hasCutoff = myHistoryVisibleFromMillis > 0L
+        val hasPriorDeleteBeforeRemoval =
+            !hasHistoryFullReset && myDeletedAtMillis > 0L && myDeletedAtMillis < myRemovedAtMillis
         return messages.filter { msg ->
             msg.createdAtMillis <= myRemovedAtMillis &&
-                (!hasPriorDeleteBeforeRemoval || msg.createdAtMillis > myDeletedAtMillis)
+                if (hasCutoff) {
+                    msg.createdAtMillis >= myHistoryVisibleFromMillis
+                } else {
+                    !hasPriorDeleteBeforeRemoval || msg.createdAtMillis > myDeletedAtMillis
+                }
         }
     }
-    if (myDeletedAtMillis > 0L) {
-        return messages.filter { it.createdAtMillis > myDeletedAtMillis }
+    return when {
+        myHistoryVisibleFromMillis > 0L ->
+            messages.filter { it.createdAtMillis >= myHistoryVisibleFromMillis }
+        hasHistoryFullReset ->
+            messages
+        myDeletedAtMillis > 0L ->
+            messages.filter { it.createdAtMillis > myDeletedAtMillis }
+        else ->
+            messages
     }
-    return messages
 }
 
 /** Ringkasan metadata ruang chat yang dipilih pada mode multi-select Inbox. */

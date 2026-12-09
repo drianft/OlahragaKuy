@@ -54,6 +54,7 @@ import com.example.olahragakuy.pages.posts.EditPostScreen
 import com.example.olahragakuy.pages.posts.EditPostTarget
 import com.example.olahragakuy.pages.posts.RealtimeSystemNotifier
 import com.example.olahragakuy.pages.posts.SearchPostScreen
+import com.example.olahragakuy.pages.posts.UserPresenceManager
 import com.example.olahragakuy.pages.posts.clearLocalChatSessionCache
 import com.example.olahragakuy.pages.posts.currentUserOrNull
 import com.example.olahragakuy.pages.posts.ensureDirectChatRoom
@@ -122,6 +123,7 @@ fun AuthNavigation(
     var currentUserRole by rememberSaveable { mutableStateOf(ACCOUNT_ROLE_MEMBER) }
     var currentUserBusinessName by remember { mutableStateOf("") }
     var prefilledEmail by rememberSaveable { mutableStateOf("") }
+    var isLoggingOut by remember { mutableStateOf(false) }
     val auth = remember { FirebaseAuth.getInstance() }
     var currentUserUid by remember { mutableStateOf(auth.currentUser?.uid) }
     val startDestination = remember {
@@ -312,16 +314,39 @@ fun AuthNavigation(
         }
     }
 
+    val performLogout: (String?, Boolean) -> Unit = { uid, clearGoogleCreds ->
+        if (!isLoggingOut) {
+            isLoggingOut = true
+            val logoutUid = uid?.trim()?.takeIf { it.isNotEmpty() }
+                ?: currentUserUid
+                ?: auth.currentUser?.uid
+            UserPresenceManager.markOfflineForLogout(logoutUid) {
+                currentUserRole = ACCOUNT_ROLE_MEMBER
+                GuidedWorkoutProgressStore.reset()
+                CustomWorkoutStore.clear()
+                TrainingStreakStore.reset()
+                RealtimeBadgeStore.reset()
+                clearLocalChatSessionCache()
+                VenueChatBridge.setPendingTarget(null)
+                FirebaseAuth.getInstance().signOut()
+                if (clearGoogleCreds) {
+                    coroutineScope.launch { clearGoogleCredentialState(context) }
+                }
+                isLoggingOut = false
+                navController.navigate("opening") {
+                    popUpTo(0) { inclusive = true }
+                    launchSingleTop = true
+                }
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         val currentUser = FirebaseAuth.getInstance().currentUser
         if (currentUser != null) {
             currentUser.reload().addOnCompleteListener { reloadTask ->
                 if (!reloadTask.isSuccessful && reloadTask.exception is FirebaseAuthInvalidUserException) {
-                    FirebaseAuth.getInstance().signOut()
-                    navController.navigate("opening") {
-                        popUpTo(0) { inclusive = true }
-                        launchSingleTop = true
-                    }
+                    performLogout(currentUser.uid, false)
                 } else if (reloadTask.isSuccessful) {
                     FirebaseFirestore.getInstance()
                         .collection("users")
@@ -330,11 +355,7 @@ fun AuthNavigation(
                         .addOnSuccessListener { doc ->
                             val role = normalizeAccountRole(doc.getString("role"))
                             if (!isAdminRole(role) && !currentUser.isEmailVerified) {
-                                FirebaseAuth.getInstance().signOut()
-                                navController.navigate("opening") {
-                                    popUpTo(0) { inclusive = true }
-                                    launchSingleTop = true
-                                }
+                                performLogout(currentUser.uid, false)
                             } else {
                                 currentUserRole = role
                                 currentUserBusinessName = doc.getString("businessName").orEmpty().trim()
@@ -342,11 +363,7 @@ fun AuthNavigation(
                         }
                         .addOnFailureListener {
                             if (!currentUser.isEmailVerified) {
-                                FirebaseAuth.getInstance().signOut()
-                                navController.navigate("opening") {
-                                    popUpTo(0) { inclusive = true }
-                                    launchSingleTop = true
-                                }
+                                performLogout(currentUser.uid, false)
                             }
                         }
                 }
@@ -409,6 +426,27 @@ fun AuthNavigation(
             val encodedName = Uri.encode(displayName.trim().ifEmpty { "Pengguna" })
             navController.navigate("user_profile?userId=$encodedUid&name=$encodedName") {
                 launchSingleTop = false
+            }
+        }
+    }
+
+    val navigateToProfileFromChat: (String, String) -> Unit = { userId, displayName ->
+        val cleanUid = userId.trim()
+        val currentUser = FirebaseAuth.getInstance().currentUser
+        val activeUid = currentUserUid ?: currentUser?.uid
+        val currentDisplayName = currentUser.resolveDisplayName("").trim()
+        val isOwnProfile = (cleanUid.isNotEmpty() && cleanUid == activeUid) ||
+            (cleanUid.isEmpty() && currentDisplayName.isNotEmpty() && displayName.trim().equals(currentDisplayName, ignoreCase = true))
+        if (isOwnProfile) {
+            // Push "profile" TANPA popUpTo("home") agar backstack Chat/GroupInfo tetap utuh saat Back ditekan
+            navController.navigate("profile") {
+                launchSingleTop = true
+            }
+        } else if (cleanUid.isNotEmpty()) {
+            val encodedUid = Uri.encode(cleanUid)
+            val encodedName = Uri.encode(displayName.trim().ifEmpty { "Pengguna" })
+            navController.navigate("user_profile?userId=$encodedUid&name=$encodedName") {
+                launchSingleTop = true
             }
         }
     }
@@ -925,19 +963,7 @@ fun AuthNavigation(
                 unreadChatCount = unreadChatCount,
                 onTaggedFriendClick = navigateToUserProfile,
                 onLogout = {
-                    currentUserRole = ACCOUNT_ROLE_MEMBER
-                    GuidedWorkoutProgressStore.reset()
-                    CustomWorkoutStore.clear()
-                    TrainingStreakStore.reset()
-                    RealtimeBadgeStore.reset()
-                    clearLocalChatSessionCache()
-                    VenueChatBridge.setPendingTarget(null)
-                    FirebaseAuth.getInstance().signOut()
-                    coroutineScope.launch { clearGoogleCredentialState(context) }
-                    navController.navigate("opening") {
-                        popUpTo(0) { inclusive = true }
-                        launchSingleTop = true
-                    }
+                    performLogout(activeUid, true)
                 },
             )
         }
@@ -1055,6 +1081,7 @@ fun AuthNavigation(
                 unreadChatCount = unreadChatCount,
                 onSelectTab = navigateToTab,
                 onProfileClick = navigateToOwnProfile,
+                onUserProfileClick = navigateToProfileFromChat,
             )
         }
         composable(
@@ -1107,6 +1134,7 @@ fun AuthNavigation(
                 onOpenVenueFinder = navigateToVenueFinder,
                 showBottomBar = false,
                 showBackButton = true,
+                onUserProfileClick = navigateToProfileFromChat,
             )
         }
     }

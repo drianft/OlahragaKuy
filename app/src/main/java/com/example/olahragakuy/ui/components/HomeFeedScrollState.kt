@@ -41,8 +41,26 @@ fun computeHiddenProgress(
 }
 
 /**
- * State & [NestedScrollConnection] untuk efek auto-hide 1:1 ala X khusus Home Feed:
+ * Menghitung translasi vertikal (`translationY` dalam piksel) untuk sub-header *sticky*
+ * (mis. `SearchSubTabRow` pada layar Pencarian):
+ * - Saat `hiddenProgress = 0f` -> `0f` (tepat di bawah Top Bar).
+ * - Saat `hiddenProgress = 1f` -> `-topBarContentHeightPx` (bergeser naik tepat sebesar
+ *   tinggi konten Top Bar lalu berhenti *sticky* persis di bawah `statusBarsPadding()`).
+ */
+fun computeStickySubHeaderTranslationYPx(
+    hiddenProgress: Float,
+    topBarContentHeightPx: Float,
+): Float {
+    val safeHeight = topBarContentHeightPx.coerceAtLeast(0f)
+    val safeProgress = hiddenProgress.coerceIn(0f, 1f)
+    return -(safeHeight * safeProgress)
+}
+
+/**
+ * State & [NestedScrollConnection] untuk efek auto-hide 1:1 ala X pada Home Feed & Search Feed:
  * - [topBarTranslationYPx]: menggeser `KuyHomeTopBar` naik keluar layar (`0f` hingga `-topBarHeightPx`).
+ * - [stickySubHeaderTranslationYPx]: menggeser sub-header *sticky* naik sebesar tinggi konten Top Bar
+ *   (`0f` hingga `-topBarContentHeightPx`) agar berhenti tepat di bawah `statusBarsPadding()`.
  * - [bottomBarTranslationYPx]: menggeser `KuyBottomNavBar` turun keluar layar (`0f` hingga `+bottomBarTotalHeightPx`).
  * - [fabTranslationYPx]: menurunkan FAB `+` mulus 1:1 setinggi konten navbar (`bottomNavContentHeightPx`)
  *   sehingga berhenti tepat `16.dp` di atas `navigationBarsPadding()` saat navbar tersembunyi.
@@ -52,8 +70,10 @@ class HomeFeedScrollState(
     initialTopBarHeightPx: Float,
     initialBottomBarTotalHeightPx: Float,
     initialBottomNavContentHeightPx: Float,
+    initialTopBarContentHeightPx: Float = initialTopBarHeightPx,
 ) {
     private var topBarHeightPx by mutableFloatStateOf(initialTopBarHeightPx.coerceAtLeast(1f))
+    private var topBarContentHeightPxState by mutableFloatStateOf(initialTopBarContentHeightPx.coerceAtLeast(0f))
     private var bottomBarTotalHeightPx by mutableFloatStateOf(initialBottomBarTotalHeightPx.coerceAtLeast(1f))
     private var bottomNavContentHeightPx by mutableFloatStateOf(initialBottomNavContentHeightPx.coerceAtLeast(0f))
 
@@ -64,12 +84,22 @@ class HomeFeedScrollState(
     private val scrollRangePx: Float
         get() = maxOf(topBarHeightPx, bottomNavContentHeightPx).coerceAtLeast(1f)
 
+    /** Tinggi konten Top Bar (di luar inset `statusBarsPadding`) dalam piksel. */
+    val topBarContentHeightPx: Float
+        get() = topBarContentHeightPxState
+
     /** Progres tersembunyi bar dalam rentang `0f` (tampil penuh) hingga `1f` (tersembunyi penuh). */
     val hiddenProgress: Float
         get() = computeHiddenProgress(hiddenOffsetPx, scrollRangePx)
 
     val topBarTranslationYPx: Float
         get() = -topBarHeightPx * hiddenProgress
+
+    val stickySubHeaderTranslationYPx: Float
+        get() = computeStickySubHeaderTranslationYPx(
+            hiddenProgress = hiddenProgress,
+            topBarContentHeightPx = topBarContentHeightPxState,
+        )
 
     val bottomBarTranslationYPx: Float
         get() = bottomBarTotalHeightPx * hiddenProgress
@@ -85,6 +115,12 @@ class HomeFeedScrollState(
         }
     }
 
+    fun updateTopBarContentHeightPx(heightPx: Float) {
+        if (heightPx >= 0f && heightPx != topBarContentHeightPxState) {
+            topBarContentHeightPxState = heightPx
+        }
+    }
+
     fun updateBottomBarHeightPx(heightPx: Float) {
         if (heightPx > 0f && heightPx != bottomBarTotalHeightPx) {
             bottomBarTotalHeightPx = heightPx
@@ -97,7 +133,7 @@ class HomeFeedScrollState(
         }
     }
 
-    /** Mengembalikan Top Bar, Bottom Bar, dan FAB ke posisi awal tampil penuh. */
+    /** Mengembalikan Top Bar, Sticky Sub-Header, Bottom Bar, dan FAB ke posisi awal tampil penuh. */
     fun reset() {
         hiddenOffsetPx = 0f
     }
@@ -127,15 +163,17 @@ fun rememberHomeFeedScrollState(
     val statusBarTopPx = if (isPreview) 0f else WindowInsets.statusBars.getTop(density).toFloat()
     val navBarBottomPx = if (isPreview) 0f else WindowInsets.navigationBars.getBottom(density).toFloat()
 
+    val topBarContentPx = with(density) { topBarContentHeight.toPx() }
     val topBarEstimatePx = with(density) { topBarContentHeight.toPx() + 1.dp.toPx() } + statusBarTopPx
     val bottomNavContentPx = with(density) { bottomNavContentHeight.toPx() + 1.dp.toPx() }
     val bottomBarEstimatePx = bottomNavContentPx + navBarBottomPx
 
-    return remember(topBarEstimatePx, bottomBarEstimatePx, bottomNavContentPx) {
+    return remember(topBarEstimatePx, bottomBarEstimatePx, bottomNavContentPx, topBarContentPx) {
         HomeFeedScrollState(
             initialTopBarHeightPx = topBarEstimatePx,
             initialBottomBarTotalHeightPx = bottomBarEstimatePx,
             initialBottomNavContentHeightPx = bottomNavContentPx,
+            initialTopBarContentHeightPx = topBarContentPx,
         )
     }
 }

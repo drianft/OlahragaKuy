@@ -22,13 +22,14 @@ class GroupManagementLogicTest {
             participantIds = participants,
             adminIds = explicitAdmins,
             createdBy = "uid_budi",
+            ownerId = "uid_citra",
         )
 
         assertEquals(listOf("uid_citra", "uid_alice"), resolved)
-        assertTrue(isUserGroupAdmin("uid_citra", participants, explicitAdmins, "uid_budi"))
-        assertTrue(isUserGroupAdmin("uid_alice", participants, explicitAdmins, "uid_budi"))
-        assertFalse(isUserGroupAdmin("uid_budi", participants, explicitAdmins, "uid_budi"))
-        assertFalse(isUserGroupAdmin("uid_ghost", participants, explicitAdmins, "uid_budi"))
+        assertTrue(isUserGroupAdmin("uid_citra", participants, explicitAdmins, "uid_budi", ownerId = "uid_citra"))
+        assertTrue(isUserGroupAdmin("uid_alice", participants, explicitAdmins, "uid_budi", ownerId = "uid_citra"))
+        assertFalse(isUserGroupAdmin("uid_budi", participants, explicitAdmins, "uid_budi", ownerId = "uid_citra"))
+        assertFalse(isUserGroupAdmin("uid_ghost", participants, explicitAdmins, "uid_budi", ownerId = "uid_citra"))
     }
 
     @Test
@@ -693,5 +694,456 @@ class GroupManagementLogicTest {
         assertEquals(1, mixed.archivedCommunityCount)
         assertEquals(1, mixed.activeCommunityCount)
         assertEquals(3, mixed.totalCount)
+    }
+
+    // -------------------------------------------------------------------------
+    // 8. Fase 2.6 — Hierarki 3 Tingkat (Creator > Admin > Anggota), Suksesi, & Riwayat
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun resolveEffectiveGroupOwnerIdRolesAndDisplayOrderFollowRulesPriority() {
+        val participants = listOf("uid_member_1", "uid_admin_1", "uid_creator", "uid_member_2", "uid_admin_2")
+        val admins = listOf("uid_creator", "uid_admin_1", "uid_admin_2")
+
+        // Prioritas 1: ownerId aktif di participantIds (mengalahkan createdBy yang berbeda)
+        assertEquals(
+            "uid_creator",
+            resolveEffectiveGroupOwnerId(
+                participantIds = participants,
+                ownerId = "uid_creator",
+                createdBy = "uid_member_1",
+                adminIds = admins,
+            ),
+        )
+
+        // Prioritas 2: ownerId kosong/keluar -> fallback ke createdBy yang masih anggota aktif
+        assertEquals(
+            "uid_member_1",
+            resolveEffectiveGroupOwnerId(
+                participantIds = participants,
+                ownerId = "uid_ex_owner",
+                createdBy = "uid_member_1",
+                adminIds = admins,
+            ),
+        )
+        // Creator efektif (dari createdBy) selalu otomatis masuk resolveEffectiveGroupAdminIds
+        val effectiveAdminsWithLegacyCreator = resolveEffectiveGroupAdminIds(
+            participantIds = participants,
+            adminIds = listOf("uid_admin_1", "uid_admin_2"),
+            createdBy = "uid_member_1",
+            ownerId = "",
+        )
+        assertEquals(listOf("uid_member_1", "uid_admin_1", "uid_admin_2"), effectiveAdminsWithLegacyCreator)
+
+        // Prioritas 3: ownerId & createdBy kosong/keluar -> fallback ke adminIds[0] yang aktif
+        assertEquals(
+            "uid_admin_1",
+            resolveEffectiveGroupOwnerId(
+                participantIds = participants,
+                ownerId = "",
+                createdBy = "uid_ex_founder",
+                adminIds = listOf("uid_ghost", "uid_admin_1", "uid_admin_2"),
+            ),
+        )
+
+        // Prioritas 4: tidak ada ownerId/createdBy/adminIds valid -> fallback ke participantIds[0]
+        assertEquals(
+            "uid_member_1",
+            resolveEffectiveGroupOwnerId(
+                participantIds = listOf("me", "uid_member_1", "uid_member_2"),
+                ownerId = "",
+                createdBy = "",
+                adminIds = emptyList(),
+            ),
+        )
+        assertEquals("", resolveEffectiveGroupOwnerId(participantIds = emptyList()))
+
+        // Resolusi peran 3 tingkat
+        assertEquals(
+            CommunityMemberRole.CREATOR,
+            resolveCommunityMemberRole("uid_creator", participants, ownerId = "uid_creator", adminIds = admins),
+        )
+        assertEquals(
+            CommunityMemberRole.ADMIN,
+            resolveCommunityMemberRole("uid_admin_1", participants, ownerId = "uid_creator", adminIds = admins),
+        )
+        assertEquals(
+            CommunityMemberRole.MEMBER,
+            resolveCommunityMemberRole("uid_member_2", participants, ownerId = "uid_creator", adminIds = admins),
+        )
+        assertEquals(
+            CommunityMemberRole.MEMBER,
+            resolveCommunityMemberRole("uid_outsider", participants, ownerId = "uid_creator", adminIds = admins),
+        )
+
+        // Urutan tampilan: currentUser di paling atas -> CREATOR -> ADMIN -> MEMBER (jaga urutan relatif di dalam tier)
+        val sortedForMember2 = sortCommunityMemberIdsForDisplay(
+            participantIds = participants,
+            currentUserId = "uid_member_2",
+            ownerId = "uid_creator",
+            adminIds = admins,
+        )
+        assertEquals(
+            listOf("uid_member_2", "uid_creator", "uid_admin_1", "uid_admin_2", "uid_member_1"),
+            sortedForMember2,
+        )
+    }
+
+    @Test
+    fun threeTierPermissionsProtectCreatorAndPeerAdminsAndPreserveOperationalFlags() {
+        val participants = listOf("uid_creator", "uid_admin_a", "uid_admin_b", "uid_member_1")
+        val names = listOf("Creator", "Admin A", "Admin B", "Member 1")
+        val admins = listOf("uid_creator", "uid_admin_a", "uid_admin_b")
+
+        // Hapus permanen & kelola Admin hanya untuk Creator
+        assertTrue(canDeleteCommunityPermanently("uid_creator", participants, ownerId = "uid_creator", adminIds = admins))
+        assertFalse(canDeleteCommunityPermanently("uid_admin_a", participants, ownerId = "uid_creator", adminIds = admins))
+        assertFalse(canDeleteCommunityPermanently("uid_member_1", participants, ownerId = "uid_creator", adminIds = admins))
+
+        assertTrue(canManageCommunityAdmins("uid_creator", participants, ownerId = "uid_creator", adminIds = admins))
+        assertFalse(canManageCommunityAdmins("uid_admin_a", participants, ownerId = "uid_creator", adminIds = admins))
+        assertFalse(canManageCommunityAdmins("uid_member_1", participants, ownerId = "uid_creator", adminIds = admins))
+
+        // Matriks kick 3 tingkat
+        assertFalse(canKickCommunityMember("uid_admin_a", "uid_creator", participants, ownerId = "uid_creator", adminIds = admins))
+        assertFalse(canKickCommunityMember("uid_admin_a", "uid_admin_b", participants, ownerId = "uid_creator", adminIds = admins))
+        assertTrue(canKickCommunityMember("uid_admin_a", "uid_member_1", participants, ownerId = "uid_creator", adminIds = admins))
+        assertTrue(canKickCommunityMember("uid_creator", "uid_admin_a", participants, ownerId = "uid_creator", adminIds = admins))
+        assertTrue(canKickCommunityMember("uid_creator", "uid_member_1", participants, ownerId = "uid_creator", adminIds = admins))
+        assertFalse(canKickCommunityMember("uid_member_1", "uid_admin_a", participants, ownerId = "uid_creator", adminIds = admins))
+
+        // Admin non-Creator ditolak saat kick Creator maupun sesama Admin
+        val kickCreatorResult = planKickCommunityMember(
+            actorUid = "uid_admin_a",
+            targetUid = "uid_creator",
+            currentParticipantIds = participants,
+            currentParticipantNames = names,
+            currentAdminIds = admins,
+            createdBy = "uid_creator",
+            ownerId = "uid_creator",
+        )
+        assertTrue(kickCreatorResult.isFailure)
+        assertEquals("Creator komunitas tidak dapat dikeluarkan", kickCreatorResult.exceptionOrNull()?.message)
+
+        val kickPeerAdminResult = planKickCommunityMember(
+            actorUid = "uid_admin_a",
+            targetUid = "uid_admin_b",
+            currentParticipantIds = participants,
+            currentParticipantNames = names,
+            currentAdminIds = admins,
+            createdBy = "uid_creator",
+            ownerId = "uid_creator",
+        )
+        assertTrue(kickPeerAdminResult.isFailure)
+        assertEquals("Admin tidak dapat mengeluarkan sesama Admin", kickPeerAdminResult.exceptionOrNull()?.message)
+
+        // Creator boleh kick Admin -> target dihapus dari participantIds & adminIds
+        val creatorKickAdmin = planKickCommunityMember(
+            actorUid = "uid_creator",
+            targetUid = "uid_admin_b",
+            currentParticipantIds = participants,
+            currentParticipantNames = names,
+            currentAdminIds = admins,
+            createdBy = "uid_creator",
+            ownerId = "uid_creator",
+        ).getOrThrow()
+        assertEquals(listOf("uid_creator", "uid_admin_a", "uid_member_1"), creatorKickAdmin.nextParticipantIds)
+        assertEquals(listOf("uid_creator", "uid_admin_a"), creatorKickAdmin.nextAdminIds)
+        assertTrue(creatorKickAdmin.shouldUpdateAdminIds)
+        assertFalse(creatorKickAdmin.shouldUpdateOwnerId)
+
+        // Admin non-Creator boleh kick Anggota biasa & tambah anggota tanpa menyentuh ownerId/adminIds
+        val adminKickMember = planKickCommunityMember(
+            actorUid = "uid_admin_a",
+            targetUid = "uid_member_1",
+            currentParticipantIds = participants,
+            currentParticipantNames = names,
+            currentAdminIds = admins,
+            createdBy = "uid_creator",
+            ownerId = "uid_creator",
+        ).getOrThrow()
+        assertEquals(listOf("uid_creator", "uid_admin_a", "uid_admin_b"), adminKickMember.nextParticipantIds)
+        assertFalse(adminKickMember.shouldUpdateAdminIds)
+        assertFalse(adminKickMember.shouldUpdateOwnerId)
+
+        val adminAddMember = planAddCommunityMembers(
+            actorUid = "uid_admin_a",
+            currentParticipantIds = participants,
+            currentParticipantNames = names,
+            currentAdminIds = admins,
+            createdBy = "uid_creator",
+            membersToAdd = listOf(FollowingFriend(uid = "uid_member_2", displayName = "Member 2")),
+            ownerId = "uid_creator",
+        ).getOrThrow()
+        assertEquals(listOf("uid_member_2"), adminAddMember.addedParticipantIds)
+        assertFalse(adminAddMember.shouldUpdateAdminIds)
+        assertFalse(adminAddMember.shouldUpdateOwnerId)
+
+        // Creator pada komunitas legacy (ownerId kosong) menandai backfill ownerId saat mutasi
+        val legacyCreatorAdd = planAddCommunityMembers(
+            actorUid = "uid_creator",
+            currentParticipantIds = participants,
+            currentParticipantNames = names,
+            currentAdminIds = admins,
+            createdBy = "uid_creator",
+            membersToAdd = listOf(FollowingFriend(uid = "uid_member_2", displayName = "Member 2")),
+            ownerId = "",
+        ).getOrThrow()
+        assertEquals("uid_creator", legacyCreatorAdd.nextOwnerId)
+        assertTrue(legacyCreatorAdd.shouldUpdateOwnerId)
+        assertTrue(legacyCreatorAdd.shouldUpdateAdminIds)
+    }
+
+    @Test
+    fun planUpdateCommunityAdminsHandlesBatchPromoteDemoteProtectsCreatorAndRejectsNonCreator() {
+        val participants = listOf("uid_creator", "uid_admin_a", "uid_admin_b", "uid_member_1", "uid_member_2")
+        val currentAdmins = listOf("uid_creator", "uid_admin_a", "uid_admin_b")
+
+        // Multiple promote (member_1, member_2) + multiple demote (admin_a, admin_b) sekaligus dalam 1 transaksi,
+        // bahkan jika Creator sengaja tidak disertakan di desiredAdminIds -> Creator tetap dipertahankan!
+        val plan = planUpdateCommunityAdmins(
+            actorUid = "uid_creator",
+            currentParticipantIds = participants,
+            currentAdminIds = currentAdmins,
+            desiredAdminIds = setOf("uid_member_2", "uid_member_1", "uid_outsider"),
+            ownerId = "uid_creator",
+            createdBy = "uid_creator",
+        ).getOrThrow()
+
+        assertEquals("uid_creator", plan.effectiveOwnerId)
+        assertEquals(listOf("uid_creator", "uid_member_1", "uid_member_2"), plan.nextAdminIds)
+        assertEquals(listOf("uid_member_1", "uid_member_2"), plan.promotedUids)
+        assertEquals(listOf("uid_admin_a", "uid_admin_b"), plan.demotedUids)
+
+        // Menjaga urutan admin lama yang dipertahankan sebelum admin baru
+        val keepOneAdminPlan = planUpdateCommunityAdmins(
+            actorUid = "uid_creator",
+            currentParticipantIds = participants,
+            currentAdminIds = listOf("uid_creator", "uid_admin_b", "uid_admin_a"),
+            desiredAdminIds = setOf("uid_admin_a", "uid_member_1"),
+            ownerId = "uid_creator",
+            createdBy = "uid_creator",
+        ).getOrThrow()
+        assertEquals(listOf("uid_creator", "uid_admin_a", "uid_member_1"), keepOneAdminPlan.nextAdminIds)
+        assertEquals(listOf("uid_member_1"), keepOneAdminPlan.promotedUids)
+        assertEquals(listOf("uid_admin_b"), keepOneAdminPlan.demotedUids)
+
+        // Non-Creator (Admin maupun Anggota) ditolak
+        val adminAttempt = planUpdateCommunityAdmins(
+            actorUid = "uid_admin_a",
+            currentParticipantIds = participants,
+            currentAdminIds = currentAdmins,
+            desiredAdminIds = setOf("uid_creator", "uid_admin_a", "uid_member_1"),
+            ownerId = "uid_creator",
+            createdBy = "uid_creator",
+        )
+        assertTrue(adminAttempt.isFailure)
+        assertEquals("Hanya Creator yang dapat mengelola Admin komunitas", adminAttempt.exceptionOrNull()?.message)
+
+        val memberAttempt = planUpdateCommunityAdmins(
+            actorUid = "uid_member_1",
+            currentParticipantIds = participants,
+            currentAdminIds = currentAdmins,
+            desiredAdminIds = setOf("uid_creator", "uid_member_1"),
+            ownerId = "uid_creator",
+            createdBy = "uid_creator",
+        )
+        assertTrue(memberAttempt.isFailure)
+    }
+
+    @Test
+    fun planExitCommunityHandlesCreatorSuccessionAutoAndExplicitAdminExitAndMemberExit() {
+        val participants = listOf("uid_creator", "uid_member_1", "uid_admin_a", "uid_admin_b", "uid_member_2")
+        val names = listOf("Creator", "Member 1", "Admin A", "Admin B", "Member 2")
+        val admins = listOf("uid_creator", "uid_admin_a", "uid_admin_b")
+
+        // 1. Creator keluar tanpa requestedSuccessorUid -> auto-pilih Admin paling lama tersisa & pertahankan Admin lain
+        val autoAdminSuccession = planExitCommunity(
+            actorUid = "uid_creator",
+            currentParticipantIds = participants,
+            currentParticipantNames = names,
+            currentAdminIds = admins,
+            createdBy = "uid_creator",
+            ownerId = "uid_creator",
+        ).getOrThrow() as GroupExitPlan.UpdateRemaining
+        assertNull(autoAdminSuccession.promotedAdminUid)
+        assertEquals("uid_admin_a", autoAdminSuccession.mutation.nextOwnerId)
+        assertTrue(autoAdminSuccession.mutation.shouldUpdateOwnerId)
+        assertTrue(autoAdminSuccession.mutation.shouldUpdateAdminIds)
+        assertEquals(listOf("uid_admin_a", "uid_admin_b"), autoAdminSuccession.mutation.nextAdminIds)
+
+        // 2. Creator keluar tanpa Admin lain -> auto-pilih Anggota paling lama tersisa & promosikan ke adminIds
+        val autoMemberSuccession = planExitCommunity(
+            actorUid = "uid_creator",
+            currentParticipantIds = listOf("uid_creator", "uid_member_1", "uid_member_2"),
+            currentParticipantNames = listOf("Creator", "Member 1", "Member 2"),
+            currentAdminIds = listOf("uid_creator"),
+            createdBy = "uid_creator",
+            ownerId = "uid_creator",
+        ).getOrThrow() as GroupExitPlan.UpdateRemaining
+        assertEquals("uid_member_1", autoMemberSuccession.promotedAdminUid)
+        assertEquals("uid_member_1", autoMemberSuccession.mutation.nextOwnerId)
+        assertTrue(autoMemberSuccession.mutation.shouldUpdateOwnerId)
+        assertTrue(autoMemberSuccession.mutation.shouldUpdateAdminIds)
+        assertEquals(listOf("uid_member_1"), autoMemberSuccession.mutation.nextAdminIds)
+
+        // 3. Creator keluar dengan requestedSuccessorUid eksplisit dari Admin kedua
+        val explicitAdminSuccession = planExitCommunity(
+            actorUid = "uid_creator",
+            currentParticipantIds = participants,
+            currentParticipantNames = names,
+            currentAdminIds = admins,
+            createdBy = "uid_creator",
+            ownerId = "uid_creator",
+            requestedSuccessorUid = "uid_admin_b",
+        ).getOrThrow() as GroupExitPlan.UpdateRemaining
+        assertNull(explicitAdminSuccession.promotedAdminUid)
+        assertEquals("uid_admin_b", explicitAdminSuccession.mutation.nextOwnerId)
+        assertTrue(explicitAdminSuccession.mutation.shouldUpdateOwnerId)
+        assertTrue(explicitAdminSuccession.mutation.shouldUpdateAdminIds)
+        assertEquals(listOf("uid_admin_a", "uid_admin_b"), explicitAdminSuccession.mutation.nextAdminIds)
+
+        // 4. Creator keluar dengan requestedSuccessorUid eksplisit dari Anggota biasa -> dipromosikan & Admin lama tetap utuh
+        val explicitMemberSuccession = planExitCommunity(
+            actorUid = "uid_creator",
+            currentParticipantIds = participants,
+            currentParticipantNames = names,
+            currentAdminIds = admins,
+            createdBy = "uid_creator",
+            ownerId = "uid_creator",
+            requestedSuccessorUid = "uid_member_2",
+        ).getOrThrow() as GroupExitPlan.UpdateRemaining
+        assertEquals("uid_member_2", explicitMemberSuccession.promotedAdminUid)
+        assertEquals("uid_member_2", explicitMemberSuccession.mutation.nextOwnerId)
+        assertTrue(explicitMemberSuccession.mutation.shouldUpdateOwnerId)
+        assertTrue(explicitMemberSuccession.mutation.shouldUpdateAdminIds)
+        assertEquals(listOf("uid_admin_a", "uid_admin_b", "uid_member_2"), explicitMemberSuccession.mutation.nextAdminIds)
+
+        // 5. Creator keluar dengan kandidat tidak valid (bukan anggota / diri sendiri) -> gagal
+        assertTrue(
+            planExitCommunity(
+                actorUid = "uid_creator",
+                currentParticipantIds = participants,
+                currentParticipantNames = names,
+                currentAdminIds = admins,
+                createdBy = "uid_creator",
+                ownerId = "uid_creator",
+                requestedSuccessorUid = "uid_outsider",
+            ).isFailure,
+        )
+        assertTrue(
+            planExitCommunity(
+                actorUid = "uid_creator",
+                currentParticipantIds = participants,
+                currentParticipantNames = names,
+                currentAdminIds = admins,
+                createdBy = "uid_creator",
+                ownerId = "uid_creator",
+                requestedSuccessorUid = "uid_creator",
+            ).isFailure,
+        )
+
+        // 6. Admin non-Creator keluar -> shouldUpdateOwnerId = false, shouldUpdateAdminIds = true, Creator tetap di adminIds
+        val nonCreatorAdminExit = planExitCommunity(
+            actorUid = "uid_admin_a",
+            currentParticipantIds = participants,
+            currentParticipantNames = names,
+            currentAdminIds = admins,
+            createdBy = "uid_creator",
+            ownerId = "uid_creator",
+        ).getOrThrow() as GroupExitPlan.UpdateRemaining
+        assertNull(nonCreatorAdminExit.promotedAdminUid)
+        assertEquals("uid_creator", nonCreatorAdminExit.mutation.nextOwnerId)
+        assertFalse(nonCreatorAdminExit.mutation.shouldUpdateOwnerId)
+        assertTrue(nonCreatorAdminExit.mutation.shouldUpdateAdminIds)
+        assertEquals(listOf("uid_creator", "uid_admin_b"), nonCreatorAdminExit.mutation.nextAdminIds)
+
+        // 7. Anggota biasa keluar -> shouldUpdateOwnerId = false, shouldUpdateAdminIds = false
+        val regularMemberExit = planExitCommunity(
+            actorUid = "uid_member_1",
+            currentParticipantIds = participants,
+            currentParticipantNames = names,
+            currentAdminIds = admins,
+            createdBy = "uid_creator",
+            ownerId = "uid_creator",
+        ).getOrThrow() as GroupExitPlan.UpdateRemaining
+        assertNull(regularMemberExit.promotedAdminUid)
+        assertEquals("uid_creator", regularMemberExit.mutation.nextOwnerId)
+        assertFalse(regularMemberExit.mutation.shouldUpdateOwnerId)
+        assertFalse(regularMemberExit.mutation.shouldUpdateAdminIds)
+        assertEquals(admins, regularMemberExit.mutation.nextAdminIds)
+    }
+
+    @Test
+    fun filterMessagesForRoomAndHistoryCutoffSupportReAddOnSentinelAndOffCutoff() {
+        // Helper hasActiveHistoryCutoff
+        assertFalse(hasActiveHistoryCutoff(HISTORY_FULL_RESET_SENTINEL_SECONDS, 0))
+        assertFalse(hasActiveHistoryCutoff(-1L, 0))
+        assertTrue(hasActiveHistoryCutoff(0L, 1))
+        assertTrue(hasActiveHistoryCutoff(1_700_000_000L, 0))
+
+        val sampleMessages = listOf(
+            ChatMessageUiModel("m1", "uid_a", "Andi", "Pesan 1", "08:00", false, createdAtMillis = 1_000L),
+            ChatMessageUiModel("m2", "uid_b", "Budi", "Pesan 2", "08:05", false, createdAtMillis = 2_000L),
+            ChatMessageUiModel("m3", "uid_a", "Andi", "Pesan 3", "08:10", false, createdAtMillis = 3_000L),
+            ChatMessageUiModel("m4", "uid_b", "Budi", "Pesan 4", "08:15", false, createdAtMillis = 4_000L),
+            ChatMessageUiModel("m5", "uid_a", "Andi", "Pesan 5", "08:20", false, createdAtMillis = 5_000L),
+        )
+
+        // 1. Re-add ON (hasHistoryFullReset = true) meski myDeletedAtMillis > 0L -> seluruh riwayat lama terbuka kembali
+        assertEquals(
+            listOf("m1", "m2", "m3", "m4", "m5"),
+            filterMessagesForRoom(
+                messages = sampleMessages,
+                isGroup = true,
+                isArchivedMember = false,
+                myRemovedAtMillis = 0L,
+                myDeletedAtMillis = 3_000L,
+                myHistoryVisibleFromMillis = 0L,
+                hasHistoryFullReset = true,
+            ).map { it.id },
+        )
+
+        // 2. Tambah baru / re-add OFF (myHistoryVisibleFromMillis > 0L) -> hanya pesan >= myHistoryVisibleFromMillis
+        assertEquals(
+            listOf("m3", "m4", "m5"),
+            filterMessagesForRoom(
+                messages = sampleMessages,
+                isGroup = true,
+                isArchivedMember = false,
+                myRemovedAtMillis = 0L,
+                myDeletedAtMillis = 0L,
+                myHistoryVisibleFromMillis = 3_000L,
+                hasHistoryFullReset = false,
+            ).map { it.id },
+        )
+
+        // 3. Mantan anggota (isArchivedMember = true) dengan cutoff OFF -> hanya rentang [myHistoryVisibleFromMillis, myRemovedAtMillis]
+        assertEquals(
+            listOf("m2", "m3", "m4"),
+            filterMessagesForRoom(
+                messages = sampleMessages,
+                isGroup = true,
+                isArchivedMember = true,
+                myRemovedAtMillis = 4_000L,
+                myDeletedAtMillis = 0L,
+                myHistoryVisibleFromMillis = 2_000L,
+                hasHistoryFullReset = false,
+            ).map { it.id },
+        )
+
+        // 4. Mantan anggota yang sebelumnya di-re-add ON (hasHistoryFullReset = true) lalu keluar lagi di 4_000L -> semua pesan <= 4_000L
+        assertEquals(
+            listOf("m1", "m2", "m3", "m4"),
+            filterMessagesForRoom(
+                messages = sampleMessages,
+                isGroup = true,
+                isArchivedMember = true,
+                myRemovedAtMillis = 4_000L,
+                myDeletedAtMillis = 2_000L,
+                myHistoryVisibleFromMillis = 0L,
+                hasHistoryFullReset = true,
+            ).map { it.id },
+        )
     }
 }

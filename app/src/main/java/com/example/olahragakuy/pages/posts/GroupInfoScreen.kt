@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -46,12 +47,18 @@ import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -86,7 +93,8 @@ import com.example.olahragakuy.ui.theme.HomeText
 import com.example.olahragakuy.ui.theme.KuyError
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 import com.example.olahragakuy.ui.theme.Poppins
-import java.util.Locale
+
+private const val GROUP_INFO_VISIBLE_MEMBER_LIMIT = 7
 
 private val GroupInfoSurfaceBg = Color(0xFF13263B)
 private val GroupInfoBorderColor = Color.White.copy(alpha = 0.12f)
@@ -97,6 +105,8 @@ private val GroupInfoExitRed = Color(0xFFF87171)
 private val GroupInfoDeleteRed = Color(0xFFEF4444)
 private val GroupInfoErrorBannerBg = Color(0xFF3A1A22)
 private val GroupInfoAvatarBg = Color(0xFFE05A47)
+private val GroupCreatorBadgeAccent = Color(0xFFFF9F43)
+private val GroupAdminBadgeAccent = Color(0xFF38BDF8)
 private val GroupMemberAvatarPalette = listOf(
     Color(0xFF5B7CFA),
     Color(0xFF4FC3A1),
@@ -112,14 +122,16 @@ data class CommunityMemberUiModel(
     val photoUrl: String = "",
     val isAdmin: Boolean = false,
     val isCurrentUser: Boolean = false,
+    val role: CommunityMemberRole = CommunityMemberRole.MEMBER,
 )
 
 /**
  * Menyusun daftar anggota komunitas untuk ditampilkan di Info Komunitas:
- * - Menghitung admin efektif memakai [resolveEffectiveGroupAdminIds].
+ * - Menentukan peran 3 tingkat (`CREATOR` > `ADMIN` > `MEMBER`) melalui [resolveCommunityMemberRole].
  * - Menghidrasi `displayName`, `username`, dan `photoUrl` dari [liveProfiles] dengan fallback
  *   [participantNames].
- * - Mengurutkan: akun aktif paling atas → Admin lain (alfabetis) → anggota biasa (alfabetis).
+ * - Mengurutkan deterministik melalui [sortCommunityMemberIdsForDisplay]:
+ *   akun aktif paling atas → `CREATOR` → `ADMIN` → `MEMBER`.
  */
 fun buildCommunityMemberRows(
     participantIds: List<String>,
@@ -128,59 +140,65 @@ fun buildCommunityMemberRows(
     createdBy: String,
     currentUserId: String,
     liveProfiles: Map<String, LiveAuthorProfile>,
+    ownerId: String = "",
 ): List<CommunityMemberUiModel> {
     val cleanCurrentUid = currentUserId.trim()
     val cleanParticipants = sanitizeChatParticipantIds(participantIds)
     if (cleanParticipants.isEmpty()) return emptyList()
 
-    val effectiveAdminIds = resolveEffectiveGroupAdminIds(
+    val sortedUids = sortCommunityMemberIdsForDisplay(
         participantIds = cleanParticipants,
-        adminIds = adminIds,
+        currentUserId = cleanCurrentUid,
+        ownerId = ownerId,
         createdBy = createdBy,
-    ).toSet()
-
+        adminIds = adminIds,
+    )
+    val cleanIndexByUid = cleanParticipants.withIndex().associate { (idx, uid) -> uid to idx }
     val hasExactPositionalNames = participantNames.size == participantIds.size
 
-    return cleanParticipants
-        .mapIndexed { cleanIndex, uid ->
-            val fallbackRawName = if (hasExactPositionalNames) {
-                val rawIndex = participantIds.indexOfFirst { it.trim() == uid }
-                participantNames.getOrNull(rawIndex)
-            } else {
-                participantNames.getOrNull(cleanIndex)
-            }
-                ?.trim()
-                ?.takeIf { it.isNotEmpty() && !it.equals("Anda", ignoreCase = true) }
-
-            val live = liveProfiles[uid]
-            val resolvedName = live?.displayName?.trim()?.takeIf { it.isNotEmpty() }
-                ?: fallbackRawName
-                ?: "Pengguna"
-            val resolvedUsername = live?.username?.trim().orEmpty()
-            val resolvedPhotoUrl = live?.photoUrl?.trim().orEmpty()
-
-            CommunityMemberUiModel(
-                uid = uid,
-                displayName = resolvedName,
-                username = resolvedUsername,
-                photoUrl = resolvedPhotoUrl,
-                isAdmin = uid in effectiveAdminIds,
-                isCurrentUser = uid == cleanCurrentUid,
-            )
+    return sortedUids.map { uid ->
+        val fallbackRawName = if (hasExactPositionalNames) {
+            val rawIndex = participantIds.indexOfFirst { it.trim() == uid }
+            participantNames.getOrNull(rawIndex)
+        } else {
+            cleanIndexByUid[uid]?.let { participantNames.getOrNull(it) }
         }
-        .sortedWith(
-            compareByDescending<CommunityMemberUiModel> { it.isCurrentUser }
-                .thenByDescending { it.isAdmin }
-                .thenBy { it.displayName.lowercase(Locale.ROOT) },
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() && !it.equals("Anda", ignoreCase = true) }
+
+        val live = liveProfiles[uid]
+        val resolvedName = live?.displayName?.trim()?.takeIf { it.isNotEmpty() }
+            ?: fallbackRawName
+            ?: "Pengguna"
+        val resolvedUsername = live?.username?.trim().orEmpty()
+        val resolvedPhotoUrl = live?.photoUrl?.trim().orEmpty()
+        val role = resolveCommunityMemberRole(
+            userId = uid,
+            participantIds = cleanParticipants,
+            ownerId = ownerId,
+            createdBy = createdBy,
+            adminIds = adminIds,
         )
+
+        CommunityMemberUiModel(
+            uid = uid,
+            displayName = resolvedName,
+            username = resolvedUsername,
+            photoUrl = resolvedPhotoUrl,
+            isAdmin = role == CommunityMemberRole.CREATOR || role == CommunityMemberRole.ADMIN,
+            isCurrentUser = uid == cleanCurrentUid,
+            role = role,
+        )
+    }
 }
 
 /**
- * Halaman **Info Komunitas** bergaya WhatsApp modern di atas tema gelap OlahragaKuy:
- * - Header foto komunitas (Admin dapat mengganti foto via Cloudinary) & ganti nama (Admin).
- * - Daftar anggota lengkap dengan badge `"Admin"`, tombol `"Tambah anggota"` (Admin),
- *   dan aksi *kick* anggota lain (Admin).
- * - Aksi `"Keluar dari komunitas"` (semua anggota) & `"Hapus komunitas"` (khusus Admin).
+ * Halaman **Info Komunitas** bergaya modern di atas tema gelap OlahragaKuy dengan hierarki 3 tingkat:
+ * - Header foto komunitas (Creator/Admin) & ganti nama (Creator/Admin).
+ * - Ringkasan 7 anggota pertama + `"Lihat semua (N anggota)"` (`AllCommunityMembersOverlay`),
+ *   badge pembeda `Creator` vs `Admin`, klik profil anggota, serta `Kelola Admin >` khusus Creator.
+ * - Tambah anggota dengan toggle `"Bagikan riwayat chat sebelumnya"` (default OFF).
+ * - Aksi keluar (dengan pemilih penerus Creator jika Creator keluar) & hapus permanen khusus Creator.
  */
 @Composable
 fun GroupInfoScreen(
@@ -199,6 +217,10 @@ fun GroupInfoScreen(
     onExitedOrDeleted: (feedbackMessage: String) -> Unit,
     onExitedToArchive: ((feedbackMessage: String) -> Unit)? = null,
     modifier: Modifier = Modifier,
+    ownerId: String = "",
+    showAllMembers: Boolean = false,
+    onShowAllMembersChange: ((Boolean) -> Unit)? = null,
+    onMemberProfileClick: ((userId: String, displayName: String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val isPreview = LocalInspectionMode.current
@@ -208,11 +230,36 @@ fun GroupInfoScreen(
     val isCurrentUserActiveMember = remember(cleanCurrentUid, cleanParticipantIds) {
         isValidChatUserUid(cleanCurrentUid) && cleanCurrentUid in cleanParticipantIds
     }
-    val effectiveAdminIds = remember(cleanParticipantIds, adminIds, createdBy) {
+    val effectiveOwnerId = remember(cleanParticipantIds, ownerId, createdBy, adminIds) {
+        resolveEffectiveGroupOwnerId(
+            participantIds = cleanParticipantIds,
+            ownerId = ownerId,
+            createdBy = createdBy,
+            adminIds = adminIds,
+        )
+    }
+    val effectiveAdminIds = remember(cleanParticipantIds, adminIds, createdBy, ownerId) {
         resolveEffectiveGroupAdminIds(
             participantIds = cleanParticipantIds,
             adminIds = adminIds,
             createdBy = createdBy,
+            ownerId = ownerId,
+        )
+    }
+    val isCreator = remember(
+        isCurrentUserActiveMember,
+        cleanCurrentUid,
+        cleanParticipantIds,
+        ownerId,
+        createdBy,
+        adminIds,
+    ) {
+        isCurrentUserActiveMember && isUserGroupCreator(
+            userId = cleanCurrentUid,
+            participantIds = cleanParticipantIds,
+            ownerId = ownerId,
+            createdBy = createdBy,
+            adminIds = adminIds,
         )
     }
     val canAdminManage = remember(
@@ -221,12 +268,46 @@ fun GroupInfoScreen(
         cleanParticipantIds,
         adminIds,
         createdBy,
+        ownerId,
     ) {
         isCurrentUserActiveMember && isUserGroupAdmin(
             userId = cleanCurrentUid,
             participantIds = cleanParticipantIds,
             adminIds = adminIds,
             createdBy = createdBy,
+            ownerId = ownerId,
+        )
+    }
+    val canManageAdmins = remember(
+        isCurrentUserActiveMember,
+        cleanCurrentUid,
+        cleanParticipantIds,
+        ownerId,
+        createdBy,
+        adminIds,
+    ) {
+        isCurrentUserActiveMember && canManageCommunityAdmins(
+            actorUid = cleanCurrentUid,
+            participantIds = cleanParticipantIds,
+            ownerId = ownerId,
+            createdBy = createdBy,
+            adminIds = adminIds,
+        )
+    }
+    val canDeletePermanently = remember(
+        isCurrentUserActiveMember,
+        cleanCurrentUid,
+        cleanParticipantIds,
+        ownerId,
+        createdBy,
+        adminIds,
+    ) {
+        isCurrentUserActiveMember && canDeleteCommunityPermanently(
+            actorUid = cleanCurrentUid,
+            participantIds = cleanParticipantIds,
+            ownerId = ownerId,
+            createdBy = createdBy,
+            adminIds = adminIds,
         )
     }
     val memberRows = remember(
@@ -234,6 +315,7 @@ fun GroupInfoScreen(
         participantNames,
         adminIds,
         createdBy,
+        ownerId,
         cleanCurrentUid,
         liveProfiles,
     ) {
@@ -244,19 +326,52 @@ fun GroupInfoScreen(
             createdBy = createdBy,
             currentUserId = cleanCurrentUid,
             liveProfiles = liveProfiles,
+            ownerId = ownerId,
         )
+    }
+    val previewMemberRows = remember(memberRows) {
+        memberRows.take(GROUP_INFO_VISIBLE_MEMBER_LIMIT)
+    }
+    val hasMoreMembers = memberRows.size > GROUP_INFO_VISIBLE_MEMBER_LIMIT
+
+    var internalShowAllMembers by rememberSaveable(roomId) { mutableStateOf(false) }
+    val effectiveShowAllMembers = if (onShowAllMembersChange != null) {
+        showAllMembers
+    } else {
+        internalShowAllMembers
+    }
+    val setShowAllMembers: (Boolean) -> Unit = { visible ->
+        if (onShowAllMembersChange != null) {
+            onShowAllMembersChange(visible)
+        } else {
+            internalShowAllMembers = visible
+        }
     }
 
     var showAddMembers by rememberSaveable(roomId) { mutableStateOf(false) }
+    var showManageAdmins by rememberSaveable(roomId) { mutableStateOf(false) }
     var showRenameDialog by rememberSaveable(roomId) { mutableStateOf(false) }
     var kickTarget by remember(roomId) { mutableStateOf<CommunityMemberUiModel?>(null) }
     var showExitDialog by rememberSaveable(roomId) { mutableStateOf(false) }
+    var showCreatorSuccessionDialog by rememberSaveable(roomId) { mutableStateOf(false) }
     var showDeleteDialog by rememberSaveable(roomId) { mutableStateOf(false) }
     var showSelfDeleteArchiveDialog by rememberSaveable(roomId) { mutableStateOf(false) }
     var isBusy by remember(roomId) { mutableStateOf(false) }
     var isUploadingPhoto by remember(roomId) { mutableStateOf(false) }
     var errorMessage by remember(roomId) { mutableStateOf<String?>(null) }
     var addMembersError by remember(roomId) { mutableStateOf<String?>(null) }
+    var manageAdminsError by remember(roomId) { mutableStateOf<String?>(null) }
+
+    val canKickTarget: (CommunityMemberUiModel) -> Boolean = { member ->
+        isCurrentUserActiveMember && canKickCommunityMember(
+            actorUid = cleanCurrentUid,
+            targetUid = member.uid,
+            participantIds = cleanParticipantIds,
+            ownerId = ownerId,
+            createdBy = createdBy,
+            adminIds = adminIds,
+        )
+    }
 
     val photoPickerLauncher = if (isPreview) {
         null
@@ -316,391 +431,635 @@ fun GroupInfoScreen(
             showAddMembers = false
         }
     }
-
-    if (canAdminManage && showAddMembers) {
-        AddCommunityMembersOverlay(
-            availableContacts = availableContacts,
-            currentParticipantIds = participantIds,
-            isSubmitting = isBusy,
-            errorMessage = addMembersError,
-            onCancel = {
-                if (!isBusy) {
-                    addMembersError = null
-                    showAddMembers = false
-                }
-            },
-            onConfirmAdd = { selectedFriends ->
-                if (isBusy) return@AddCommunityMembersOverlay
-                if (isPreview) {
-                    showAddMembers = false
-                    onCommunityMutated("${selectedFriends.size} anggota ditambahkan")
-                    return@AddCommunityMembersOverlay
-                }
-                isBusy = true
-                addMembersError = null
-                GroupManagementRepository.addCommunityMembers(
-                    roomId = roomId,
-                    actorUid = currentUserId,
-                    membersToAdd = selectedFriends,
-                    onSuccess = {
-                        isBusy = false
-                        showAddMembers = false
-                        val msg = if (selectedFriends.size == 1) {
-                            "${selectedFriends.first().displayName} ditambahkan ke komunitas"
-                        } else {
-                            "${selectedFriends.size} anggota ditambahkan ke komunitas"
-                        }
-                        onCommunityMutated(msg)
-                    },
-                    onError = { err ->
-                        isBusy = false
-                        addMembersError = err
-                    },
-                )
-            },
-            modifier = modifier,
-        )
-        return
+    BackHandler(enabled = canManageAdmins && showManageAdmins) {
+        if (!isBusy) {
+            manageAdminsError = null
+            showManageAdmins = false
+        }
+    }
+    BackHandler(enabled = !showAddMembers && !showManageAdmins && effectiveShowAllMembers) {
+        if (!isBusy) {
+            setShowAllMembers(false)
+        }
     }
 
-    Scaffold(
-        modifier = modifier.imePadding(),
-        containerColor = HomeNavy,
-        contentColor = HomeText,
-        topBar = {
-            KuySubScreenTopBar(
-                title = "Info Komunitas",
-                onBackClick = onBack,
-                showDivider = true,
-                backEnabled = !isBusy && !isUploadingPhoto,
+    when {
+        canAdminManage && showAddMembers -> {
+            AddCommunityMembersOverlay(
+                availableContacts = availableContacts,
+                currentParticipantIds = participantIds,
+                isSubmitting = isBusy,
+                errorMessage = addMembersError,
+                onCancel = {
+                    if (!isBusy) {
+                        addMembersError = null
+                        showAddMembers = false
+                    }
+                },
+                onConfirmAdd = { selectedFriends, sharePreviousHistory ->
+                    if (isBusy) return@AddCommunityMembersOverlay
+                    if (isPreview) {
+                        showAddMembers = false
+                        onCommunityMutated("${selectedFriends.size} anggota ditambahkan")
+                        return@AddCommunityMembersOverlay
+                    }
+                    isBusy = true
+                    addMembersError = null
+                    GroupManagementRepository.addCommunityMembers(
+                        roomId = roomId,
+                        actorUid = currentUserId,
+                        membersToAdd = selectedFriends,
+                        sharePreviousHistory = sharePreviousHistory,
+                        onSuccess = {
+                            isBusy = false
+                            showAddMembers = false
+                            val msg = if (selectedFriends.size == 1) {
+                                "${selectedFriends.first().displayName} ditambahkan ke komunitas"
+                            } else {
+                                "${selectedFriends.size} anggota ditambahkan ke komunitas"
+                            }
+                            onCommunityMutated(msg)
+                        },
+                        onError = { err ->
+                            isBusy = false
+                            addMembersError = err
+                        },
+                    )
+                },
+                modifier = modifier,
             )
-        },
-    ) { insets ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(HomeNavy)
-                .padding(insets),
-            contentPadding = PaddingValues(bottom = 36.dp),
-        ) {
-            // 1. Header Profil Komunitas (Hero Center)
-            item(key = "community_hero_header") {
-                Column(
+        }
+
+        canManageAdmins && showManageAdmins -> {
+            ManageCommunityAdminsOverlay(
+                roomId = roomId,
+                memberRows = memberRows,
+                effectiveOwnerId = effectiveOwnerId,
+                initialAdminIds = effectiveAdminIds,
+                isSubmitting = isBusy,
+                errorMessage = manageAdminsError,
+                onDismissError = { manageAdminsError = null },
+                onBack = {
+                    if (!isBusy) {
+                        manageAdminsError = null
+                        showManageAdmins = false
+                    }
+                },
+                onSaveAdmins = { desiredAdminIds ->
+                    if (isBusy) return@ManageCommunityAdminsOverlay
+                    if (isPreview) {
+                        showManageAdmins = false
+                        onCommunityMutated("Daftar Admin diperbarui")
+                        return@ManageCommunityAdminsOverlay
+                    }
+                    isBusy = true
+                    manageAdminsError = null
+                    GroupManagementRepository.updateCommunityAdmins(
+                        roomId = roomId,
+                        actorUid = currentUserId,
+                        desiredAdminIds = desiredAdminIds,
+                        onSuccess = { plan ->
+                            isBusy = false
+                            showManageAdmins = false
+                            val feedback = when {
+                                plan.promotedUids.isNotEmpty() && plan.demotedUids.isNotEmpty() ->
+                                    "Peran Admin diperbarui"
+                                plan.promotedUids.size == 1 ->
+                                    "1 anggota diangkat menjadi Admin"
+                                plan.promotedUids.size > 1 ->
+                                    "${plan.promotedUids.size} anggota diangkat menjadi Admin"
+                                plan.demotedUids.size == 1 ->
+                                    "Peran Admin dicabut dari 1 anggota"
+                                plan.demotedUids.size > 1 ->
+                                    "Peran Admin dicabut dari ${plan.demotedUids.size} anggota"
+                                else ->
+                                    "Daftar Admin diperbarui"
+                            }
+                            onCommunityMutated(feedback)
+                        },
+                        onError = { err ->
+                            isBusy = false
+                            manageAdminsError = err
+                        },
+                    )
+                },
+                modifier = modifier,
+            )
+        }
+
+        effectiveShowAllMembers -> {
+            AllCommunityMembersOverlay(
+                memberRows = memberRows,
+                errorMessage = errorMessage,
+                onDismissError = { errorMessage = null },
+                canKickMember = canKickTarget,
+                actionEnabled = !isBusy && !isUploadingPhoto,
+                onBack = {
+                    if (!isBusy) {
+                        setShowAllMembers(false)
+                    }
+                },
+                onMemberClick = onMemberProfileClick,
+                onKickClick = { target -> kickTarget = target },
+                modifier = modifier,
+            )
+        }
+
+        else -> {
+            Scaffold(
+                modifier = modifier.imePadding(),
+                containerColor = HomeNavy,
+                contentColor = HomeText,
+                topBar = {
+                    KuySubScreenTopBar(
+                        title = "Info Komunitas",
+                        onBackClick = onBack,
+                        showDivider = true,
+                        backEnabled = !isBusy && !isUploadingPhoto,
+                    )
+                },
+            ) { insets ->
+                LazyColumn(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 22.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                        .fillMaxSize()
+                        .background(HomeNavy)
+                        .padding(insets),
+                    contentPadding = PaddingValues(bottom = 36.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(96.dp)
-                            .then(
-                                if (canAdminManage && !isBusy && !isUploadingPhoto) {
-                                    Modifier.clickable(
-                                        role = Role.Button,
-                                        onClickLabel = "Ubah foto komunitas",
-                                        onClick = launchPhotoPicker,
-                                    )
-                                } else {
-                                    Modifier
-                                },
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        KuyUserAvatar(
-                            name = communityName.ifBlank { "K" },
-                            size = 92.dp,
-                            fontSize = 34.sp,
-                            photoUrl = communityPhotoUrl.ifBlank { null },
-                            backgroundColor = GroupInfoAvatarBg,
-                        )
-                        if (isUploadingPhoto) {
-                            Box(
-                                modifier = Modifier
-                                    .size(92.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.55f)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                CircularProgressIndicator(
-                                    color = HomeOrange,
-                                    modifier = Modifier.size(28.dp),
-                                    strokeWidth = 2.6.dp,
-                                )
-                            }
-                        }
-                        if (canAdminManage && !isUploadingPhoto) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .size(30.dp)
-                                    .clip(CircleShape)
-                                    .background(HomeOrange)
-                                    .border(2.dp, HomeNavy, CircleShape),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CameraAlt,
-                                    contentDescription = "Ubah foto komunitas",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    if (canAdminManage) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Surface(
-                            onClick = launchPhotoPicker,
-                            enabled = !isBusy && !isUploadingPhoto,
-                            shape = CircleShape,
-                            color = GroupInfoSurfaceBg,
-                            border = BorderStroke(0.8.dp, HomeOrange.copy(alpha = 0.4f)),
-                        ) {
-                            Text(
-                                text = if (isUploadingPhoto) "Mengunggah foto..." else "Ubah foto",
-                                color = if (isBusy || isUploadingPhoto) {
-                                    GroupInfoMutedText
-                                } else {
-                                    HomeOrange
-                                },
-                                fontFamily = Poppins,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .then(
-                                if (canAdminManage && !isBusy && !isUploadingPhoto) {
-                                    Modifier.clickable(
-                                        role = Role.Button,
-                                        onClickLabel = "Ganti nama komunitas",
-                                        onClick = { showRenameDialog = true },
-                                    )
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                    ) {
-                        Text(
-                            text = communityName.ifBlank { "Komunitas" },
-                            color = Color.White,
-                            fontFamily = Poppins,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (canAdminManage) {
-                            Icon(
-                                imageVector = Icons.Outlined.Edit,
-                                contentDescription = "Ganti nama komunitas",
-                                tint = HomeOrange,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Komunitas · ${memberRows.size} anggota",
-                        color = GroupInfoMutedText,
-                        fontFamily = Poppins,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                    )
-
-                    if (!isCurrentUserActiveMember) {
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = GroupInfoSurfaceBg,
-                            border = BorderStroke(0.8.dp, GroupInfoBorderColor),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Info,
-                                    contentDescription = null,
-                                    tint = GroupInfoMutedText,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Text(
-                                    text = "Kamu bukan lagi anggota komunitas ini",
-                                    color = HomeText.copy(alpha = 0.9f),
-                                    fontFamily = Poppins,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 2. Banner Error Inline
-            if (!errorMessage.isNullOrBlank()) {
-                item(key = "community_error_banner") {
-                    CommunityErrorBanner(
-                        message = errorMessage.orEmpty(),
-                        onDismiss = { errorMessage = null },
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    )
-                }
-            }
-
-            item(key = "members_top_divider") {
-                HorizontalDivider(thickness = 0.6.dp, color = GroupInfoHairline)
-            }
-
-            // 3. Header Section Anggota
-            item(key = "members_section_header") {
-                Text(
-                    text = "${memberRows.size} anggota",
-                    color = GroupInfoMutedText,
-                    fontFamily = Poppins,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
-                )
-            }
-
-            // 4. Baris "Tambah anggota" (Khusus Admin Aktif)
-            if (canAdminManage) {
-                item(key = "add_members_action_row") {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(
+                    // 1. Header Profil Komunitas (Hero Center)
+                    item(key = "community_hero_header") {
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable(
-                                    enabled = !isBusy && !isUploadingPhoto,
-                                    role = Role.Button,
-                                    onClick = {
-                                        addMembersError = null
-                                        showAddMembers = true
-                                    },
-                                )
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                .padding(horizontal = 24.dp, vertical = 22.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(HomeOrange.copy(alpha = 0.16f))
-                                    .border(0.8.dp, HomeOrange.copy(alpha = 0.34f), CircleShape),
+                                    .size(96.dp)
+                                    .then(
+                                        if (canAdminManage && !isBusy && !isUploadingPhoto) {
+                                            Modifier.clickable(
+                                                role = Role.Button,
+                                                onClickLabel = "Ubah foto komunitas",
+                                                onClick = launchPhotoPicker,
+                                            )
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PersonAdd,
-                                    contentDescription = null,
-                                    tint = HomeOrange,
-                                    modifier = Modifier.size(21.dp),
+                                KuyUserAvatar(
+                                    name = communityName.ifBlank { "K" },
+                                    size = 92.dp,
+                                    fontSize = 34.sp,
+                                    photoUrl = communityPhotoUrl.ifBlank { null },
+                                    backgroundColor = GroupInfoAvatarBg,
                                 )
+                                if (isUploadingPhoto) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(92.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.55f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        CircularProgressIndicator(
+                                            color = HomeOrange,
+                                            modifier = Modifier.size(28.dp),
+                                            strokeWidth = 2.6.dp,
+                                        )
+                                    }
+                                }
+                                if (canAdminManage && !isUploadingPhoto) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(HomeOrange)
+                                            .border(2.dp, HomeNavy, CircleShape),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CameraAlt,
+                                            contentDescription = "Ubah foto komunitas",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
                             }
+
+                            if (canAdminManage) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Surface(
+                                    onClick = launchPhotoPicker,
+                                    enabled = !isBusy && !isUploadingPhoto,
+                                    shape = CircleShape,
+                                    color = GroupInfoSurfaceBg,
+                                    border = BorderStroke(0.8.dp, HomeOrange.copy(alpha = 0.4f)),
+                                ) {
+                                    Text(
+                                        text = if (isUploadingPhoto) "Mengunggah foto..." else "Ubah foto",
+                                        color = if (isBusy || isUploadingPhoto) {
+                                            GroupInfoMutedText
+                                        } else {
+                                            HomeOrange
+                                        },
+                                        fontFamily = Poppins,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .then(
+                                        if (canAdminManage && !isBusy && !isUploadingPhoto) {
+                                            Modifier.clickable(
+                                                role = Role.Button,
+                                                onClickLabel = "Ganti nama komunitas",
+                                                onClick = { showRenameDialog = true },
+                                            )
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    text = communityName.ifBlank { "Komunitas" },
+                                    color = Color.White,
+                                    fontFamily = Poppins,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (canAdminManage) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Edit,
+                                        contentDescription = "Ganti nama komunitas",
+                                        tint = HomeOrange,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Tambah anggota",
-                                color = Color.White,
+                                text = "Komunitas · ${memberRows.size} anggota",
+                                color = GroupInfoMutedText,
                                 fontFamily = Poppins,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
                             )
-                            Icon(
-                                imageVector = Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = GroupInfoMutedText,
-                                modifier = Modifier.size(22.dp),
+
+                            if (!isCurrentUserActiveMember) {
+                                Spacer(modifier = Modifier.height(14.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = GroupInfoSurfaceBg,
+                                    border = BorderStroke(0.8.dp, GroupInfoBorderColor),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Info,
+                                            contentDescription = null,
+                                            tint = GroupInfoMutedText,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Text(
+                                            text = "Kamu bukan lagi anggota komunitas ini",
+                                            color = HomeText.copy(alpha = 0.9f),
+                                            fontFamily = Poppins,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 2. Banner Error Inline
+                    if (!errorMessage.isNullOrBlank()) {
+                        item(key = "community_error_banner") {
+                            CommunityErrorBanner(
+                                message = errorMessage.orEmpty(),
+                                onDismiss = { errorMessage = null },
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                             )
                         }
+                    }
+
+                    item(key = "members_top_divider") {
                         HorizontalDivider(thickness = 0.6.dp, color = GroupInfoHairline)
                     }
-                }
-            }
 
-            // 5. Daftar Anggota
-            itemsIndexed(
-                items = memberRows,
-                key = { _, member -> "community_member:${member.uid}" },
-            ) { index, member ->
-                CommunityMemberRow(
-                    member = member,
-                    avatarColor = GroupMemberAvatarPalette[index.mod(GroupMemberAvatarPalette.size)],
-                    canKick = canAdminManage && !member.isCurrentUser,
-                    actionEnabled = !isBusy && !isUploadingPhoto,
-                    onKickClick = { kickTarget = member },
-                )
-            }
-
-            // 6. Section Aksi Kritis (Anggota Aktif vs Mantan Anggota)
-            item(key = "danger_section_divider") {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    HorizontalDivider(thickness = 1.dp, color = GroupInfoHairline)
-                }
-            }
-
-            if (isCurrentUserActiveMember) {
-                item(key = "exit_community_row") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(
-                                enabled = !isBusy && !isUploadingPhoto,
-                                role = Role.Button,
-                                onClick = { showExitDialog = true },
-                            )
-                            .padding(horizontal = 16.dp, vertical = 15.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ExitToApp,
-                            contentDescription = null,
-                            tint = GroupInfoExitRed,
-                            modifier = Modifier.size(22.dp),
-                        )
+                    // 3. Header Section Anggota
+                    item(key = "members_section_header") {
                         Text(
-                            text = "Keluar dari komunitas",
-                            color = GroupInfoExitRed,
+                            text = "${memberRows.size} anggota",
+                            color = GroupInfoMutedText,
                             fontFamily = Poppins,
-                            fontSize = 15.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
+                            modifier = Modifier.padding(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = 14.dp,
+                                bottom = 6.dp,
+                            ),
                         )
                     }
-                }
 
-                if (canAdminManage) {
-                    item(key = "delete_community_row") {
+                    // 4. Baris "Tambah anggota" (Creator & Admin Aktif)
+                    if (canAdminManage) {
+                        item(key = "add_members_action_row") {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(
+                                            enabled = !isBusy && !isUploadingPhoto,
+                                            role = Role.Button,
+                                            onClick = {
+                                                addMembersError = null
+                                                showAddMembers = true
+                                            },
+                                        )
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(42.dp)
+                                            .clip(CircleShape)
+                                            .background(HomeOrange.copy(alpha = 0.16f))
+                                            .border(0.8.dp, HomeOrange.copy(alpha = 0.34f), CircleShape),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PersonAdd,
+                                            contentDescription = null,
+                                            tint = HomeOrange,
+                                            modifier = Modifier.size(21.dp),
+                                        )
+                                    }
+                                    Text(
+                                        text = "Tambah anggota",
+                                        color = Color.White,
+                                        fontFamily = Poppins,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = null,
+                                        tint = GroupInfoMutedText,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                                HorizontalDivider(thickness = 0.6.dp, color = GroupInfoHairline)
+                            }
+                        }
+                    }
+
+                    // 4b. Baris "Kelola Admin >" (Eksklusif Creator)
+                    if (canManageAdmins) {
+                        item(key = "manage_admins_action_row") {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(
+                                            enabled = !isBusy && !isUploadingPhoto,
+                                            role = Role.Button,
+                                            onClick = {
+                                                manageAdminsError = null
+                                                showManageAdmins = true
+                                            },
+                                        )
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(42.dp)
+                                            .clip(CircleShape)
+                                            .background(GroupAdminBadgeAccent.copy(alpha = 0.16f))
+                                            .border(
+                                                0.8.dp,
+                                                GroupAdminBadgeAccent.copy(alpha = 0.36f),
+                                                CircleShape,
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AdminPanelSettings,
+                                            contentDescription = null,
+                                            tint = GroupAdminBadgeAccent,
+                                            modifier = Modifier.size(21.dp),
+                                        )
+                                    }
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(1.dp),
+                                    ) {
+                                        Text(
+                                            text = "Kelola Admin",
+                                            color = Color.White,
+                                            fontFamily = Poppins,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "Angkat atau cabut admin komunitas",
+                                            color = GroupInfoMutedText,
+                                            fontFamily = Poppins,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = null,
+                                        tint = GroupInfoMutedText,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                                HorizontalDivider(thickness = 0.6.dp, color = GroupInfoHairline)
+                            }
+                        }
+                    }
+
+                    // 5. Ringkasan Maksimal 7 Anggota
+                    itemsIndexed(
+                        items = previewMemberRows,
+                        key = { _, member -> "community_member:${member.uid}" },
+                    ) { index, member ->
+                        CommunityMemberRow(
+                            member = member,
+                            avatarColor = GroupMemberAvatarPalette[index.mod(GroupMemberAvatarPalette.size)],
+                            canKick = canKickTarget(member),
+                            actionEnabled = !isBusy && !isUploadingPhoto,
+                            onProfileClick = onMemberProfileClick?.let { callback ->
+                                { callback(member.uid, member.displayName) }
+                            },
+                            onKickClick = { kickTarget = member },
+                        )
+                    }
+
+                    // 5b. Tombol "Lihat semua (N anggota)" bila anggota > 7
+                    if (hasMoreMembers) {
+                        item(key = "see_all_members_row") {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(
+                                            enabled = !isBusy && !isUploadingPhoto,
+                                            role = Role.Button,
+                                            onClick = { setShowAllMembers(true) },
+                                        )
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = "Lihat semua (${memberRows.size} anggota)",
+                                        color = HomeOrange,
+                                        fontFamily = Poppins,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = null,
+                                        tint = HomeOrange,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                                HorizontalDivider(thickness = 0.6.dp, color = GroupInfoHairline)
+                            }
+                        }
+                    }
+
+                    // 6. Section Aksi Kritis (Anggota Aktif vs Mantan Anggota)
+                    item(key = "danger_section_divider") {
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            HorizontalDivider(thickness = 0.6.dp, color = GroupInfoHairline)
+                            Spacer(modifier = Modifier.height(10.dp))
+                            HorizontalDivider(thickness = 1.dp, color = GroupInfoHairline)
+                        }
+                    }
+
+                    if (isCurrentUserActiveMember) {
+                        item(key = "exit_community_row") {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable(
                                         enabled = !isBusy && !isUploadingPhoto,
                                         role = Role.Button,
-                                        onClick = { showDeleteDialog = true },
+                                        onClick = {
+                                            if (isCreator && cleanParticipantIds.size > 1) {
+                                                showCreatorSuccessionDialog = true
+                                            } else {
+                                                showExitDialog = true
+                                            }
+                                        },
+                                    )
+                                    .padding(horizontal = 16.dp, vertical = 15.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ExitToApp,
+                                    contentDescription = null,
+                                    tint = GroupInfoExitRed,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                                Text(
+                                    text = "Keluar dari komunitas",
+                                    color = GroupInfoExitRed,
+                                    fontFamily = Poppins,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+
+                        if (canDeletePermanently) {
+                            item(key = "delete_community_row") {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    HorizontalDivider(thickness = 0.6.dp, color = GroupInfoHairline)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable(
+                                                enabled = !isBusy && !isUploadingPhoto,
+                                                role = Role.Button,
+                                                onClick = { showDeleteDialog = true },
+                                            )
+                                            .padding(horizontal = 16.dp, vertical = 15.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Delete,
+                                            contentDescription = null,
+                                            tint = GroupInfoDeleteRed,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                        Text(
+                                            text = "Hapus komunitas",
+                                            color = GroupInfoDeleteRed,
+                                            fontFamily = Poppins,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        item(key = "delete_archive_for_self_row") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(
+                                        enabled = !isBusy && !isUploadingPhoto,
+                                        role = Role.Button,
+                                        onClick = { showSelfDeleteArchiveDialog = true },
                                     )
                                     .padding(horizontal = 16.dp, vertical = 15.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -724,41 +1083,11 @@ fun GroupInfoScreen(
                         }
                     }
                 }
-            } else {
-                item(key = "delete_archive_for_self_row") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(
-                                enabled = !isBusy && !isUploadingPhoto,
-                                role = Role.Button,
-                                onClick = { showSelfDeleteArchiveDialog = true },
-                            )
-                            .padding(horizontal = 16.dp, vertical = 15.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Delete,
-                            contentDescription = null,
-                            tint = GroupInfoDeleteRed,
-                            modifier = Modifier.size(22.dp),
-                        )
-                        Text(
-                            text = "Hapus komunitas",
-                            color = GroupInfoDeleteRed,
-                            fontFamily = Poppins,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                        )
-                    }
-                }
             }
         }
     }
 
-    // Dialog 1: Ganti Nama Komunitas (Khusus Admin Aktif)
+    // Dialog 1: Ganti Nama Komunitas (Creator & Admin Aktif)
     if (canAdminManage && showRenameDialog) {
         RenameCommunityDialog(
             initialName = communityName,
@@ -792,7 +1121,7 @@ fun GroupInfoScreen(
         )
     }
 
-    // Dialog 2: Konfirmasi Keluarkan Anggota (Kick, Khusus Admin Aktif)
+    // Dialog 2: Konfirmasi Keluarkan Anggota (Kick — aktif di GroupInfoScreen & AllCommunityMembersOverlay)
     if (canAdminManage) {
         kickTarget?.let { target ->
             AlertDialog(
@@ -879,13 +1208,63 @@ fun GroupInfoScreen(
         }
     }
 
-    // Dialog 3: Konfirmasi Keluar Komunitas (Exit, Khusus Anggota Aktif)
+    // Dialog 3a: Pemilih Penerus Creator Saat Creator Keluar (> 1 anggota)
+    if (isCurrentUserActiveMember && isCreator && showCreatorSuccessionDialog) {
+        val remainingCandidates = remember(memberRows, cleanCurrentUid) {
+            memberRows.filterNot { it.uid == cleanCurrentUid }
+        }
+        val defaultSuccessorUid = remember(cleanCurrentUid, remainingCandidates, effectiveAdminIds) {
+            resolveDefaultCreatorSuccessor(
+                creatorUid = cleanCurrentUid,
+                remainingParticipantIds = remainingCandidates.map { it.uid },
+                currentAdminIds = effectiveAdminIds,
+            ) ?: remainingCandidates.firstOrNull()?.uid.orEmpty()
+        }
+        CreatorSuccessionExitDialog(
+            candidates = remainingCandidates,
+            defaultSuccessorUid = defaultSuccessorUid,
+            isSubmitting = isBusy,
+            onDismiss = { if (!isBusy) showCreatorSuccessionDialog = false },
+            onConfirmTransferAndExit = { selectedSuccessorUid ->
+                if (isBusy) return@CreatorSuccessionExitDialog
+                if (isPreview) {
+                    showCreatorSuccessionDialog = false
+                    (onExitedToArchive ?: onExitedOrDeleted).invoke("Peran Creator dipindahkan & kamu keluar dari komunitas")
+                    return@CreatorSuccessionExitDialog
+                }
+                isBusy = true
+                errorMessage = null
+                GroupManagementRepository.exitCommunity(
+                    roomId = roomId,
+                    actorUid = currentUserId,
+                    requestedSuccessorUid = selectedSuccessorUid,
+                    onSuccess = { plan ->
+                        isBusy = false
+                        showCreatorSuccessionDialog = false
+                        when (plan) {
+                            GroupExitPlan.DeleteGroup ->
+                                onExitedOrDeleted("Komunitas dihapus karena tidak ada anggota tersisa")
+                            is GroupExitPlan.UpdateRemaining ->
+                                (onExitedToArchive ?: onExitedOrDeleted).invoke(
+                                    "Peran Creator dipindahkan & berhasil keluar dari komunitas",
+                                )
+                        }
+                    },
+                    onError = { err ->
+                        isBusy = false
+                        showCreatorSuccessionDialog = false
+                        errorMessage = err
+                    },
+                )
+            },
+        )
+    }
+
+    // Dialog 3b: Konfirmasi Keluar Komunitas (Admin non-Creator, Anggota biasa, atau Anggota Terakhir)
     if (isCurrentUserActiveMember && showExitDialog) {
         val exitMessage = when {
             memberRows.size <= 1 ->
                 "Kamu adalah satu-satunya anggota tersisa. Keluar akan menghapus komunitas ini secara permanen."
-            canAdminManage && effectiveAdminIds.size <= 1 ->
-                "Kamu adalah satu-satunya Admin. Saat kamu keluar, anggota berikutnya akan otomatis dipromosikan menjadi Admin baru. Kamu tetap bisa membaca chat sebelumnya, tetapi tidak dapat mengirim pesan lagi."
             else ->
                 "Kamu akan keluar dari komunitas ini. Kamu tetap bisa membaca chat sebelumnya, tetapi tidak lagi menerima atau dapat mengirim pesan baru."
         }
@@ -980,8 +1359,8 @@ fun GroupInfoScreen(
         )
     }
 
-    // Dialog 4: Konfirmasi Hapus Komunitas Permanen (Khusus Admin Aktif)
-    if (canAdminManage && showDeleteDialog) {
+    // Dialog 4: Konfirmasi Hapus Komunitas Permanen (Eksklusif Creator)
+    if (canDeletePermanently && showDeleteDialog) {
         AlertDialog(
             onDismissRequest = { if (!isBusy) showDeleteDialog = false },
             containerColor = GroupInfoSurfaceBg,
@@ -1151,11 +1530,60 @@ fun GroupInfoScreen(
 }
 
 @Composable
+private fun CommunityRoleBadge(
+    role: CommunityMemberRole,
+    modifier: Modifier = Modifier,
+) {
+    when (role) {
+        CommunityMemberRole.CREATOR -> {
+            Surface(
+                modifier = modifier,
+                shape = CircleShape,
+                color = HomeOrange.copy(alpha = 0.22f),
+                border = BorderStroke(0.9.dp, GroupCreatorBadgeAccent.copy(alpha = 0.7f)),
+            ) {
+                Text(
+                    text = "Creator",
+                    color = GroupCreatorBadgeAccent,
+                    fontFamily = Poppins,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                )
+            }
+        }
+
+        CommunityMemberRole.ADMIN -> {
+            Surface(
+                modifier = modifier,
+                shape = CircleShape,
+                color = GroupAdminBadgeAccent.copy(alpha = 0.16f),
+                border = BorderStroke(0.8.dp, GroupAdminBadgeAccent.copy(alpha = 0.45f)),
+            ) {
+                Text(
+                    text = "Admin",
+                    color = GroupAdminBadgeAccent,
+                    fontFamily = Poppins,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                )
+            }
+        }
+
+        CommunityMemberRole.MEMBER -> Unit
+    }
+}
+
+@Composable
 private fun CommunityMemberRow(
     member: CommunityMemberUiModel,
     avatarColor: Color,
     canKick: Boolean,
     actionEnabled: Boolean,
+    onProfileClick: (() -> Unit)? = null,
     onKickClick: () -> Unit,
 ) {
     val displayTitle = if (member.isCurrentUser) {
@@ -1171,63 +1599,69 @@ private fun CommunityMemberRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            KuyUserAvatar(
-                name = member.displayName,
-                size = 42.dp,
-                fontSize = 16.sp,
-                photoUrl = member.photoUrl.ifBlank { null },
-                backgroundColor = avatarColor,
-            )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(1.dp),
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .then(
+                        if (onProfileClick != null) {
+                            Modifier.clickable(
+                                enabled = actionEnabled,
+                                role = Role.Button,
+                                onClickLabel = "Buka profil ${member.displayName}",
+                                onClick = onProfileClick,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    text = displayTitle,
-                    color = Color.White,
-                    fontFamily = Poppins,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                KuyUserAvatar(
+                    name = member.displayName,
+                    size = 42.dp,
+                    fontSize = 16.sp,
+                    photoUrl = member.photoUrl.ifBlank { null },
+                    backgroundColor = avatarColor,
                 )
-                if (handleText.isNotEmpty()) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                ) {
                     Text(
-                        text = handleText,
-                        color = GroupInfoMutedText,
+                        text = displayTitle,
+                        color = Color.White,
                         fontFamily = Poppins,
-                        fontSize = 12.5.sp,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (handleText.isNotEmpty()) {
+                        Text(
+                            text = handleText,
+                            color = GroupInfoMutedText,
+                            fontFamily = Poppins,
+                            fontSize = 12.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(end = 4.dp),
             ) {
-                if (member.isAdmin) {
-                    Surface(
-                        shape = CircleShape,
-                        color = HomeOrange.copy(alpha = 0.18f),
-                        border = BorderStroke(0.8.dp, HomeOrange.copy(alpha = 0.45f)),
-                    ) {
-                        Text(
-                            text = "Admin",
-                            color = HomeOrange,
-                            fontFamily = Poppins,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                        )
-                    }
-                }
+                CommunityRoleBadge(role = member.role)
                 if (canKick) {
                     IconButton(
                         onClick = onKickClick,
@@ -1250,6 +1684,457 @@ private fun CommunityMemberRow(
         }
         HorizontalDivider(thickness = 0.6.dp, color = GroupInfoHairline)
     }
+}
+
+/**
+ * Sub-layar **Anggota (N)** yang dibuka saat mengetuk `"Lihat semua (N anggota)"` di [GroupInfoScreen].
+ */
+@Composable
+internal fun AllCommunityMembersOverlay(
+    memberRows: List<CommunityMemberUiModel>,
+    errorMessage: String?,
+    onDismissError: () -> Unit,
+    canKickMember: (CommunityMemberUiModel) -> Boolean,
+    actionEnabled: Boolean,
+    onBack: () -> Unit,
+    onMemberClick: ((userId: String, displayName: String) -> Unit)?,
+    onKickClick: (CommunityMemberUiModel) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Scaffold(
+        modifier = modifier.imePadding(),
+        containerColor = HomeNavy,
+        contentColor = HomeText,
+        topBar = {
+            KuySubScreenTopBar(
+                title = "Anggota (${memberRows.size})",
+                onBackClick = onBack,
+                showDivider = true,
+                backEnabled = actionEnabled,
+            )
+        },
+    ) { insets ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(HomeNavy)
+                .padding(insets),
+            contentPadding = PaddingValues(top = 6.dp, bottom = 32.dp),
+        ) {
+            if (!errorMessage.isNullOrBlank()) {
+                item(key = "all_members_error_banner") {
+                    CommunityErrorBanner(
+                        message = errorMessage,
+                        onDismiss = onDismissError,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                }
+            }
+
+            itemsIndexed(
+                items = memberRows,
+                key = { _, member -> "all_community_member:${member.uid}" },
+            ) { index, member ->
+                CommunityMemberRow(
+                    member = member,
+                    avatarColor = GroupMemberAvatarPalette[index.mod(GroupMemberAvatarPalette.size)],
+                    canKick = canKickMember(member),
+                    actionEnabled = actionEnabled,
+                    onProfileClick = onMemberClick?.let { callback ->
+                        { callback(member.uid, member.displayName) }
+                    },
+                    onKickClick = { onKickClick(member) },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Sub-layar **Kelola Admin** khusus Creator untuk mengangkat (multiple promote) dan mencabut
+ * (multiple demote) Admin komunitas dalam satu transaksi atomik.
+ */
+@Composable
+internal fun ManageCommunityAdminsOverlay(
+    roomId: String,
+    memberRows: List<CommunityMemberUiModel>,
+    effectiveOwnerId: String,
+    initialAdminIds: List<String>,
+    isSubmitting: Boolean,
+    errorMessage: String?,
+    onDismissError: () -> Unit,
+    onBack: () -> Unit,
+    onSaveAdmins: (Set<String>) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val activeMemberUids = remember(memberRows) { memberRows.map { it.uid }.toSet() }
+    val normalizedInitialAdmins = remember(initialAdminIds, activeMemberUids, effectiveOwnerId) {
+        ((initialAdminIds.filter { it in activeMemberUids }) + effectiveOwnerId)
+            .filter { it.isNotBlank() }
+            .distinct()
+    }
+    val initialAdminSet = remember(normalizedInitialAdmins) { normalizedInitialAdmins.toSet() }
+    val initialKey = remember(normalizedInitialAdmins) { normalizedInitialAdmins.joinToString(",") }
+
+    var selectedAdminList by rememberSaveable(roomId, initialKey) {
+        mutableStateOf(normalizedInitialAdmins)
+    }
+    val effectiveSelectedSet = remember(selectedAdminList, activeMemberUids, effectiveOwnerId) {
+        (selectedAdminList.filter { it in activeMemberUids } + effectiveOwnerId)
+            .filter { it.isNotBlank() }
+            .toSet()
+    }
+    val hasChanges = remember(effectiveSelectedSet, initialAdminSet) {
+        effectiveSelectedSet != initialAdminSet
+    }
+    val canSave = !isSubmitting && hasChanges
+
+    val toggleAdminSelection: (String) -> Unit = { uid ->
+        if (!isSubmitting && uid != effectiveOwnerId) {
+            selectedAdminList = if (uid in effectiveSelectedSet) {
+                effectiveSelectedSet.filterNot { it == uid }
+            } else {
+                (effectiveSelectedSet + uid).toList()
+            }
+        }
+    }
+
+    Scaffold(
+        modifier = modifier.imePadding(),
+        containerColor = HomeNavy,
+        contentColor = HomeText,
+        topBar = {
+            KuySubScreenTopBar(
+                title = "Kelola Admin",
+                onBackClick = onBack,
+                showDivider = true,
+                backEnabled = !isSubmitting,
+                actions = {
+                    if (isSubmitting) {
+                        CircularProgressIndicator(
+                            color = HomeOrange,
+                            modifier = Modifier
+                                .padding(end = 4.dp)
+                                .size(18.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        TextButton(
+                            enabled = canSave,
+                            onClick = { onSaveAdmins(effectiveSelectedSet) },
+                        ) {
+                            Text(
+                                text = "Simpan",
+                                color = if (canSave) {
+                                    HomeOrange
+                                } else {
+                                    GroupInfoMutedText.copy(alpha = 0.45f)
+                                },
+                                fontFamily = Poppins,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                },
+            )
+        },
+    ) { insets ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(HomeNavy)
+                .padding(insets),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp),
+        ) {
+            item(key = "manage_admins_helper_note") {
+                Text(
+                    text = "Pilih anggota yang diberi peran Admin. Creator selalu mempertahankan seluruh wewenang dan tidak dapat dicabut.",
+                    color = GroupInfoMutedText,
+                    fontFamily = Poppins,
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+
+            if (!errorMessage.isNullOrBlank()) {
+                item(key = "manage_admins_error_banner") {
+                    CommunityErrorBanner(
+                        message = errorMessage,
+                        onDismiss = onDismissError,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                }
+            }
+
+            item(key = "manage_admins_divider") {
+                HorizontalDivider(thickness = 0.6.dp, color = GroupInfoHairline)
+            }
+
+            itemsIndexed(
+                items = memberRows,
+                key = { _, member -> "manage_admin_row:${member.uid}" },
+            ) { index, member ->
+                val isRowCreator = member.uid == effectiveOwnerId || member.role == CommunityMemberRole.CREATOR
+                val isChecked = isRowCreator || member.uid in effectiveSelectedSet
+                val previewRole = when {
+                    isRowCreator -> CommunityMemberRole.CREATOR
+                    isChecked -> CommunityMemberRole.ADMIN
+                    else -> CommunityMemberRole.MEMBER
+                }
+                val displayTitle = if (member.isCurrentUser) {
+                    "${member.displayName} (Anda)"
+                } else {
+                    member.displayName
+                }
+                val handleText = remember(member.username) {
+                    member.username.trim().takeIf { it.isNotEmpty() }
+                        ?.let { formatUsernameHandle(it) }
+                        .orEmpty()
+                }
+
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (!isRowCreator) {
+                                    Modifier.clickable(
+                                        enabled = !isSubmitting,
+                                        role = Role.Checkbox,
+                                        onClick = { toggleAdminSelection(member.uid) },
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        KuyUserAvatar(
+                            name = member.displayName,
+                            size = 42.dp,
+                            fontSize = 16.sp,
+                            photoUrl = member.photoUrl.ifBlank { null },
+                            backgroundColor = GroupMemberAvatarPalette[index.mod(GroupMemberAvatarPalette.size)],
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(1.dp),
+                        ) {
+                            Text(
+                                text = displayTitle,
+                                color = Color.White,
+                                fontFamily = Poppins,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (handleText.isNotEmpty()) {
+                                Text(
+                                    text = handleText,
+                                    color = GroupInfoMutedText,
+                                    fontFamily = Poppins,
+                                    fontSize = 12.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        CommunityRoleBadge(role = previewRole)
+                        Checkbox(
+                            checked = isChecked,
+                            onCheckedChange = if (isRowCreator) {
+                                null
+                            } else {
+                                { toggleAdminSelection(member.uid) }
+                            },
+                            enabled = !isRowCreator && !isSubmitting,
+                            colors = CheckboxDefaults.colors(
+                                checkedColor = if (isRowCreator) {
+                                    GroupCreatorBadgeAccent
+                                } else {
+                                    GroupAdminBadgeAccent
+                                },
+                                uncheckedColor = GroupInfoMutedText,
+                                checkmarkColor = HomeNavy,
+                                disabledCheckedColor = GroupCreatorBadgeAccent.copy(alpha = 0.55f),
+                                disabledUncheckedColor = GroupInfoMutedText.copy(alpha = 0.4f),
+                            ),
+                        )
+                    }
+                    HorizontalDivider(thickness = 0.6.dp, color = GroupInfoHairline)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Dialog pemilih penerus peran Creator saat Creator ingin keluar dari komunitas
+ * yang masih memiliki anggota lain.
+ */
+@Composable
+private fun CreatorSuccessionExitDialog(
+    candidates: List<CommunityMemberUiModel>,
+    defaultSuccessorUid: String,
+    isSubmitting: Boolean,
+    onDismiss: () -> Unit,
+    onConfirmTransferAndExit: (selectedSuccessorUid: String) -> Unit,
+) {
+    var selectedUid by rememberSaveable(defaultSuccessorUid) {
+        mutableStateOf(defaultSuccessorUid)
+    }
+    val validSelectedUid = remember(selectedUid, candidates, defaultSuccessorUid) {
+        when {
+            candidates.any { it.uid == selectedUid } -> selectedUid
+            candidates.any { it.uid == defaultSuccessorUid } -> defaultSuccessorUid
+            else -> candidates.firstOrNull()?.uid.orEmpty()
+        }
+    }
+    val canConfirm = !isSubmitting && validSelectedUid.isNotEmpty()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = GroupInfoSurfaceBg,
+        titleContentColor = Color.White,
+        textContentColor = HomeText,
+        title = {
+            Text(
+                text = "Pindahkan peran Creator ke:",
+                fontFamily = Poppins,
+                fontWeight = FontWeight.Bold,
+                fontSize = 17.sp,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Pilih anggota yang akan meneruskan peran Creator sebelum kamu keluar dari komunitas ini.",
+                    fontFamily = Poppins,
+                    color = HomeText.copy(alpha = 0.85f),
+                    fontSize = 13.5.sp,
+                    lineHeight = 19.sp,
+                )
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    itemsIndexed(
+                        items = candidates,
+                        key = { _, candidate -> "successor:${candidate.uid}" },
+                    ) { index, candidate ->
+                        val isSelected = candidate.uid == validSelectedUid
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (isSelected) {
+                                        HomeOrange.copy(alpha = 0.12f)
+                                    } else {
+                                        Color.Transparent
+                                    },
+                                )
+                                .clickable(
+                                    enabled = !isSubmitting,
+                                    role = Role.RadioButton,
+                                    onClick = { selectedUid = candidate.uid },
+                                )
+                                .padding(horizontal = 6.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            RadioButton(
+                                selected = isSelected,
+                                onClick = if (isSubmitting) null else {
+                                    { selectedUid = candidate.uid }
+                                },
+                                colors = RadioButtonDefaults.colors(
+                                    selectedColor = HomeOrange,
+                                    unselectedColor = GroupInfoMutedText,
+                                ),
+                            )
+                            KuyUserAvatar(
+                                name = candidate.displayName,
+                                size = 32.dp,
+                                fontSize = 12.sp,
+                                photoUrl = candidate.photoUrl.ifBlank { null },
+                                backgroundColor = GroupMemberAvatarPalette[index.mod(GroupMemberAvatarPalette.size)],
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(1.dp),
+                            ) {
+                                Text(
+                                    text = candidate.displayName,
+                                    color = Color.White,
+                                    fontFamily = Poppins,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (candidate.role == CommunityMemberRole.ADMIN) {
+                                    Text(
+                                        text = "Admin",
+                                        color = GroupAdminBadgeAccent,
+                                        fontFamily = Poppins,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                enabled = !isSubmitting,
+                onClick = onDismiss,
+            ) {
+                Text(
+                    text = "Batal",
+                    color = GroupInfoCancelColor,
+                    fontFamily = Poppins,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = canConfirm,
+                onClick = { onConfirmTransferAndExit(validSelectedUid) },
+            ) {
+                if (isSubmitting) {
+                    CircularProgressIndicator(
+                        color = GroupInfoDeleteRed,
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Text(
+                        text = "Pindahkan & Keluar",
+                        color = if (canConfirm) {
+                            GroupInfoDeleteRed
+                        } else {
+                            GroupInfoMutedText.copy(alpha = 0.45f)
+                        },
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        },
+    )
 }
 
 @Composable
@@ -1442,7 +2327,8 @@ private fun RenameCommunityDialog(
 
 /**
  * Sub-layar **Tambah Anggota** yang seragam dengan `CreateCommunityScreen`:
- * hanya menampilkan kontak yang belum bergabung di komunitas.
+ * hanya menampilkan kontak yang belum bergabung di komunitas serta dilengkapi
+ * saklar `"Bagikan riwayat chat sebelumnya"` (default OFF demi privasi).
  */
 @Composable
 internal fun AddCommunityMembersOverlay(
@@ -1451,12 +2337,14 @@ internal fun AddCommunityMembersOverlay(
     isSubmitting: Boolean,
     errorMessage: String?,
     onCancel: () -> Unit,
-    onConfirmAdd: (List<FollowingFriend>) -> Unit,
+    onConfirmAdd: (List<FollowingFriend>, Boolean) -> Unit,
     modifier: Modifier = Modifier,
     initialSelectedIds: List<String> = emptyList(),
+    initialSharePreviousHistory: Boolean = false,
 ) {
     var memberQuery by rememberSaveable { mutableStateOf("") }
     var selectedIds by rememberSaveable { mutableStateOf(initialSelectedIds) }
+    var sharePreviousHistory by rememberSaveable { mutableStateOf(initialSharePreviousHistory) }
 
     val addableContacts = remember(availableContacts, currentParticipantIds) {
         filterAddableCommunityContacts(
@@ -1564,7 +2452,7 @@ internal fun AddCommunityMembersOverlay(
                     .clickable(
                         enabled = canSubmit,
                         role = Role.Button,
-                        onClick = { onConfirmAdd(selectedMembers) },
+                        onClick = { onConfirmAdd(selectedMembers, sharePreviousHistory) },
                     )
                     .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.Center,
@@ -1589,7 +2477,7 @@ internal fun AddCommunityMembersOverlay(
         }
         HorizontalDivider(thickness = 0.6.dp, color = GroupInfoHairline)
 
-        // Input pill pencarian gelap "Cari anggota"
+        // Input pill pencarian gelap "Cari anggota" + toggle "Bagikan riwayat chat sebelumnya"
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1665,6 +2553,69 @@ internal fun AddCommunityMembersOverlay(
                 }
             }
 
+            // Saklar "Bagikan riwayat chat sebelumnya" (default OFF demi privasi)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = GroupInfoSurfaceBg,
+                border = BorderStroke(0.8.dp, GroupInfoBorderColor),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(
+                            enabled = !isSubmitting,
+                            role = Role.Switch,
+                            onClick = { sharePreviousHistory = !sharePreviousHistory },
+                        )
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "Bagikan riwayat chat sebelumnya",
+                            color = Color.White,
+                            fontFamily = Poppins,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = if (sharePreviousHistory) {
+                                "Anggota baru dapat membaca riwayat pesan sebelumnya"
+                            } else {
+                                "Anggota baru hanya melihat pesan mulai sejak bergabung"
+                            },
+                            color = GroupInfoMutedText,
+                            fontFamily = Poppins,
+                            fontSize = 11.5.sp,
+                            lineHeight = 16.sp,
+                        )
+                    }
+                    Switch(
+                        checked = sharePreviousHistory,
+                        onCheckedChange = { checked ->
+                            if (!isSubmitting) {
+                                sharePreviousHistory = checked
+                            }
+                        },
+                        enabled = !isSubmitting,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = HomeOrange,
+                            uncheckedThumbColor = GroupInfoCancelColor,
+                            uncheckedTrackColor = HomeNavy,
+                            uncheckedBorderColor = GroupInfoBorderColor,
+                        ),
+                    )
+                }
+            }
+
             if (!errorMessage.isNullOrBlank()) {
                 Text(
                     text = errorMessage,
@@ -1698,7 +2649,12 @@ internal fun AddCommunityMembersOverlay(
                         border = BorderStroke(0.8.dp, HomeOrange.copy(alpha = 0.4f)),
                     ) {
                         Row(
-                            modifier = Modifier.padding(start = 5.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                            modifier = Modifier.padding(
+                                start = 5.dp,
+                                end = 8.dp,
+                                top = 4.dp,
+                                bottom = 4.dp,
+                            ),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
@@ -1887,23 +2843,71 @@ internal fun AddCommunityMembersOverlay(
     }
 }
 
-private val PreviewGroupParticipants = listOf("u_admin", "u_dina", "u_evan")
-private val PreviewGroupParticipantNames = listOf("Budi Siregar", "Dina Lestari", "Evan Pratama")
+private val PreviewGroupParticipants = listOf(
+    "u_creator",
+    "u_admin_1",
+    "u_admin_2",
+    "u_dina",
+    "u_evan",
+    "u_farah",
+    "u_gilang",
+    "u_hana",
+    "u_indra",
+)
+private val PreviewGroupParticipantNames = listOf(
+    "Budi Siregar",
+    "Raka Pratama",
+    "Nadia Kusuma",
+    "Dina Lestari",
+    "Evan Pratama",
+    "Farah Amalia",
+    "Gilang Saputra",
+    "Hana Putri",
+    "Indra Wijaya",
+)
+private val PreviewGroupAdmins = listOf("u_creator", "u_admin_1", "u_admin_2")
 private val PreviewGroupLiveProfiles = mapOf(
-    "u_admin" to LiveAuthorProfile("u_admin", "Budi Siregar", username = "budi_lari"),
+    "u_creator" to LiveAuthorProfile("u_creator", "Budi Siregar", username = "budi_lari"),
+    "u_admin_1" to LiveAuthorProfile("u_admin_1", "Raka Pratama", username = "raka.gym"),
+    "u_admin_2" to LiveAuthorProfile("u_admin_2", "Nadia Kusuma", username = "nadia_fit"),
     "u_dina" to LiveAuthorProfile("u_dina", "Dina Lestari", username = "dina.yoga"),
     "u_evan" to LiveAuthorProfile("u_evan", "Evan Pratama", username = "evan_basket"),
-    "u_nadia" to LiveAuthorProfile("u_nadia", "Nadia Kusuma", username = "nadia_fit"),
-    "u_raka" to LiveAuthorProfile("u_raka", "Raka Pratama", username = "raka.gym"),
+    "u_farah" to LiveAuthorProfile("u_farah", "Farah Amalia", username = "farah_run"),
+    "u_gilang" to LiveAuthorProfile("u_gilang", "Gilang Saputra", username = "gilang.gowes"),
+    "u_hana" to LiveAuthorProfile("u_hana", "Hana Putri", username = "hana_pilates"),
+    "u_indra" to LiveAuthorProfile("u_indra", "Indra Wijaya", username = "indra_swim"),
 )
 private val PreviewGroupContacts = listOf(
     FollowingFriend(uid = "u_dina", displayName = "Dina Lestari", username = "dina.yoga"),
-    FollowingFriend(uid = "u_nadia", displayName = "Nadia Kusuma", username = "nadia_fit"),
-    FollowingFriend(uid = "u_raka", displayName = "Raka Pratama", username = "raka.gym"),
     FollowingFriend(uid = "u_sari", displayName = "Sari Wijaya", username = "sari_run"),
+    FollowingFriend(uid = "u_kevin", displayName = "Kevin Santoso", username = "kevin.fit"),
+    FollowingFriend(uid = "u_maya", displayName = "Maya Sari", username = "maya_walk"),
 )
 
-@Preview(name = "Info Komunitas (Admin)", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Info Komunitas (Creator)", showBackground = true, widthDp = 393, heightDp = 1120)
+@Composable
+private fun GroupInfoCreatorPreview() {
+    OlahragaKuyTheme {
+        GroupInfoScreen(
+            roomId = "group_lari_pagi",
+            communityName = "Lari Pagi Medan",
+            communityPhotoUrl = "",
+            participantIds = PreviewGroupParticipants,
+            participantNames = PreviewGroupParticipantNames,
+            adminIds = PreviewGroupAdmins,
+            createdBy = "u_creator",
+            ownerId = "u_creator",
+            currentUserId = "u_creator",
+            liveProfiles = PreviewGroupLiveProfiles,
+            availableContacts = PreviewGroupContacts,
+            onBack = {},
+            onExitedOrDeleted = {},
+            onMemberProfileClick = { _, _ -> },
+        )
+    }
+}
+
+@Preview(name = "Info Komunitas (Admin Non-Creator)", showBackground = true, widthDp = 393, heightDp = 1040)
 @Composable
 private fun GroupInfoAdminPreview() {
     OlahragaKuyTheme {
@@ -1913,13 +2917,15 @@ private fun GroupInfoAdminPreview() {
             communityPhotoUrl = "",
             participantIds = PreviewGroupParticipants,
             participantNames = PreviewGroupParticipantNames,
-            adminIds = listOf("u_admin"),
-            createdBy = "u_admin",
-            currentUserId = "u_admin",
+            adminIds = PreviewGroupAdmins,
+            createdBy = "u_creator",
+            ownerId = "u_creator",
+            currentUserId = "u_admin_1",
             liveProfiles = PreviewGroupLiveProfiles,
             availableContacts = PreviewGroupContacts,
             onBack = {},
             onExitedOrDeleted = {},
+            onMemberProfileClick = { _, _ -> },
         )
     }
 }
@@ -1934,13 +2940,15 @@ private fun GroupInfoMemberPreview() {
             communityPhotoUrl = "",
             participantIds = PreviewGroupParticipants,
             participantNames = PreviewGroupParticipantNames,
-            adminIds = listOf("u_admin"),
-            createdBy = "u_admin",
+            adminIds = PreviewGroupAdmins,
+            createdBy = "u_creator",
+            ownerId = "u_creator",
             currentUserId = "u_dina",
             liveProfiles = PreviewGroupLiveProfiles,
             availableContacts = PreviewGroupContacts,
             onBack = {},
             onExitedOrDeleted = {},
+            onMemberProfileClick = { _, _ -> },
         )
     }
 }
@@ -1955,13 +2963,15 @@ private fun GroupInfoFormerMemberPreview() {
             communityPhotoUrl = "",
             participantIds = PreviewGroupParticipants,
             participantNames = PreviewGroupParticipantNames,
-            adminIds = listOf("u_admin"),
-            createdBy = "u_admin",
+            adminIds = PreviewGroupAdmins,
+            createdBy = "u_creator",
+            ownerId = "u_creator",
             currentUserId = "u_mantan_anggota",
             liveProfiles = PreviewGroupLiveProfiles,
             availableContacts = PreviewGroupContacts,
             onBack = {},
             onExitedOrDeleted = {},
+            onMemberProfileClick = { _, _ -> },
         )
     }
 }
@@ -1976,8 +2986,8 @@ private fun AddCommunityMembersPreview() {
             isSubmitting = false,
             errorMessage = null,
             onCancel = {},
-            onConfirmAdd = {},
-            initialSelectedIds = listOf("u_nadia", "u_raka"),
+            onConfirmAdd = { _, _ -> },
+            initialSelectedIds = listOf("u_sari", "u_kevin"),
         )
     }
 }
