@@ -108,11 +108,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import com.example.olahragakuy.R
+import com.example.olahragakuy.ui.components.KuyBottomNavHeight
 import com.example.olahragakuy.ui.components.KuyUserAvatar
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.venue
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
-import com.example.olahragakuy.ui.components.KuyBottomNavHeight
 import com.example.olahragakuy.ui.theme.HomeText
 import com.example.olahragakuy.ui.theme.KuyButton
 import com.example.olahragakuy.ui.theme.KuyNavy
@@ -232,6 +236,7 @@ private fun VenueSettingsActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
     Box(
         modifier = modifier,
         contentAlignment = Alignment.Center,
@@ -247,7 +252,7 @@ private fun VenueSettingsActionButton(
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.Rounded.Settings,
-                    contentDescription = "Kelola Lokasi",
+                    contentDescription = strings.venue.manageLocationsContentDescription,
                     tint = HomeOrange,
                     modifier = Modifier.size(23.dp),
                 )
@@ -289,6 +294,7 @@ private fun VenueActiveFilterPillsRow(
     onClearRadiusFilter: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
     LazyRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -298,7 +304,7 @@ private fun VenueActiveFilterPillsRow(
         if (selectedSportFilter != VenueSportFilter.ALL) {
             item(key = "active_sport_filter") {
                 VenueActiveFilterPill(
-                    label = selectedSportFilter.label,
+                    label = selectedSportFilter.localizedLabel(strings),
                     onRemoveClick = onClearSportFilter,
                 )
             }
@@ -306,7 +312,9 @@ private fun VenueActiveFilterPillsRow(
         if (selectedRadiusFilter != VenueRadiusFilter.ALL) {
             item(key = "active_radius_filter") {
                 VenueActiveFilterPill(
-                    label = "≤ ${selectedRadiusFilter.label}",
+                    label = strings.venue.formatActiveRadiusPill(
+                        selectedRadiusFilter.localizedLabel(strings),
+                    ),
                     onRemoveClick = onClearRadiusFilter,
                 )
             }
@@ -320,6 +328,7 @@ private fun VenueActiveFilterPill(
     onRemoveClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
     Surface(
         onClick = onRemoveClick,
         modifier = modifier,
@@ -343,7 +352,7 @@ private fun VenueActiveFilterPill(
             )
             Icon(
                 imageVector = Icons.Rounded.Close,
-                contentDescription = "Hapus filter $label",
+                contentDescription = strings.venue.formatRemoveFilterDesc(label),
                 tint = HomeOrange,
                 modifier = Modifier.size(14.dp),
             )
@@ -415,6 +424,7 @@ private fun VenueFilterSheetContent(
     onCloseClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -428,16 +438,19 @@ private fun VenueFilterSheetContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
-                    text = "Filter Lokasi",
+                    text = strings.venue.filterSheetTitle,
                     color = Color.White,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
                 )
                 Text(
-                    text = "Sesuaikan jenis olahraga dan jarak terdekat",
+                    text = strings.venue.filterSheetSubtitle,
                     color = HomeText.copy(alpha = 0.72f),
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Normal,
@@ -450,7 +463,7 @@ private fun VenueFilterSheetContent(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
-                    contentDescription = "Tutup filter lokasi",
+                    contentDescription = strings.venue.closeFilterContentDescription,
                     tint = HomeText,
                 )
             }
@@ -458,7 +471,7 @@ private fun VenueFilterSheetContent(
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                text = "Jenis Olahraga",
+                text = strings.venue.sportTypeSectionTitle,
                 color = HomeText,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.SemiBold,
@@ -471,7 +484,7 @@ private fun VenueFilterSheetContent(
             ) {
                 VenueSportFilter.entries.forEach { sport ->
                     VenueFilterChip(
-                        label = sport.label,
+                        label = sport.localizedLabel(strings),
                         selected = sport == selectedSportFilter,
                         onClick = { onSportSelected(sport) },
                     )
@@ -491,7 +504,7 @@ private fun VenueFilterSheetContent(
                     modifier = Modifier.size(16.dp),
                 )
                 Text(
-                    text = "Radius Jarak",
+                    text = strings.venue.distanceRadiusSectionTitle,
                     color = HomeText,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
@@ -505,7 +518,7 @@ private fun VenueFilterSheetContent(
             ) {
                 VenueRadiusFilter.entries.forEach { radius ->
                     VenueFilterChip(
-                        label = radius.label,
+                        label = radius.localizedLabel(strings),
                         selected = radius == selectedRadiusFilter,
                         onClick = { onRadiusSelected(radius) },
                     )
@@ -533,7 +546,7 @@ private fun VenueFilterSheetContent(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
             ) {
                 Text(
-                    text = "Reset",
+                    text = strings.venue.resetButton,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
@@ -554,7 +567,7 @@ private fun VenueFilterSheetContent(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
             ) {
                 Text(
-                    text = "Terapkan",
+                    text = strings.venue.applyButton,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
@@ -600,6 +613,7 @@ private fun VenueEmptyFilterNotice(
     onResetFilters: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -615,7 +629,7 @@ private fun VenueEmptyFilterNotice(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "Tidak ada lokasi olahraga yang cocok.",
+                text = strings.venue.emptyFilterBannerText,
                 color = HomeText.copy(alpha = 0.9f),
                 fontFamily = Poppins,
                 fontWeight = FontWeight.Normal,
@@ -624,7 +638,7 @@ private fun VenueEmptyFilterNotice(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                text = "Reset",
+                text = strings.venue.resetButton,
                 color = HomeOrange,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.SemiBold,
@@ -633,7 +647,7 @@ private fun VenueEmptyFilterNotice(
                     .clip(RoundedCornerShape(10.dp))
                     .clickable(
                         role = Role.Button,
-                        onClickLabel = "Reset filter lokasi",
+                        onClickLabel = strings.venue.resetFilterActionLabel,
                         onClick = onResetFilters,
                     )
                     .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -651,6 +665,7 @@ private fun VenueSearchBar(
     onFilterClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
     BasicTextField(
         value = query,
         onValueChange = onQueryChange,
@@ -686,7 +701,7 @@ private fun VenueSearchBar(
                     ) {
                         if (query.isEmpty()) {
                             Text(
-                                text = "Cari Lokasi",
+                                text = strings.venue.searchPlaceholder,
                                 color = HomeText.copy(alpha = 0.72f),
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.Normal,
@@ -702,14 +717,14 @@ private fun VenueSearchBar(
                                 .clip(CircleShape)
                                 .clickable(
                                     role = Role.Button,
-                                    onClickLabel = "Hapus pencarian",
+                                    onClickLabel = strings.venue.clearSearchContentDescription,
                                     onClick = { onQueryChange("") },
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = "Hapus pencarian",
+                                contentDescription = strings.venue.clearSearchContentDescription,
                                 tint = HomeText.copy(alpha = 0.8f),
                                 modifier = Modifier.size(18.dp),
                             )
@@ -721,14 +736,14 @@ private fun VenueSearchBar(
                             .clip(CircleShape)
                             .clickable(
                                 role = Role.Button,
-                                onClickLabel = "Cari lokasi",
+                                onClickLabel = strings.venue.searchLocationContentDescription,
                                 onClick = onSearchSubmit,
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_baseline_search),
-                            contentDescription = "Cari lokasi",
+                            contentDescription = strings.venue.searchLocationContentDescription,
                             tint = Color.White,
                             modifier = Modifier.size(21.dp),
                         )
@@ -753,14 +768,14 @@ private fun VenueSearchBar(
                             )
                             .clickable(
                                 role = Role.Button,
-                                onClickLabel = "Buka filter lokasi",
+                                onClickLabel = strings.venue.openFilterContentDescription,
                                 onClick = onFilterClick,
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Tune,
-                            contentDescription = "Filter lokasi",
+                            contentDescription = strings.venue.filterLocationContentDescription,
                             tint = if (hasActiveFilters) HomeOrange else Color.White,
                             modifier = Modifier.size(20.dp),
                         )
@@ -788,6 +803,7 @@ private fun VenueSearchDropdown(
     onSelectVenue: (VenueUiModel) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -797,7 +813,7 @@ private fun VenueSearchDropdown(
     ) {
         if (results.isEmpty()) {
             Text(
-                text = "Lokasi olahraga tidak ditemukan.",
+                text = strings.venue.searchEmptyResult,
                 color = HomeText.copy(alpha = 0.75f),
                 fontFamily = Poppins,
                 fontSize = 12.sp,
@@ -820,7 +836,7 @@ private fun VenueSearchDropdown(
                             .fillMaxWidth()
                             .clickable(
                                 role = Role.Button,
-                                onClickLabel = "Pilih lokasi ${venue.name}",
+                                onClickLabel = strings.venue.formatSelectVenueAction(venue.name),
                                 onClick = { onSelectVenue(venue) },
                             )
                             .padding(horizontal = 14.dp, vertical = 11.dp),
@@ -857,7 +873,7 @@ private fun VenueSearchDropdown(
                                     modifier = Modifier.weight(1f, fill = false),
                                 )
                                 Text(
-                                    text = venue.sportCategory,
+                                    text = localizedVenueCategoryLabel(venue.sportCategory, strings),
                                     color = HomeOrange,
                                     fontFamily = Poppins,
                                     fontWeight = FontWeight.Medium,
@@ -903,6 +919,7 @@ fun VenueDefaultBottomPanel(
     onResetFilters: () -> Unit = {},
     bottomContentPadding: Dp = 0.dp,
 ) {
+    val strings = LocalAppStrings.current
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = SheetTopShape,
@@ -936,7 +953,7 @@ fun VenueDefaultBottomPanel(
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
-                            text = "Memuat lokasi olahraga...",
+                            text = strings.venue.loadingVenuesText,
                             color = HomeText.copy(alpha = 0.85f),
                             fontFamily = Poppins,
                             fontWeight = FontWeight.Normal,
@@ -948,9 +965,9 @@ fun VenueDefaultBottomPanel(
                 isEmptyResult -> {
                     Text(
                         text = if (hasActiveFilters) {
-                            "Tidak ada lokasi olahraga yang cocok dengan filter."
+                            strings.venue.emptyFilteredVenuesText
                         } else {
-                            "Belum ada lokasi olahraga yang tersedia."
+                            strings.venue.emptyAllVenuesText
                         },
                         color = HomeText.copy(alpha = 0.9f),
                         fontFamily = Poppins,
@@ -960,7 +977,7 @@ fun VenueDefaultBottomPanel(
                     )
                     if (hasActiveFilters) {
                         Text(
-                            text = "Tampilkan semua lokasi",
+                            text = strings.venue.showAllVenuesButton,
                             color = HomeOrange,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.SemiBold,
@@ -969,7 +986,7 @@ fun VenueDefaultBottomPanel(
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable(
                                     role = Role.Button,
-                                    onClickLabel = "Tampilkan semua lokasi",
+                                    onClickLabel = strings.venue.showAllVenuesButton,
                                     onClick = onResetFilters,
                                 )
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
@@ -979,7 +996,7 @@ fun VenueDefaultBottomPanel(
 
                 else -> {
                     Text(
-                        text = "Pilih tempat Olahraga untuk melihat detail..",
+                        text = strings.venue.defaultPromptText,
                         color = HomeText,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Medium,
@@ -1017,6 +1034,9 @@ fun VenueDetailBottomSheet(
     hasPendingClaimByCurrentUser: Boolean = false,
     onClaimVenueClick: (() -> Unit)? = null,
 ) {
+    val strings = LocalAppStrings.current
+    val localizedCategory = localizedVenueCategoryLabel(venue.sportCategory, strings)
+    val localizedOperatingHours = localizedOperatingHoursLabel(venue.operatingHours, strings)
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
     val dragOffsetPx = remember { Animatable(0f) }
@@ -1206,9 +1226,9 @@ fun VenueDetailBottomSheet(
                         .clickable(
                             role = Role.Button,
                             onClickLabel = if (isExpanded) {
-                                "Ringkas detail lokasi"
+                                strings.venue.collapseDetailActionLabel
                             } else {
-                                "Perluas detail lokasi"
+                                strings.venue.expandDetailActionLabel
                             },
                             onClick = { onExpandedChange(!isExpanded) },
                         )
@@ -1230,7 +1250,7 @@ fun VenueDetailBottomSheet(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "Tutup detail lokasi",
+                            contentDescription = strings.venue.closeDetailContentDescription,
                             tint = HomeText,
                             modifier = Modifier.size(17.dp),
                         )
@@ -1275,7 +1295,7 @@ fun VenueDetailBottomSheet(
                                 lineHeight = 22.sp,
                             )
                             Text(
-                                text = venue.sportCategory,
+                                text = localizedCategory,
                                 color = KuyOrange,
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.SemiBold,
@@ -1283,19 +1303,19 @@ fun VenueDetailBottomSheet(
                                 lineHeight = 16.sp,
                             )
 
-                            if (venue.operatingHours.isNotBlank()) {
+                            if (localizedOperatingHours.isNotBlank()) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Schedule,
-                                        contentDescription = "Jam operasional",
+                                        contentDescription = strings.venue.operatingHoursContentDescription,
                                         tint = HomeOrange,
                                         modifier = Modifier.size(14.dp),
                                     )
                                     Text(
-                                        text = venue.operatingHours,
+                                        text = localizedOperatingHours,
                                         color = HomeText,
                                         fontFamily = Poppins,
                                         fontWeight = FontWeight.Medium,
@@ -1312,7 +1332,7 @@ fun VenueDetailBottomSheet(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.LocationOn,
-                                        contentDescription = "Alamat lokasi",
+                                        contentDescription = strings.venue.venueAddressContentDescription,
                                         tint = HomeOrange,
                                         modifier = Modifier
                                             .padding(top = 2.dp)
@@ -1364,7 +1384,7 @@ fun VenueDetailBottomSheet(
                         .fillMaxWidth()
                         .clickable(
                             role = Role.Button,
-                            onClickLabel = "Perluas detail lokasi",
+                            onClickLabel = strings.venue.expandDetailActionLabel,
                             onClick = { onExpandedChange(true) },
                         ),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -1380,7 +1400,7 @@ fun VenueDetailBottomSheet(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = venue.sportCategory,
+                        text = localizedCategory,
                         color = KuyOrange,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.SemiBold,
@@ -1409,6 +1429,7 @@ private fun VenueDetailClaimBanner(
     onClaimClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
     val pendingAmber = Color(0xFFFBBF24)
     if (hasPendingClaim) {
         Surface(
@@ -1431,7 +1452,7 @@ private fun VenueDetailClaimBanner(
                     modifier = Modifier.size(16.dp),
                 )
                 Text(
-                    text = "Klaim lokasi ini sedang menunggu persetujuan Admin.",
+                    text = strings.venue.pendingClaimBannerText,
                     color = pendingAmber,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Medium,
@@ -1463,7 +1484,7 @@ private fun VenueDetailClaimBanner(
                     modifier = Modifier.size(17.dp),
                 )
                 Text(
-                    text = "Pemilik lokasi ini? Klaim Lokasi",
+                    text = strings.venue.claimVenueBannerPrompt,
                     color = Color.White,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
@@ -1531,6 +1552,7 @@ private fun VenueDetailInviteButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
     Button(
         onClick = onClick,
         modifier = modifier,
@@ -1542,11 +1564,12 @@ private fun VenueDetailInviteButton(
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Text(
-            text = "Ajak Teman",
+            text = strings.venue.inviteFriendsButton,
             fontFamily = Poppins,
             fontWeight = FontWeight.SemiBold,
             fontSize = 14.sp,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -1557,6 +1580,7 @@ private fun VenueDetailLocationButton(
     isLoadingRoute: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
     OutlinedButton(
         onClick = onClick,
         enabled = !isLoadingRoute,
@@ -1579,11 +1603,12 @@ private fun VenueDetailLocationButton(
             )
         } else {
             Text(
-                text = "Lokasi",
+                text = strings.venue.directionsButton,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 14.sp,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -1596,6 +1621,7 @@ private fun VenuePhotoThumbnail(
     sportCategory: String,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
     val shape = RoundedCornerShape(16.dp)
     Box(
         modifier = modifier
@@ -1609,7 +1635,7 @@ private fun VenuePhotoThumbnail(
         } else {
             SubcomposeAsyncImage(
                 model = imageUrl,
-                contentDescription = "Foto $venueName",
+                contentDescription = strings.venue.formatVenuePhotoDesc(venueName),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
                 loading = {
@@ -1637,6 +1663,7 @@ private fun VenuePhotoFallbackPlaceholder(
     sportCategory: String,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -1657,7 +1684,7 @@ private fun VenuePhotoFallbackPlaceholder(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = sportCategory.ifBlank { "Olahraga" },
+            text = localizedVenueCategoryLabel(sportCategory, strings),
             color = HomeText.copy(alpha = 0.85f),
             fontFamily = Poppins,
             fontWeight = FontWeight.Medium,
@@ -1682,6 +1709,8 @@ fun VenueRoutePanel(
     modifier: Modifier = Modifier,
     bottomContentPadding: Dp = 0.dp,
 ) {
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = SheetTopShape,
@@ -1710,7 +1739,7 @@ fun VenueRoutePanel(
 
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "Jarak ke lokasi",
+                    text = strings.venue.routePanelTitle,
                     color = Color.White,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
@@ -1743,7 +1772,7 @@ fun VenueRoutePanel(
                         modifier = Modifier.size(20.dp),
                     )
                     Text(
-                        text = "Menghitung rute menuju lokasi...",
+                        text = strings.venue.calculatingRouteText,
                         color = HomeText,
                         fontFamily = Poppins,
                         fontSize = 13.sp,
@@ -1755,8 +1784,8 @@ fun VenueRoutePanel(
                     TravelMode.DRIVING -> Icons.Rounded.DirectionsCar
                 }
                 val travelLabel = when (routeInfo.travelMode) {
-                    TravelMode.WALKING -> "Jalan kaki"
-                    TravelMode.DRIVING -> "Berkendara"
+                    TravelMode.WALKING -> strings.venue.travelModeWalking
+                    TravelMode.DRIVING -> strings.venue.travelModeDriving
                 }
 
                 Row(
@@ -1765,13 +1794,13 @@ fun VenueRoutePanel(
                 ) {
                     RouteMetricCard(
                         icon = Icons.Rounded.NearMe,
-                        value = formatDistance(routeInfo.distanceMeters),
-                        label = "Jarak tempuh",
+                        value = formatDistance(routeInfo.distanceMeters, language = language),
+                        label = strings.venue.routeDistanceLabel,
                         modifier = Modifier.weight(1f),
                     )
                     RouteMetricCard(
                         icon = travelIcon,
-                        value = formatDuration(routeInfo.durationMinutes),
+                        value = formatDuration(routeInfo.durationMinutes, language = language),
                         label = travelLabel,
                         modifier = Modifier.weight(1f),
                     )
@@ -1779,7 +1808,7 @@ fun VenueRoutePanel(
 
                 if (routeInfo.isFallback) {
                     Text(
-                        text = "Menampilkan estimasi jalur langsung (mode offline).",
+                        text = strings.venue.routeOfflineFallbackNotice,
                         color = HomeText.copy(alpha = 0.7f),
                         fontFamily = Poppins,
                         fontSize = 11.sp,
@@ -1787,7 +1816,7 @@ fun VenueRoutePanel(
                 }
             } else {
                 Text(
-                    text = "Informasi rute belum tersedia.",
+                    text = strings.venue.routeUnavailableText,
                     color = HomeText.copy(alpha = 0.75f),
                     fontFamily = Poppins,
                     fontSize = 13.sp,
@@ -1806,7 +1835,7 @@ fun VenueRoutePanel(
                 ),
             ) {
                 Text(
-                    text = "Berhenti",
+                    text = strings.venue.stopRouteButton,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 15.sp,
@@ -1888,6 +1917,8 @@ fun VenueShareBottomSheet(
     modifier: Modifier = Modifier,
     bottomContentPadding: Dp = 0.dp,
 ) {
+    val strings = LocalAppStrings.current
+    val localizedCategory = localizedVenueCategoryLabel(venue.sportCategory, strings)
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = SheetTopShape,
@@ -1920,7 +1951,7 @@ fun VenueShareBottomSheet(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "Tutup bagikan lokasi",
+                        contentDescription = strings.venue.closeShareContentDescription,
                         tint = HomeText,
                     )
                 }
@@ -1928,14 +1959,14 @@ fun VenueShareBottomSheet(
 
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "Ajak Teman",
+                    text = strings.venue.inviteFriendsButton,
                     color = Color.White,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
                 )
                 Text(
-                    text = "${venue.name} • ${venue.sportCategory}",
+                    text = "${venue.name} • $localizedCategory",
                     color = HomeOrange,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Medium,
@@ -1968,14 +1999,14 @@ fun VenueShareBottomSheet(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.ContentCopy,
-                            contentDescription = "Salin tautan",
+                            contentDescription = strings.venue.copyLinkLabel,
                             tint = HomeOrange,
                             modifier = Modifier.size(20.dp),
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Salin tautan",
+                            text = strings.venue.copyLinkLabel,
                             color = Color.White,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.SemiBold,
@@ -1995,7 +2026,7 @@ fun VenueShareBottomSheet(
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Bagikan ke",
+                    text = strings.venue.shareToSectionTitle,
                     color = HomeText,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
@@ -2009,7 +2040,7 @@ fun VenueShareBottomSheet(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            text = "Belum ada teman atau grup obrolan untuk dibagikan.",
+                            text = strings.venue.emptyShareRecipientsText,
                             color = HomeText.copy(alpha = 0.75f),
                             fontFamily = Poppins,
                             fontSize = 12.sp,
@@ -2044,13 +2075,14 @@ private fun ShareRecipientItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
     Column(
         modifier = modifier
             .width(72.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(
                 role = Role.Button,
-                onClickLabel = "Bagikan ke ${recipient.name}",
+                onClickLabel = strings.venue.formatShareToRecipientAction(recipient.name),
                 onClick = onClick,
             )
             .padding(vertical = 4.dp),
@@ -2076,7 +2108,7 @@ private fun ShareRecipientItem(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Groups,
-                        contentDescription = "Grup",
+                        contentDescription = strings.venue.groupBadgeContentDescription,
                         tint = Color.White,
                         modifier = Modifier.size(12.dp),
                     )
@@ -2117,6 +2149,7 @@ fun VenueMyLocationButton(
     modifier: Modifier = Modifier,
     isLocationPermissionGranted: Boolean = true,
 ) {
+    val strings = LocalAppStrings.current
     Surface(
         onClick = onClick,
         modifier = modifier.size(48.dp),
@@ -2128,7 +2161,7 @@ fun VenueMyLocationButton(
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = Icons.Rounded.MyLocation,
-                contentDescription = "Posisi saya",
+                contentDescription = strings.venue.myLocationContentDescription,
                 tint = if (isLocationPermissionGranted) HomeOrange else Color.White,
                 modifier = Modifier.size(22.dp),
             )
@@ -2139,7 +2172,7 @@ fun VenueMyLocationButton(
 @Preview(showBackground = true, backgroundColor = 0xFF142133)
 @Composable
 private fun VenueMyLocationButtonPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         Row(
             modifier = Modifier.padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -2150,10 +2183,10 @@ private fun VenueMyLocationButtonPreview() {
     }
 }
 
-@Preview(name = "Header - Member", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Header - Member (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun VenueSearchHeaderMemberPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         VenueSearchHeader(
             query = "",
             onQueryChange = {},
@@ -2166,10 +2199,26 @@ private fun VenueSearchHeaderMemberPreview() {
     }
 }
 
-@Preview(name = "Header - Admin Badge", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Header - Member (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun VenueSearchHeaderMemberEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        VenueSearchHeader(
+            query = "",
+            onQueryChange = {},
+            searchResults = DefaultUsuVenues.take(2),
+            onSelectVenue = {},
+            selectedSportFilter = VenueSportFilter.FOOTBALL,
+            selectedRadiusFilter = VenueRadiusFilter.KM_3,
+            showVenueSettings = false,
+        )
+    }
+}
+
+@Preview(name = "Header - Admin Badge (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun VenueSearchHeaderAdminPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         VenueSearchHeader(
             query = "",
             onQueryChange = {},
@@ -2182,10 +2231,26 @@ private fun VenueSearchHeaderAdminPreview() {
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF0B192C)
+@Preview(name = "Header - Admin Badge (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun VenueSearchHeaderAdminEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        VenueSearchHeader(
+            query = "",
+            onQueryChange = {},
+            searchResults = DefaultUsuVenues.take(2),
+            onSelectVenue = {},
+            showVenueSettings = true,
+            pendingAdminRequestCount = 3,
+            onVenueSettingsClick = {},
+        )
+    }
+}
+
+@Preview(name = "Filter Sheet (ID)", showBackground = true, backgroundColor = 0xFF0B192C)
 @Composable
 private fun VenueFilterSheetContentPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         VenueFilterSheetContent(
             selectedSportFilter = VenueSportFilter.BADMINTON,
             selectedRadiusFilter = VenueRadiusFilter.KM_3,
@@ -2198,18 +2263,42 @@ private fun VenueFilterSheetContentPreview() {
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Filter Sheet (EN)", showBackground = true, backgroundColor = 0xFF0B192C)
+@Composable
+private fun VenueFilterSheetContentEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        VenueFilterSheetContent(
+            selectedSportFilter = VenueSportFilter.FOOTBALL,
+            selectedRadiusFilter = VenueRadiusFilter.KM_3,
+            onSportSelected = {},
+            onRadiusSelected = {},
+            onResetClick = {},
+            onApplyClick = {},
+            onCloseClick = {},
+        )
+    }
+}
+
+@Preview(name = "Default Panel (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun VenueDefaultBottomPanelPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         VenueDefaultBottomPanel()
     }
 }
 
-@Preview(name = "Detail Sheet - Expanded", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Default Panel (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun VenueDefaultBottomPanelEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        VenueDefaultBottomPanel()
+    }
+}
+
+@Preview(name = "Detail Sheet - Expanded (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun VenueDetailBottomSheetExpandedPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         VenueDetailBottomSheet(
             venue = DefaultUsuVenues.first(),
             onClose = {},
@@ -2220,10 +2309,24 @@ private fun VenueDetailBottomSheetExpandedPreview() {
     }
 }
 
-@Preview(name = "Detail Sheet - Business Claim Banner", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Detail Sheet - Expanded (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun VenueDetailBottomSheetExpandedEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        VenueDetailBottomSheet(
+            venue = DefaultUsuVenues.first(),
+            onClose = {},
+            onInviteClick = {},
+            onLocationClick = {},
+            isExpanded = true,
+        )
+    }
+}
+
+@Preview(name = "Detail Sheet - Business Claim Banner (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun VenueDetailBottomSheetClaimBannerPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         VenueDetailBottomSheet(
             venue = DefaultUsuVenues.first(),
             onClose = {},
@@ -2237,10 +2340,27 @@ private fun VenueDetailBottomSheetClaimBannerPreview() {
     }
 }
 
-@Preview(name = "Detail Sheet - Pending Claim Banner", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Detail Sheet - Business Claim Banner (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun VenueDetailBottomSheetClaimBannerEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        VenueDetailBottomSheet(
+            venue = DefaultUsuVenues.first(),
+            onClose = {},
+            onInviteClick = {},
+            onLocationClick = {},
+            isExpanded = true,
+            showClaimBanner = true,
+            hasPendingClaimByCurrentUser = false,
+            onClaimVenueClick = {},
+        )
+    }
+}
+
+@Preview(name = "Detail Sheet - Pending Claim Banner (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun VenueDetailBottomSheetPendingClaimPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         VenueDetailBottomSheet(
             venue = DefaultUsuVenues.first(),
             onClose = {},
@@ -2254,10 +2374,27 @@ private fun VenueDetailBottomSheetPendingClaimPreview() {
     }
 }
 
-@Preview(name = "Detail Sheet - Collapsed Peek", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Detail Sheet - Pending Claim Banner (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun VenueDetailBottomSheetPendingClaimEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        VenueDetailBottomSheet(
+            venue = DefaultUsuVenues.first(),
+            onClose = {},
+            onInviteClick = {},
+            onLocationClick = {},
+            isExpanded = true,
+            showClaimBanner = true,
+            hasPendingClaimByCurrentUser = true,
+            onClaimVenueClick = {},
+        )
+    }
+}
+
+@Preview(name = "Detail Sheet - Collapsed Peek (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun VenueDetailBottomSheetCollapsedPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         VenueDetailBottomSheet(
             venue = DefaultUsuVenues.first(),
             onClose = {},
@@ -2268,15 +2405,29 @@ private fun VenueDetailBottomSheetCollapsedPreview() {
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Detail Sheet - Collapsed Peek (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun VenueDetailBottomSheetCollapsedEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        VenueDetailBottomSheet(
+            venue = DefaultUsuVenues.first(),
+            onClose = {},
+            onInviteClick = {},
+            onLocationClick = {},
+            isExpanded = false,
+        )
+    }
+}
+
+@Preview(name = "Route Panel (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun VenueRoutePanelPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         VenueRoutePanel(
             venue = DefaultUsuVenues.first(),
             routeInfo = RouteInfo(
                 points = listOf(DefaultUsuCoordinate, DefaultUsuVenues.first().coordinate),
-                distanceMeters = 250.0,
+                distanceMeters = 1_500.0,
                 durationMinutes = 4,
                 travelMode = TravelMode.WALKING,
             ),
@@ -2286,10 +2437,47 @@ private fun VenueRoutePanelPreview() {
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Route Panel (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun VenueRoutePanelEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        VenueRoutePanel(
+            venue = DefaultUsuVenues.first(),
+            routeInfo = RouteInfo(
+                points = listOf(DefaultUsuCoordinate, DefaultUsuVenues.first().coordinate),
+                distanceMeters = 1_500.0,
+                durationMinutes = 4,
+                travelMode = TravelMode.WALKING,
+                isFallback = true,
+            ),
+            isLoadingRoute = false,
+            onStopClick = {},
+        )
+    }
+}
+
+@Preview(name = "Share Sheet (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun VenueShareBottomSheetPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        VenueShareBottomSheet(
+            venue = DefaultUsuVenues.first(),
+            recipients = listOf(
+                ShareRecipient(id = "r1", name = "Budi Santoso", isGroup = false, avatarColorHex = 0xFF59C39CL),
+                ShareRecipient(id = "r2", name = "Komunitas Basket USU", isGroup = true, avatarColorHex = 0xFF6B8FF7L),
+                ShareRecipient(id = "r3", name = "Siti Aisyah", isGroup = false, avatarColorHex = 0xFFF2B84BL),
+            ),
+            onCopyLinkClick = {},
+            onRecipientClick = {},
+            onDismissClick = {},
+        )
+    }
+}
+
+@Preview(name = "Share Sheet (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun VenueShareBottomSheetEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
         VenueShareBottomSheet(
             venue = DefaultUsuVenues.first(),
             recipients = listOf(

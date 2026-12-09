@@ -1,5 +1,9 @@
 package com.example.olahragakuy.pages.profile.user
 
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.profile
+
 const val USERNAMES_COLLECTION = "usernames"
 const val DISPLAY_NAME_MIN_LENGTH = 1
 const val DISPLAY_NAME_MAX_LENGTH = 50
@@ -17,20 +21,32 @@ private val NON_ALPHANUMERIC_REGEX = Regex("[^a-z0-9]")
 /** Dilempar saat klaim atomik `usernames/{usernameLower}` gagal karena sudah dimiliki akun lain. */
 class UsernameTakenException(
     val attemptedUsername: String,
-    message: String = "Username @$attemptedUsername sudah digunakan.",
-) : Exception(message)
+    message: String = AppStringsProvider.get(AppLanguage.ID).profile.usernameTakenError(attemptedUsername),
+) : Exception(message) {
+    constructor(
+        attemptedUsername: String,
+        language: AppLanguage,
+    ) : this(
+        attemptedUsername = attemptedUsername,
+        message = AppStringsProvider.get(language).profile.usernameTakenError(attemptedUsername),
+    )
+}
 
 /** Merapikan spasi tepi dan spasi ganda pada Display Name tanpa mengubah huruf besar/kecil. */
 fun normalizeDisplayName(raw: String): String =
     raw.trim().replace(WHITESPACE_COLLAPSE_REGEX, " ")
 
 /** Memvalidasi Display Name (1..50 karakter, bebas spasi & kapitalisasi, boleh kembar). */
-fun validateDisplayName(raw: String): String? {
+fun validateDisplayName(
+    raw: String,
+    language: AppLanguage = AppLanguage.ID,
+): String? {
+    val profileStrings = AppStringsProvider.get(language).profile
     val normalized = normalizeDisplayName(raw)
     return when {
-        normalized.length < DISPLAY_NAME_MIN_LENGTH -> "Nama tampilan tidak boleh kosong."
+        normalized.length < DISPLAY_NAME_MIN_LENGTH -> profileStrings.errorDisplayNameEmpty
         normalized.length > DISPLAY_NAME_MAX_LENGTH ->
-            "Nama tampilan maksimal $DISPLAY_NAME_MAX_LENGTH karakter."
+            profileStrings.errorDisplayNameTooLong(DISPLAY_NAME_MAX_LENGTH)
         else -> null
     }
 }
@@ -50,21 +66,25 @@ fun isValidUsernameFormat(normalized: String): Boolean =
         !normalized.endsWith('.') &&
         !normalized.contains("..")
 
-/** Memvalidasi input username dan mengembalikan pesan error ramah bahasa Indonesia bila tidak valid. */
-fun validateUsername(raw: String): String? {
+/** Memvalidasi input username dan mengembalikan pesan error terlokalisasi bila tidak valid. */
+fun validateUsername(
+    raw: String,
+    language: AppLanguage = AppLanguage.ID,
+): String? {
+    val profileStrings = AppStringsProvider.get(language).profile
     val normalized = normalizeUsername(raw)
     return when {
-        normalized.isEmpty() -> "Username tidak boleh kosong."
+        normalized.isEmpty() -> profileStrings.errorUsernameEmpty
         normalized.length < USERNAME_MIN_LENGTH ->
-            "Username minimal $USERNAME_MIN_LENGTH karakter."
+            profileStrings.errorUsernameTooShort(USERNAME_MIN_LENGTH)
         normalized.length > USERNAME_MAX_LENGTH ->
-            "Username maksimal $USERNAME_MAX_LENGTH karakter."
+            profileStrings.errorUsernameTooLong(USERNAME_MAX_LENGTH)
         !USERNAME_ALLOWED_REGEX.matches(normalized) ->
-            "Username hanya boleh huruf kecil, angka, titik (.), atau underscore (_) tanpa spasi."
+            profileStrings.errorUsernameInvalidChars
         normalized.startsWith('.') || normalized.endsWith('.') ->
-            "Username tidak boleh diawali atau diakhiri dengan titik (.)."
+            profileStrings.errorUsernameDotEdges
         normalized.contains("..") ->
-            "Username tidak boleh mengandung dua titik berurutan (..)."
+            profileStrings.errorUsernameConsecutiveDots
         else -> null
     }
 }

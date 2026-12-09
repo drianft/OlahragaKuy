@@ -64,6 +64,14 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.olahragakuy.ui.components.HomeNavTab
 import com.example.olahragakuy.ui.components.KuyBottomNavBar
 import com.example.olahragakuy.ui.components.KuySubScreenTopBar
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppStrings
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.TrainingStrings
+import com.example.olahragakuy.ui.i18n.common
+import com.example.olahragakuy.ui.i18n.localizedExerciseName
+import com.example.olahragakuy.ui.i18n.training
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.HomeText
@@ -92,13 +100,15 @@ fun CustomWorkoutListScreen(
     onAddWorkoutClick: () -> Unit = {},
     unreadChatCount: Int = 0,
 ) {
+    val trainingStrings = LocalAppStrings.current.training
+
     Scaffold(
         modifier = modifier,
         containerColor = HomeNavy,
         contentColor = HomeText,
         topBar = {
             KuySubScreenTopBar(
-                title = "Kostumisasi Latihan",
+                title = trainingStrings.customWorkoutTitle,
                 onBackClick = onBack,
                 containerColor = HomeNavy,
                 showDivider = true,
@@ -122,8 +132,8 @@ fun CustomWorkoutListScreen(
             when {
                 isLoading && workouts.isEmpty() -> {
                     FirestoreStatusCard(
-                        title = "Memuat Kostumisasi Latihan...",
-                        description = "Mengambil daftar latihan pribadimu dari Cloud Firestore.",
+                        title = trainingStrings.customLoadingWorkoutsTitle,
+                        description = trainingStrings.customLoadingWorkoutsDescription,
                         showProgress = true,
                         actionLabel = null,
                         onActionClick = {},
@@ -132,7 +142,7 @@ fun CustomWorkoutListScreen(
 
                 errorMessage != null && workouts.isEmpty() -> {
                     FirestoreStatusCard(
-                        title = "Gagal Memuat Latihan",
+                        title = trainingStrings.customLoadFailedTitle,
                         description = errorMessage,
                         showProgress = false,
                         actionLabel = null,
@@ -142,8 +152,8 @@ fun CustomWorkoutListScreen(
 
                 workouts.isEmpty() -> {
                     FirestoreStatusCard(
-                        title = "Belum Ada Latihan Kostumisasi",
-                        description = "Buat rangkaian gerakan latihanmu sendiri dengan menekan tombol Tambah Latihan di bawah.",
+                        title = trainingStrings.customEmptyWorkoutsTitle,
+                        description = trainingStrings.customEmptyWorkoutsDescription,
                         showProgress = false,
                         actionLabel = null,
                         onActionClick = {},
@@ -157,6 +167,7 @@ fun CustomWorkoutListScreen(
                         workouts.forEach { workout ->
                             CustomWorkoutPlanCard(
                                 workout = workout,
+                                trainingStrings = trainingStrings,
                                 onClick = { onWorkoutClick(workout.id) },
                             )
                         }
@@ -178,7 +189,7 @@ fun CustomWorkoutListScreen(
                 ),
             ) {
                 Text(
-                    text = "Tambah Latihan",
+                    text = trainingStrings.addWorkoutButton,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -192,6 +203,7 @@ fun CustomWorkoutListScreen(
 @Composable
 private fun CustomWorkoutPlanCard(
     workout: CustomWorkoutPlan,
+    trainingStrings: TrainingStrings,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -227,7 +239,7 @@ private fun CustomWorkoutPlanCard(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "${workout.exercises.size} gerakkan",
+                text = trainingStrings.formatExerciseCount(workout.exercises.size),
                 color = HomeText.copy(alpha = 0.72f),
                 fontSize = 11.sp,
             )
@@ -235,7 +247,7 @@ private fun CustomWorkoutPlanCard(
 
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-            contentDescription = "Buka ${workout.name}",
+            contentDescription = trainingStrings.formatOpenWorkoutModeContentDescription(workout.name),
             tint = HomeText.copy(alpha = 0.9f),
             modifier = Modifier.size(24.dp),
         )
@@ -253,6 +265,9 @@ fun CustomWorkoutDetailScreen(
     onStartWorkoutClick: () -> Unit = {},
     onDeleteWorkoutClick: ((String) -> Unit)? = null,
 ) {
+    val strings = LocalAppStrings.current
+    val trainingStrings = strings.training
+    val commonStrings = strings.common
     var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
@@ -261,7 +276,7 @@ fun CustomWorkoutDetailScreen(
         contentColor = HomeText,
         topBar = {
             KuySubScreenTopBar(
-                title = workout?.name?.takeIf { it.isNotBlank() } ?: "Detail Latihan",
+                title = workout?.name?.takeIf { it.isNotBlank() } ?: trainingStrings.workoutDetailFallbackTitle,
                 onBackClick = onBack,
                 containerColor = HomeNavy,
                 showDivider = true,
@@ -270,7 +285,7 @@ fun CustomWorkoutDetailScreen(
                         IconButton(onClick = { showDeleteConfirm = true }) {
                             Icon(
                                 imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = "Hapus latihan",
+                                contentDescription = trainingStrings.deleteWorkoutContentDescription,
                                 tint = HomeText.copy(alpha = 0.78f),
                             )
                         }
@@ -299,7 +314,7 @@ fun CustomWorkoutDetailScreen(
                         ),
                     ) {
                         Text(
-                            text = "Mulai",
+                            text = trainingStrings.startButton,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -317,17 +332,17 @@ fun CustomWorkoutDetailScreen(
         ) {
             if (workout == null) {
                 FirestoreStatusCard(
-                    title = "Latihan Tidak Ditemukan",
-                    description = "Data latihan kostumisasi ini belum tersedia atau sudah dihapus dari Firestore.",
+                    title = trainingStrings.customWorkoutNotFoundTitle,
+                    description = trainingStrings.customWorkoutNotFoundDescription,
                     showProgress = CustomWorkoutStore.isLoading,
-                    actionLabel = "Kembali",
+                    actionLabel = commonStrings.back,
                     onActionClick = onBack,
                 )
                 return@Column
             }
 
             Text(
-                text = "Estimasi Latihan",
+                text = trainingStrings.workoutEstimateHeading,
                 color = HomeText,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -342,15 +357,15 @@ fun CustomWorkoutDetailScreen(
             ) {
                 WorkoutMetricColumn(
                     value = workout.calories.toString(),
-                    label = "KKAL",
+                    label = trainingStrings.metricKcalLabel,
                 )
                 WorkoutMetricColumn(
                     value = workout.durationLabel,
-                    label = "Menit",
+                    label = trainingStrings.metricMinutesLabel,
                 )
                 WorkoutMetricColumn(
-                    value = "Kesulitan",
-                    label = workout.difficultyLabel,
+                    value = trainingStrings.metricDifficultyLabel,
+                    label = localizedWorkoutDifficultyLabel(workout.difficultyLabel, strings),
                 )
             }
 
@@ -361,9 +376,14 @@ fun CustomWorkoutDetailScreen(
             ) {
                 workout.exercises.forEach { step ->
                     val detail = exerciseLookup(step.exerciseId)
+                    val exerciseName = localizedExerciseName(
+                        exerciseId = step.exerciseId,
+                        fallbackName = detail?.name ?: step.exerciseId,
+                        strings = strings,
+                    )
                     GuidedExerciseCard(
-                        exerciseName = detail?.name ?: step.exerciseId,
-                        targetLabel = step.targetLabel,
+                        exerciseName = exerciseName,
+                        targetLabel = step.localizedTargetLabel(strings),
                         exerciseType = detail?.type ?: step.exerciseType,
                         onClick = { onExerciseClick(step.exerciseId) },
                     )
@@ -377,8 +397,8 @@ fun CustomWorkoutDetailScreen(
     if (showDeleteConfirm && workout != null && onDeleteWorkoutClick != null) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Hapus Latihan?") },
-            text = { Text("Latihan \"${workout.name}\" akan dihapus dari daftar kostumisasi kamu.") },
+            title = { Text(trainingStrings.deleteWorkoutDialogTitle) },
+            text = { Text(trainingStrings.formatDeleteWorkoutDialogMessage(workout.name)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -386,12 +406,12 @@ fun CustomWorkoutDetailScreen(
                         onDeleteWorkoutClick(workout.id)
                     },
                 ) {
-                    Text("Hapus", color = HomeOrange)
+                    Text(commonStrings.delete, color = HomeOrange)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("Batal")
+                    Text(commonStrings.cancel)
                 }
             },
         )
@@ -414,13 +434,17 @@ fun CreateCustomWorkoutScreen(
     },
     onCreatedContinue: () -> Unit = {},
 ) {
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
+    val trainingStrings = strings.training
+
     var workoutName by rememberSaveable { mutableStateOf("") }
     val selectedIds = remember { mutableStateListOf<String>() }
     var formError by rememberSaveable { mutableStateOf<String?>(null) }
     var showCreatedDialog by rememberSaveable { mutableStateOf(false) }
 
-    val groupedExercises = remember(availableExercises) {
-        groupExercisesByCategory(availableExercises)
+    val groupedExercises = remember(availableExercises, language) {
+        groupExercisesByCategory(availableExercises, language = language)
     }
     val exercisesById = remember(availableExercises) {
         availableExercises.associateBy { it.id }
@@ -434,7 +458,7 @@ fun CreateCustomWorkoutScreen(
         contentColor = HomeText,
         topBar = {
             KuySubScreenTopBar(
-                title = "Tambah Latihan",
+                title = trainingStrings.createWorkoutTitle,
                 onBackClick = onBack,
                 containerColor = HomeNavy,
                 showDivider = true,
@@ -456,7 +480,7 @@ fun CreateCustomWorkoutScreen(
                             if (success) {
                                 showCreatedDialog = true
                             } else {
-                                formError = err ?: "Gagal menyimpan latihan ke Firestore."
+                                formError = err ?: trainingStrings.errorSaveCustomWorkoutFailed
                             }
                         }
                     },
@@ -481,7 +505,11 @@ fun CreateCustomWorkoutScreen(
                         Spacer(modifier = Modifier.width(10.dp))
                     }
                     Text(
-                        text = if (isSaving) "Menyimpan..." else "Simpan Latihan",
+                        text = if (isSaving) {
+                            trainingStrings.savingLabel
+                        } else {
+                            trainingStrings.saveWorkoutButton
+                        },
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -497,7 +525,7 @@ fun CreateCustomWorkoutScreen(
                 .padding(horizontal = 20.dp, vertical = 16.dp),
         ) {
             Text(
-                text = "Nama Latihan",
+                text = trainingStrings.workoutNameLabel,
                 color = HomeText,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
@@ -515,7 +543,7 @@ fun CreateCustomWorkoutScreen(
                 singleLine = true,
                 placeholder = {
                     Text(
-                        text = "Maksimal $CUSTOM_WORKOUT_NAME_MAX_LENGTH karakter",
+                        text = trainingStrings.formatWorkoutNamePlaceholder(CUSTOM_WORKOUT_NAME_MAX_LENGTH),
                         color = HomeText.copy(alpha = 0.45f),
                         fontSize = 13.sp,
                     )
@@ -541,14 +569,14 @@ fun CreateCustomWorkoutScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Pilih Gerakkan :",
+                    text = trainingStrings.pickExercisesLabel,
                     color = HomeText,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                 )
                 if (selectedExerciseObjects.isNotEmpty()) {
                     Text(
-                        text = "${selectedExerciseObjects.size} dipilih",
+                        text = trainingStrings.formatSelectedExercisesCount(selectedExerciseObjects.size),
                         color = HomeOrange,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -561,8 +589,8 @@ fun CreateCustomWorkoutScreen(
             when {
                 isLoadingExercises && availableExercises.isEmpty() -> {
                     FirestoreStatusCard(
-                        title = "Memuat Gerakan dari Firestore...",
-                        description = "Mengambil pilihan gerakan langsung dari koleksi `workout_exercises`.",
+                        title = trainingStrings.loadingExercisesTitle,
+                        description = trainingStrings.loadingExercisesDescription,
                         showProgress = true,
                         actionLabel = null,
                         onActionClick = {},
@@ -572,15 +600,15 @@ fun CreateCustomWorkoutScreen(
                 availableExercises.isEmpty() -> {
                     FirestoreStatusCard(
                         title = if (exercisesErrorMessage != null) {
-                            "Gagal Memuat Gerakan Firestore"
+                            trainingStrings.loadExercisesFailedTitle
                         } else {
-                            "Pilihan Gerakan Masih Kosong"
+                            trainingStrings.emptyExercisesTitle
                         },
                         description = buildString {
                             if (exercisesErrorMessage != null) {
                                 append(exercisesErrorMessage)
                             } else {
-                                append("Koleksi `workout_exercises` di Firestore belum berisi gerakan.")
+                                append(trainingStrings.emptyExercisesDescription)
                             }
                             if (!seedMessage.isNullOrBlank()) {
                                 append("\n\n")
@@ -588,7 +616,11 @@ fun CreateCustomWorkoutScreen(
                             }
                         },
                         showProgress = isSeeding,
-                        actionLabel = if (isSeeding) "Mengunggah..." else "Seed Data Latihan ke Firestore",
+                        actionLabel = if (isSeeding) {
+                            trainingStrings.uploadingLabel
+                        } else {
+                            trainingStrings.seedWorkoutDataButton
+                        },
                         actionEnabled = !isSeeding,
                         onActionClick = onSeedClick,
                     )
@@ -611,6 +643,7 @@ fun CreateCustomWorkoutScreen(
                                     categoryName = categoryName,
                                     exercises = exercises,
                                     selectedIds = selectedIds,
+                                    strings = strings,
                                     onToggleExercise = { exerciseId ->
                                         formError = null
                                         if (exerciseId in selectedIds) {
@@ -655,6 +688,7 @@ private fun ExerciseCategoryPickerSection(
     categoryName: String,
     exercises: List<WorkoutExerciseDetail>,
     selectedIds: List<String>,
+    strings: AppStrings,
     onToggleExercise: (String) -> Unit,
 ) {
     Column(
@@ -690,6 +724,7 @@ private fun ExerciseCategoryPickerSection(
                     ExerciseSelectableTile(
                         exercise = exercise,
                         isSelected = isSelected,
+                        strings = strings,
                         onClick = { onToggleExercise(exercise.id) },
                     )
                 }
@@ -702,9 +737,16 @@ private fun ExerciseCategoryPickerSection(
 private fun ExerciseSelectableTile(
     exercise: WorkoutExerciseDetail,
     isSelected: Boolean,
+    strings: AppStrings,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val trainingStrings = strings.training
+    val displayName = localizedExerciseName(
+        exerciseId = exercise.id,
+        fallbackName = exercise.name,
+        strings = strings,
+    )
     val shape = RoundedCornerShape(12.dp)
     Box(
         modifier = modifier
@@ -731,7 +773,7 @@ private fun ExerciseSelectableTile(
             if (isSelected) {
                 Icon(
                     imageVector = Icons.Rounded.Check,
-                    contentDescription = "Dipilih",
+                    contentDescription = trainingStrings.exerciseSelectedContentDescription,
                     tint = Color.White,
                     modifier = Modifier.size(12.dp),
                 )
@@ -750,7 +792,7 @@ private fun ExerciseSelectableTile(
                 modifier = Modifier.size(width = 50.dp, height = 40.dp),
             )
             Text(
-                text = exercise.name,
+                text = displayName,
                 color = HomeText,
                 fontSize = 9.5.sp,
                 lineHeight = 11.sp,
@@ -783,6 +825,10 @@ private fun CustomWorkoutCreatedCard(
     onContinue: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
+    val trainingStrings = strings.training
+    val commonStrings = strings.common
+
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(26.dp),
@@ -800,7 +846,7 @@ private fun CustomWorkoutCreatedCard(
             Spacer(modifier = Modifier.height(14.dp))
 
             Text(
-                text = "Selamat",
+                text = trainingStrings.congratulationsTitle,
                 color = HomeText,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
@@ -810,7 +856,7 @@ private fun CustomWorkoutCreatedCard(
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = "latihan pribadi kamu berhasil dibuat",
+                text = trainingStrings.customWorkoutCreatedSubtitle,
                 color = HomeText.copy(alpha = 0.88f),
                 fontSize = 13.sp,
                 textAlign = TextAlign.Center,
@@ -830,7 +876,7 @@ private fun CustomWorkoutCreatedCard(
                 ),
             ) {
                 Text(
-                    text = "Lanjutkan",
+                    text = commonStrings.continueAction,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                 )
@@ -858,10 +904,10 @@ private val PreviewCustomWorkouts by lazy {
     )
 }
 
-@Preview(name = "Kostumisasi Latihan", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Kostumisasi Latihan (ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun CustomWorkoutListScreenPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         CustomWorkoutListScreen(
             workouts = PreviewCustomWorkouts,
             isLoading = false,
@@ -870,11 +916,23 @@ private fun CustomWorkoutListScreenPreview() {
     }
 }
 
-@Preview(name = "Detail Kostumisasi Latihan", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Custom Workout List (EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun CustomWorkoutListScreenEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        CustomWorkoutListScreen(
+            workouts = PreviewCustomWorkouts,
+            isLoading = false,
+            errorMessage = null,
+        )
+    }
+}
+
+@Preview(name = "Detail Kostumisasi Latihan (ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun CustomWorkoutDetailScreenPreview() {
     val map = PreviewCustomExercises.associateBy { it.id.uppercase() }
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         CustomWorkoutDetailScreen(
             workoutId = "preview_1",
             workout = PreviewCustomWorkouts.first(),
@@ -883,10 +941,23 @@ private fun CustomWorkoutDetailScreenPreview() {
     }
 }
 
-@Preview(name = "Tambah Latihan Kostumisasi", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Custom Workout Detail (EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun CustomWorkoutDetailScreenEnPreview() {
+    val map = PreviewCustomExercises.associateBy { it.id.uppercase() }
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        CustomWorkoutDetailScreen(
+            workoutId = "preview_1",
+            workout = PreviewCustomWorkouts.first(),
+            exerciseLookup = { map[it.uppercase()] },
+        )
+    }
+}
+
+@Preview(name = "Tambah Latihan Kostumisasi (ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun CreateCustomWorkoutScreenPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         CreateCustomWorkoutScreen(
             availableExercises = PreviewCustomExercises,
             isLoadingExercises = false,
@@ -897,10 +968,34 @@ private fun CreateCustomWorkoutScreenPreview() {
     }
 }
 
-@Preview(name = "Dialog Berhasil Buat Latihan", showBackground = true, backgroundColor = 0xFF071627)
+@Preview(name = "Create Custom Workout (EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun CreateCustomWorkoutScreenEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        CreateCustomWorkoutScreen(
+            availableExercises = PreviewCustomExercises,
+            isLoadingExercises = false,
+            exercisesErrorMessage = null,
+            isSeeding = false,
+            isSaving = false,
+        )
+    }
+}
+
+@Preview(name = "Dialog Berhasil Buat Latihan (ID)", showBackground = true, backgroundColor = 0xFF071627)
 @Composable
 private fun CustomWorkoutCreatedCardPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        Box(modifier = Modifier.padding(20.dp)) {
+            CustomWorkoutCreatedCard(onContinue = {})
+        }
+    }
+}
+
+@Preview(name = "Custom Workout Created Dialog (EN)", showBackground = true, backgroundColor = 0xFF071627)
+@Composable
+private fun CustomWorkoutCreatedCardEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
         Box(modifier = Modifier.padding(20.dp)) {
             CustomWorkoutCreatedCard(onContinue = {})
         }

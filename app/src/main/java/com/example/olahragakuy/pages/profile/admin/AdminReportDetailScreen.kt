@@ -63,6 +63,12 @@ import coil.compose.SubcomposeAsyncImage
 import com.example.olahragakuy.R
 import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.components.KuyUserAvatar
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.adminReport
+import com.example.olahragakuy.ui.i18n.common
+import com.example.olahragakuy.ui.i18n.profile
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -95,8 +101,18 @@ fun AdminReportDetailScreen(
     modifier: Modifier = Modifier,
     actionBusy: Boolean = false,
 ) {
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
+    val reportStrings = strings.adminReport
+    val displayReportDate = if (report.createdAtMillis > 0L) {
+        formatReportDateIndonesian(report.createdAtMillis, language)
+    } else {
+        report.reportDate
+    }
+    val localizedCategory = reportStrings.localizeReportCategory(report.reportCategory)
+
     var activeOverlay by remember(report.id) { mutableStateOf(ReportActionOverlay.NONE) }
-    var warningTitle by remember(report.id) { mutableStateOf("Notifikasi Warning") }
+    var warningTitle by remember(report.id) { mutableStateOf(reportStrings.defaultWarningTitle) }
     var warningDescription by remember(report.id) { mutableStateOf("") }
 
     BackHandler {
@@ -125,7 +141,7 @@ fun AdminReportDetailScreen(
                     .navigationBarsPadding(),
             ) {
                 KuySubScreenTopBar(
-                    title = "Detail Laporan",
+                    title = reportStrings.detailReportTitle,
                     onBackClick = { if (!actionBusy) onBack() },
                     backEnabled = !actionBusy,
                     containerColor = HomeNavy,
@@ -153,7 +169,7 @@ fun AdminReportDetailScreen(
                             .padding(horizontal = 22.dp),
                     ) {
                         Text(
-                            text = "Detail Laporan",
+                            text = reportStrings.detailReportTitle,
                             color = Color.White,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.Bold,
@@ -166,13 +182,25 @@ fun AdminReportDetailScreen(
                         )
                         Spacer(Modifier.height(14.dp))
 
-                        ReportDetailInfoRow(label = "Pelapor", value = report.reporterUsername)
+                        ReportDetailInfoRow(
+                            label = reportStrings.detailLabelReporter,
+                            value = report.reporterUsername,
+                        )
                         Spacer(Modifier.height(10.dp))
-                        ReportDetailInfoRow(label = "Tanggal laporan", value = report.reportDate)
+                        ReportDetailInfoRow(
+                            label = reportStrings.detailLabelReportDate,
+                            value = displayReportDate,
+                        )
                         Spacer(Modifier.height(10.dp))
-                        ReportDetailInfoRow(label = "Jenis laporan", value = report.reportCategory)
+                        ReportDetailInfoRow(
+                            label = reportStrings.detailLabelReportCategory,
+                            value = localizedCategory,
+                        )
                         Spacer(Modifier.height(10.dp))
-                        ReportDetailInfoRow(label = "Deskripsi", value = report.reportDescription)
+                        ReportDetailInfoRow(
+                            label = reportStrings.detailLabelDescription,
+                            value = report.reportDescription,
+                        )
                         Spacer(Modifier.height(24.dp))
                     }
                 }
@@ -197,7 +225,7 @@ fun AdminReportDetailScreen(
                             .height(44.dp),
                     ) {
                         Text(
-                            text = "Abaikan",
+                            text = reportStrings.ignoreButton,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 15.sp,
@@ -217,7 +245,7 @@ fun AdminReportDetailScreen(
                             .height(44.dp),
                     ) {
                         Text(
-                            text = "Tindakan",
+                            text = reportStrings.takeActionButton,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 15.sp,
@@ -259,14 +287,14 @@ fun AdminReportDetailScreen(
                 AdminActionMenuCard(
                     onDeletePostClick = { activeOverlay = ReportActionOverlay.CONFIRM_DELETE },
                     onGiveWarningClick = {
-                        warningTitle = "Notifikasi Warning"
+                        warningTitle = reportStrings.defaultWarningTitle
                         warningDescription = ""
                         activeOverlay = ReportActionOverlay.WARNING_FORM
                     },
                 )
             }
 
-            // Overlay 2: Konfirmasi Hapus Postingan ("Are you sure? Yes / No")
+            // Overlay 2: Konfirmasi Hapus Postingan
             AnimatedVisibility(
                 visible = activeOverlay == ReportActionOverlay.CONFIRM_DELETE,
                 enter = fadeIn() + scaleIn(initialScale = 0.92f),
@@ -295,7 +323,7 @@ fun AdminReportDetailScreen(
                     description = warningDescription,
                     onDescriptionChange = { warningDescription = it },
                     onSend = {
-                        val finalTitle = warningTitle.trim().ifEmpty { "Notifikasi Warning" }
+                        val finalTitle = warningTitle.trim().ifEmpty { reportStrings.defaultWarningTitle }
                         val finalDesc = warningDescription.trim()
                         activeOverlay = ReportActionOverlay.NONE
                         onSendWarning(report, finalTitle, finalDesc)
@@ -308,6 +336,9 @@ fun AdminReportDetailScreen(
 
 @Composable
 internal fun ReportedPostPreviewCard(report: AdminReportItem) {
+    val strings = LocalAppStrings.current
+    val profileStrings = strings.profile
+    val reportStrings = strings.adminReport
     Surface(
         shape = RoundedCornerShape(22.dp),
         color = HomeBlue,
@@ -344,7 +375,7 @@ internal fun ReportedPostPreviewCard(report: AdminReportItem) {
                 }
                 Icon(
                     imageVector = Icons.Default.MoreVert,
-                    contentDescription = "Opsi postingan",
+                    contentDescription = profileStrings.postOptionsDesc,
                     tint = Color.White,
                     modifier = Modifier.size(24.dp),
                 )
@@ -353,7 +384,7 @@ internal fun ReportedPostPreviewCard(report: AdminReportItem) {
             Spacer(Modifier.height(10.dp))
 
             Text(
-                text = report.contentPreview.ifBlank { "(Tanpa caption)" },
+                text = report.contentPreview.ifBlank { profileStrings.noCaptionFallback },
                 color = HomeText,
                 fontFamily = Poppins,
                 fontSize = 13.sp,
@@ -372,7 +403,7 @@ internal fun ReportedPostPreviewCard(report: AdminReportItem) {
                 if (!report.thumbnailUrl.isNullOrBlank()) {
                     SubcomposeAsyncImage(
                         model = report.thumbnailUrl,
-                        contentDescription = "Cuplikan konten dilaporkan",
+                        contentDescription = reportStrings.reportedContentThumbnailDesc,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                         error = { ReportThumbnailFallback(report.type) },
@@ -390,17 +421,17 @@ internal fun ReportedPostPreviewCard(report: AdminReportItem) {
             ) {
                 ReportPostStatItem(
                     iconRes = R.drawable.ic_like,
-                    contentDescription = "Suka",
+                    contentDescription = profileStrings.actionLikeDesc,
                     count = report.likesCount,
                 )
                 ReportPostStatItem(
                     iconRes = R.drawable.ic_comment,
-                    contentDescription = "Komentar",
+                    contentDescription = profileStrings.actionCommentDesc,
                     count = report.commentsCount,
                 )
                 ReportPostStatItem(
                     iconRes = R.drawable.ic_share,
-                    contentDescription = "Bagikan",
+                    contentDescription = profileStrings.actionShareDesc,
                     count = report.sharesCount,
                 )
             }
@@ -474,6 +505,7 @@ internal fun AdminActionMenuCard(
     onGiveWarningClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val reportStrings = LocalAppStrings.current.adminReport
     Surface(
         modifier = modifier
             .fillMaxWidth(0.84f)
@@ -492,7 +524,7 @@ internal fun AdminActionMenuCard(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "Hapus Postingan",
+                    text = reportStrings.actionDeletePost,
                     color = Color.White,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
@@ -513,7 +545,7 @@ internal fun AdminActionMenuCard(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "Beri Peringatan",
+                    text = reportStrings.actionGiveWarning,
                     color = Color.White,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
@@ -530,6 +562,8 @@ internal fun AdminDeletePostConfirmCard(
     onNo: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
+    val reportStrings = strings.adminReport
     Surface(
         modifier = modifier
             .fillMaxWidth(0.92f)
@@ -547,13 +581,12 @@ internal fun AdminDeletePostConfirmCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = "Are you sure?",
+                text = reportStrings.confirmDeleteTitle,
                 color = Color.White,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.Normal,
-                fontSize = 15.5.sp,
-                maxLines = 1,
-                softWrap = false,
+                fontSize = 15.sp,
+                maxLines = 2,
                 modifier = Modifier.weight(1f),
             )
 
@@ -564,13 +597,13 @@ internal fun AdminDeletePostConfirmCard(
                     containerColor = KuyButton,
                     contentColor = Color.White,
                 ),
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 modifier = Modifier
-                    .widthIn(min = 68.dp)
+                    .widthIn(min = 64.dp)
                     .height(38.dp),
             ) {
                 Text(
-                    text = "Yes",
+                    text = strings.common.yes,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Medium,
                     fontSize = 14.5.sp,
@@ -585,13 +618,13 @@ internal fun AdminDeletePostConfirmCard(
                     containerColor = KuyButton,
                     contentColor = Color.White,
                 ),
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 modifier = Modifier
-                    .widthIn(min = 68.dp)
+                    .widthIn(min = 64.dp)
                     .height(38.dp),
             ) {
                 Text(
-                    text = "No",
+                    text = strings.common.no,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Medium,
                     fontSize = 14.5.sp,
@@ -611,6 +644,8 @@ internal fun AdminWarningNotificationCard(
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
+    val reportStrings = strings.adminReport
     Surface(
         modifier = modifier
             .fillMaxWidth(0.90f)
@@ -629,7 +664,7 @@ internal fun AdminWarningNotificationCard(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "Notifikasi Warning",
+                    text = reportStrings.warningCardTitle,
                     color = Color.White,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
@@ -662,7 +697,7 @@ internal fun AdminWarningNotificationCard(
                         Box(contentAlignment = Alignment.CenterStart) {
                             if (title.isEmpty()) {
                                 Text(
-                                    text = "Notifikasi Warning",
+                                    text = reportStrings.defaultWarningTitle,
                                     color = HomeText.copy(alpha = 0.55f),
                                     fontFamily = Poppins,
                                     fontSize = 13.sp,
@@ -693,7 +728,7 @@ internal fun AdminWarningNotificationCard(
                         Box(contentAlignment = Alignment.TopStart) {
                             if (description.isEmpty()) {
                                 Text(
-                                    text = "Type your description here...",
+                                    text = reportStrings.warningDescriptionPlaceholder,
                                     color = HomeText.copy(alpha = 0.55f),
                                     fontFamily = Poppins,
                                     fontSize = 13.sp,
@@ -717,7 +752,7 @@ internal fun AdminWarningNotificationCard(
                         .height(38.dp),
                 ) {
                     Text(
-                        text = "Send",
+                        text = strings.common.send,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Medium,
                         fontSize = 15.sp,
@@ -728,10 +763,10 @@ internal fun AdminWarningNotificationCard(
     }
 }
 
-@Preview(name = "Report Detail", showBackground = true, showSystemUi = true)
+@Preview(name = "Detail Laporan (ID)", showBackground = true, showSystemUi = true)
 @Composable
 private fun AdminReportDetailPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         AdminReportDetailScreen(
             report = SampleAdminReports.first(),
             onBack = {},
@@ -742,10 +777,24 @@ private fun AdminReportDetailPreview() {
     }
 }
 
-@Preview(name = "Overlay Tindakan", showBackground = true)
+@Preview(name = "Report Details (EN)", showBackground = true, showSystemUi = true)
+@Composable
+private fun AdminReportDetailEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        AdminReportDetailScreen(
+            report = SampleAdminReports.first(),
+            onBack = {},
+            onIgnore = {},
+            onDeletePost = {},
+            onSendWarning = { _, _, _ -> },
+        )
+    }
+}
+
+@Preview(name = "Overlay Tindakan (ID)", showBackground = true)
 @Composable
 private fun AdminActionMenuOverlayPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         Box(
             modifier = Modifier
                 .background(Color(0xFF06101B))
@@ -760,10 +809,28 @@ private fun AdminActionMenuOverlayPreview() {
     }
 }
 
-@Preview(name = "Overlay Hapus Postingan", showBackground = true)
+@Preview(name = "Action Menu Overlay (EN)", showBackground = true)
+@Composable
+private fun AdminActionMenuOverlayEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        Box(
+            modifier = Modifier
+                .background(Color(0xFF06101B))
+                .padding(24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            AdminActionMenuCard(
+                onDeletePostClick = {},
+                onGiveWarningClick = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "Overlay Hapus Postingan (ID)", showBackground = true)
 @Composable
 private fun AdminDeleteConfirmOverlayPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         Box(
             modifier = Modifier
                 .background(Color(0xFF06101B))
@@ -778,10 +845,28 @@ private fun AdminDeleteConfirmOverlayPreview() {
     }
 }
 
-@Preview(name = "Overlay Peringatan", showBackground = true)
+@Preview(name = "Delete Confirm Overlay (EN)", showBackground = true)
+@Composable
+private fun AdminDeleteConfirmOverlayEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        Box(
+            modifier = Modifier
+                .background(Color(0xFF06101B))
+                .padding(24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            AdminDeletePostConfirmCard(
+                onYes = {},
+                onNo = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "Overlay Peringatan (ID)", showBackground = true)
 @Composable
 private fun AdminWarningOverlayPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         Box(
             modifier = Modifier
                 .background(Color(0xFF06101B))
@@ -790,6 +875,27 @@ private fun AdminWarningOverlayPreview() {
         ) {
             AdminWarningNotificationCard(
                 title = "Notifikasi Warning",
+                onTitleChange = {},
+                description = "",
+                onDescriptionChange = {},
+                onSend = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "Warning Notification Overlay (EN)", showBackground = true)
+@Composable
+private fun AdminWarningOverlayEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        Box(
+            modifier = Modifier
+                .background(Color(0xFF06101B))
+                .padding(24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            AdminWarningNotificationCard(
+                title = "Warning Notification",
                 onTitleChange = {},
                 description = "",
                 onDescriptionChange = {},

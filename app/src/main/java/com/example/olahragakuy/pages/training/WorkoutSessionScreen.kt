@@ -47,6 +47,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.olahragakuy.ui.components.KuySubScreenTopBar
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.common
+import com.example.olahragakuy.ui.i18n.localizedExerciseName
+import com.example.olahragakuy.ui.i18n.training
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeText
 import com.example.olahragakuy.ui.theme.KuyButton
@@ -74,6 +79,10 @@ fun WorkoutSessionScreen(
         return
     }
 
+    val strings = LocalAppStrings.current
+    val trainingStrings = strings.training
+    val commonStrings = strings.common
+
     var currentIndex by rememberSaveable {
         mutableIntStateOf(initialStepIndex.coerceIn(0, exercises.lastIndex))
     }
@@ -82,6 +91,11 @@ fun WorkoutSessionScreen(
 
     val currentStep = exercises[currentIndex]
     val exerciseDetail = exerciseLookup(currentStep.exerciseId)
+    val resolvedExerciseTitle = localizedExerciseName(
+        exerciseId = currentStep.exerciseId,
+        fallbackName = exerciseDetail?.name ?: currentStep.exerciseId,
+        strings = strings,
+    )
 
     var remainingSeconds by rememberSaveable(currentIndex, currentStep.id) {
         mutableIntStateOf((currentStep.target as? WorkoutTarget.Duration)?.seconds ?: 0)
@@ -110,7 +124,7 @@ fun WorkoutSessionScreen(
         contentColor = HomeText,
         topBar = {
             KuySubScreenTopBar(
-                title = exerciseDetail?.name ?: currentStep.exerciseId,
+                title = resolvedExerciseTitle,
                 onBackClick = { showQuitDialog = true },
                 containerColor = HomeNavy,
                 showDivider = true,
@@ -157,7 +171,7 @@ fun WorkoutSessionScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        text = "Lakukan Gerakkan",
+                        text = trainingStrings.sessionPerformExerciseLabel,
                         color = HomeText,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
@@ -169,7 +183,7 @@ fun WorkoutSessionScreen(
                     when (val target = currentStep.target) {
                         is WorkoutTarget.Repetitions -> {
                             Text(
-                                text = "${target.count} kali",
+                                text = trainingStrings.formatTargetReps(target.count),
                                 color = HomeText,
                                 fontSize = 44.sp,
                                 fontWeight = FontWeight.Bold,
@@ -177,7 +191,7 @@ fun WorkoutSessionScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Repetisi",
+                                text = trainingStrings.sessionRepetitionsLabel,
                                 color = HomeText.copy(alpha = 0.85f),
                                 fontSize = 13.sp,
                                 textAlign = TextAlign.Center,
@@ -194,7 +208,11 @@ fun WorkoutSessionScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = if (target.seconds < 60) "Detik" else "Menit",
+                                text = if (target.seconds < 60) {
+                                    trainingStrings.sessionSecondsLabel
+                                } else {
+                                    trainingStrings.sessionMinutesLabel
+                                },
                                 color = HomeText.copy(alpha = 0.85f),
                                 fontSize = 13.sp,
                                 textAlign = TextAlign.Center,
@@ -223,7 +241,7 @@ fun WorkoutSessionScreen(
                         ),
                     ) {
                         Text(
-                            text = "Lanjutkan",
+                            text = commonStrings.continueAction,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -275,6 +293,10 @@ private fun WorkoutCompletedCard(
     onContinue: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
+    val trainingStrings = strings.training
+    val commonStrings = strings.common
+
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(26.dp),
@@ -292,7 +314,7 @@ private fun WorkoutCompletedCard(
             Spacer(modifier = Modifier.height(14.dp))
 
             Text(
-                text = "Selamat",
+                text = trainingStrings.congratulationsTitle,
                 color = HomeText,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
@@ -302,7 +324,7 @@ private fun WorkoutCompletedCard(
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = "akun anda berhasil menyelesaikan latihan",
+                text = trainingStrings.sessionCompletedSubtitle,
                 color = HomeText.copy(alpha = 0.88f),
                 fontSize = 13.sp,
                 textAlign = TextAlign.Center,
@@ -322,7 +344,7 @@ private fun WorkoutCompletedCard(
                 ),
             ) {
                 Text(
-                    text = "Lanjutkan",
+                    text = commonStrings.continueAction,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                 )
@@ -350,6 +372,10 @@ private fun WorkoutQuitCard(
     onConfirmQuit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
+    val trainingStrings = strings.training
+    val commonStrings = strings.common
+
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(26.dp),
@@ -367,7 +393,7 @@ private fun WorkoutQuitCard(
             Spacer(modifier = Modifier.height(14.dp))
 
             Text(
-                text = "Menyerah?",
+                text = trainingStrings.sessionQuitTitle,
                 color = HomeText,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
@@ -377,7 +403,7 @@ private fun WorkoutQuitCard(
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = "apakah anda yakin ingin mengakhiri latihan?",
+                text = trainingStrings.sessionQuitMessage,
                 color = HomeText.copy(alpha = 0.88f),
                 fontSize = 13.sp,
                 textAlign = TextAlign.Center,
@@ -404,7 +430,7 @@ private fun WorkoutQuitCard(
                     ),
                 ) {
                     Text(
-                        text = "Kembali",
+                        text = commonStrings.back,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -423,7 +449,7 @@ private fun WorkoutQuitCard(
                     ),
                 ) {
                     Text(
-                        text = "Yakin",
+                        text = trainingStrings.sessionQuitConfirmButton,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -756,11 +782,11 @@ private fun DrawScope.drawQuitIllustration() {
     drawCircle(color = Color(0xFFF6C2A2), radius = h * 0.060f, center = Offset(w * 0.50f, h * 0.19f))
 }
 
-@Preview(name = "Mulai Latihan - Jumlah", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Mulai Latihan - Jumlah (ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun WorkoutSessionRepsPreview() {
     val previewExercises = WorkoutCatalogSeeder.buildSeedExercises().associateBy { it.id.uppercase() }
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         WorkoutSessionScreen(
             exercises = WorkoutCatalogSeeder.buildSeedGuidedDays().first().exercises,
             initialStepIndex = 0,
@@ -769,11 +795,24 @@ private fun WorkoutSessionRepsPreview() {
     }
 }
 
-@Preview(name = "Mulai Latihan - Waktu", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Workout Session - Reps (EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun WorkoutSessionRepsEnPreview() {
+    val previewExercises = WorkoutCatalogSeeder.buildSeedExercises().associateBy { it.id.uppercase() }
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        WorkoutSessionScreen(
+            exercises = WorkoutCatalogSeeder.buildSeedGuidedDays().first().exercises,
+            initialStepIndex = 0,
+            exerciseLookup = { previewExercises[it.uppercase()] },
+        )
+    }
+}
+
+@Preview(name = "Mulai Latihan - Waktu (ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun WorkoutSessionTimerPreview() {
     val previewExercises = WorkoutCatalogSeeder.buildSeedExercises().associateBy { it.id.uppercase() }
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         WorkoutSessionScreen(
             exercises = WorkoutCatalogSeeder.buildSeedGuidedDays().first().exercises,
             initialStepIndex = 1,
@@ -782,20 +821,53 @@ private fun WorkoutSessionTimerPreview() {
     }
 }
 
-@Preview(name = "Popup Selesai Latihan", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Workout Session - Timer (EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun WorkoutSessionTimerEnPreview() {
+    val previewExercises = WorkoutCatalogSeeder.buildSeedExercises().associateBy { it.id.uppercase() }
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        WorkoutSessionScreen(
+            exercises = WorkoutCatalogSeeder.buildSeedGuidedDays().first().exercises,
+            initialStepIndex = 1,
+            exerciseLookup = { previewExercises[it.uppercase()] },
+        )
+    }
+}
+
+@Preview(name = "Popup Selesai Latihan (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun WorkoutCompletedCardPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         Box(modifier = Modifier.padding(20.dp)) {
             WorkoutCompletedCard(onContinue = {})
         }
     }
 }
 
-@Preview(name = "Popup Menyerah", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Workout Completed Popup (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun WorkoutCompletedCardEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        Box(modifier = Modifier.padding(20.dp)) {
+            WorkoutCompletedCard(onContinue = {})
+        }
+    }
+}
+
+@Preview(name = "Popup Menyerah (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun WorkoutQuitCardPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        Box(modifier = Modifier.padding(20.dp)) {
+            WorkoutQuitCard(onDismiss = {}, onConfirmQuit = {})
+        }
+    }
+}
+
+@Preview(name = "Workout Quit Popup (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun WorkoutQuitCardEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
         Box(modifier = Modifier.padding(20.dp)) {
             WorkoutQuitCard(onDismiss = {}, onConfirmQuit = {})
         }

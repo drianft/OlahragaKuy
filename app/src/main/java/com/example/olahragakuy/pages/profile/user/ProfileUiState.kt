@@ -1,9 +1,19 @@
 package com.example.olahragakuy.pages.profile.user
 
 import androidx.compose.runtime.saveable.listSaver
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppStrings
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.profile
 
 internal enum class ProfileContentTab {
     FEED, GRID, TAGGED;
+
+    fun localizedLabel(strings: AppStrings): String = when (this) {
+        FEED -> strings.profile.tabFeedDesc
+        GRID -> strings.profile.tabGridDesc
+        TAGGED -> strings.profile.tabTaggedDesc
+    }
 
     companion object {
         fun fromIndex(index: Int): ProfileContentTab = when (index) {
@@ -32,9 +42,15 @@ internal data class ProfileUiState(
             rawDisplayName = displayName,
         )
 
+    fun resolveSafeDisplayName(language: AppLanguage = AppLanguage.ID): String =
+        normalizeDisplayName(displayName)
+            .ifEmpty {
+                normalizeDisplayName(username)
+                    .ifEmpty { AppStringsProvider.get(language).profile.defaultUserName }
+            }
+
     val safeDisplayName: String
-        get() = normalizeDisplayName(displayName)
-            .ifEmpty { normalizeDisplayName(username).ifEmpty { "Pengguna" } }
+        get() = resolveSafeDisplayName(AppLanguage.ID)
 
     fun syncInputs(
         username: String,

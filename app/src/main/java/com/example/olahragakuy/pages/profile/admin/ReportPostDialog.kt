@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -47,6 +48,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.adminReport
+import com.example.olahragakuy.ui.i18n.common
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -74,6 +79,8 @@ fun ReportPostDialog(
     onDismiss: () -> Unit,
     onSubmit: (category: String, description: String) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
+    val reportStrings = strings.adminReport
     var selectedCategory by remember { mutableStateOf(DefaultAdminReportCategories.first()) }
     var description by remember { mutableStateOf("") }
 
@@ -84,7 +91,7 @@ fun ReportPostDialog(
         textContentColor = HomeText,
         title = {
             Text(
-                text = "Laporkan Postingan",
+                text = reportStrings.reportDialogTitle,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.Bold,
                 fontSize = 18.sp,
@@ -98,7 +105,7 @@ fun ReportPostDialog(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = "Pilih alasan pelaporan untuk postingan @$reportedUsername:",
+                    text = reportStrings.formatReportDialogPrompt(reportedUsername),
                     color = HomeText.copy(alpha = 0.85f),
                     fontFamily = Poppins,
                     fontSize = 12.5.sp,
@@ -123,7 +130,7 @@ fun ReportPostDialog(
                             ),
                         )
                         Text(
-                            text = category,
+                            text = reportStrings.localizeReportCategory(category),
                             color = HomeText,
                             fontFamily = Poppins,
                             fontSize = 12.5.sp,
@@ -140,7 +147,7 @@ fun ReportPostDialog(
                     enabled = !submitting,
                     label = {
                         Text(
-                            text = "Deskripsi tambahan (opsional)",
+                            text = reportStrings.reportDialogDescriptionLabel,
                             fontFamily = Poppins,
                             fontSize = 12.sp,
                         )
@@ -172,7 +179,7 @@ fun ReportPostDialog(
                     )
                 } else {
                     Text(
-                        text = "Kirim Laporan",
+                        text = reportStrings.reportDialogSubmitButton,
                         color = HomeOrange,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Bold,
@@ -186,7 +193,7 @@ fun ReportPostDialog(
                 onClick = onDismiss,
             ) {
                 Text(
-                    text = "Batal",
+                    text = strings.common.cancel,
                     color = HomeText.copy(alpha = 0.8f),
                     fontFamily = Poppins,
                 )
@@ -230,6 +237,9 @@ private fun ReportSubmittedCard(
     reportCategory: String,
     onDismiss: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
+    val reportStrings = strings.adminReport
+
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = HomeNavy,
@@ -253,7 +263,7 @@ private fun ReportSubmittedCard(
             ) {
                 Icon(
                     imageVector = Icons.Default.Check,
-                    contentDescription = "Laporan terkirim",
+                    contentDescription = reportStrings.reportSubmittedIconDesc,
                     tint = ReportSuccessGreenLight,
                     modifier = Modifier.size(34.dp),
                 )
@@ -262,7 +272,7 @@ private fun ReportSubmittedCard(
             Spacer(Modifier.height(16.dp))
 
             Text(
-                text = "Laporan Berhasil Dikirim",
+                text = reportStrings.reportSubmittedTitle,
                 color = Color.White,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.Bold,
@@ -273,7 +283,7 @@ private fun ReportSubmittedCard(
             Spacer(Modifier.height(8.dp))
 
             Text(
-                text = "Terima kasih telah membantu menjaga komunitas tetap aman dan suportif. Laporanmu terhadap postingan @$reportedUsername telah diterima dan akan segera ditinjau serta ditindaklanjuti oleh Admin.",
+                text = reportStrings.formatReportSubmittedBody(reportedUsername),
                 color = HomeText.copy(alpha = 0.88f),
                 fontFamily = Poppins,
                 fontSize = 13.sp,
@@ -289,7 +299,9 @@ private fun ReportSubmittedCard(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = "Kategori: $reportCategory",
+                        text = reportStrings.formatReportCategoryPrefix(
+                            reportStrings.localizeReportCategory(reportCategory),
+                        ),
                         color = HomeText,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Medium,
@@ -314,7 +326,7 @@ private fun ReportSubmittedCard(
                     .height(46.dp),
             ) {
                 Text(
-                    text = "Mengerti",
+                    text = strings.common.gotIt,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,
@@ -324,10 +336,67 @@ private fun ReportSubmittedCard(
     }
 }
 
-@Preview(name = "Feedback Laporan Terkirim", showBackground = true)
+@Preview(name = "Dialog Laporkan Postingan (ID)", showBackground = true, widthDp = 393, heightDp = 700)
+@Composable
+private fun ReportPostDialogIdPreview() {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(HomeNavy),
+        ) {
+            ReportPostDialog(
+                reportedUsername = "BibiOlahraga",
+                submitting = false,
+                onDismiss = {},
+                onSubmit = { _, _ -> },
+            )
+        }
+    }
+}
+
+@Preview(name = "Report Post Dialog (EN)", showBackground = true, widthDp = 393, heightDp = 700)
+@Composable
+private fun ReportPostDialogEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(HomeNavy),
+        ) {
+            ReportPostDialog(
+                reportedUsername = "BibiOlahraga",
+                submitting = false,
+                onDismiss = {},
+                onSubmit = { _, _ -> },
+            )
+        }
+    }
+}
+
+@Preview(name = "Feedback Laporan Terkirim (ID)", showBackground = true)
 @Composable
 private fun ReportSubmittedDialogPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        Box(
+            modifier = Modifier
+                .background(Color.Black.copy(alpha = 0.6f))
+                .padding(24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            ReportSubmittedCard(
+                reportedUsername = "BibiOlahraga",
+                reportCategory = "Penipuan, penggelapan atau spam",
+                onDismiss = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "Report Submitted Feedback (EN)", showBackground = true)
+@Composable
+private fun ReportSubmittedDialogEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
         Box(
             modifier = Modifier
                 .background(Color.Black.copy(alpha = 0.6f))

@@ -60,6 +60,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.olahragakuy.R
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.auth
+import com.example.olahragakuy.ui.i18n.common
 import com.example.olahragakuy.ui.theme.*
 @Composable
 fun KuyPrimaryButton(
@@ -89,7 +94,7 @@ fun KuyPrimaryButton(
 fun KuyGoogleAuthButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    text: String = "Masuk dengan Google",
+    text: String = LocalAppStrings.current.auth.loginWithGoogle,
     enabled: Boolean = true,
 ) {
     Surface(
@@ -184,7 +189,12 @@ fun KuyPasswordVisibilityToggle(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val description = if (visible) "Sembunyikan kata sandi" else "Lihat kata sandi"
+    val isEnglish = LocalAppLanguage.current == AppLanguage.EN
+    val description = if (visible) {
+        if (isEnglish) "Hide password" else "Sembunyikan kata sandi"
+    } else {
+        if (isEnglish) "Show password" else "Lihat kata sandi"
+    }
     val iconColor = if (visible) KuyOrange else KuyText.copy(alpha = 0.8f)
 
     Box(
@@ -249,8 +259,9 @@ fun KuySuccessPopupOverlay(
     subtitle: String,
     onContinue: () -> Unit,
     modifier: Modifier = Modifier,
-    title: String = "Selamat",
+    title: String = LocalAppStrings.current.auth.registerSuccessTitle,
 ) {
+    val strings = LocalAppStrings.current
     // Non-dismissible: swallow system back and outside taps while visible.
     BackHandler(enabled = visible) { }
 
@@ -334,7 +345,7 @@ fun KuySuccessPopupOverlay(
                         ),
                     ) {
                         Text(
-                            text = "Lanjutkan",
+                            text = strings.common.continueAction,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 15.sp,
@@ -356,6 +367,8 @@ fun KuyPullToRefreshBox(
     contentAlignment: Alignment = Alignment.TopStart,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val strings = LocalAppStrings.current
+    val isEnglish = strings.language == AppLanguage.EN
     val state = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
     val haptic = LocalHapticFeedback.current
     val pullFraction = state.distanceFraction.coerceIn(0f, 1.35f)
@@ -496,10 +509,10 @@ fun KuyPullToRefreshBox(
                         }
                         Text(
                             text = when {
-                                isRefreshing -> "Memperbarui…"
-                                showRefreshCompleted -> "Berhasil diperbarui"
-                                isArmed -> "Lepas untuk refresh"
-                                else -> "Tarik untuk refresh"
+                                isRefreshing -> strings.common.refreshing
+                                showRefreshCompleted -> strings.common.refreshUpdated
+                                isArmed -> if (isEnglish) "Release to refresh" else "Lepas untuk refresh"
+                                else -> strings.common.pullToRefreshHint
                             },
                             fontFamily = Poppins,
                             fontWeight = FontWeight.SemiBold,
@@ -546,10 +559,10 @@ fun KuyPullToRefreshBox(
     )
 }
 
-@Preview(name = "Sedang Refresh (Blur + Pill)", showBackground = true, widthDp = 393, heightDp = 360)
+@Preview(name = "Sedang Refresh (ID)", showBackground = true, widthDp = 393, heightDp = 360)
 @Composable
 private fun KuyPullToRefreshRefreshingPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         KuyPullToRefreshBox(
             isRefreshing = true,
             onRefresh = {},
@@ -586,6 +599,51 @@ private fun KuyPullToRefreshRefreshingPreview() {
                     }
                 }
                 KuyPrimaryButton(text = "+ Tambah Alarm", onClick = {}, enabled = true)
+            }
+        }
+    }
+}
+
+@Preview(name = "Sedang Refresh (EN)", showBackground = true, widthDp = 393, heightDp = 360)
+@Composable
+private fun KuyPullToRefreshRefreshingEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        KuyPullToRefreshBox(
+            isRefreshing = true,
+            onRefresh = {},
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(HomeNavy)
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Spacer(Modifier.height(36.dp))
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = HomeBlue,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.padding(20.dp)) {
+                        Text(
+                            text = "Daily Hydration Goal",
+                            fontFamily = Poppins,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp,
+                            color = HomeText,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "1,250 / 2,000 ml completed today",
+                            fontFamily = Poppins,
+                            fontSize = 13.sp,
+                            color = HomeText.copy(alpha = 0.8f),
+                        )
+                    }
+                }
+                KuyPrimaryButton(text = "+ Add Reminder", onClick = {}, enabled = true)
             }
         }
     }

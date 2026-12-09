@@ -75,6 +75,12 @@ import com.example.olahragakuy.pages.venuefinder.fetchCurrentUserLocation
 import com.example.olahragakuy.pages.venuefinder.findLifecycleOwner
 import com.example.olahragakuy.pages.venuefinder.hasLocationPermission
 import com.example.olahragakuy.ui.components.KuyFloatingMapBackButton
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.business
+import com.example.olahragakuy.ui.i18n.venue
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -112,6 +118,7 @@ fun BusinessVenueMiniMap(
     overlayHint: String? = null,
     onClick: (() -> Unit)? = null,
 ) {
+    val strings = LocalAppStrings.current
     val safeCoordinate = if (isValidBusinessCoordinate(coordinate)) coordinate else DefaultUsuCoordinate
 
     Box(
@@ -127,6 +134,15 @@ fun BusinessVenueMiniMap(
     ) {
         if (LocalInspectionMode.current) {
             BusinessMiniMapPlaceholderGrid(modifier = Modifier.fillMaxSize())
+            Text(
+                text = strings.venue.mapPreviewPlaceholderLabel,
+                color = HomeText.copy(alpha = 0.6f),
+                fontFamily = Poppins,
+                fontSize = 10.sp,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
         } else {
             BusinessTextureMapLibreView(
                 initialCenter = safeCoordinate,
@@ -179,6 +195,8 @@ fun BusinessMapPinPickerDialog(
 ) {
     val isPreview = LocalInspectionMode.current
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
 
     val startCoordinate = remember(initialCoordinate) {
         if (isValidBusinessCoordinate(initialCoordinate)) initialCoordinate else DefaultUsuCoordinate
@@ -202,9 +220,14 @@ fun BusinessMapPinPickerDialog(
                 selectedCoordinate = resolved
                 cameraMoveTarget = resolved
                 if (isFallback) {
+                    val resolvedLanguage = AppLanguageHolder.resolve(context)
                     Toast.makeText(
                         context,
-                        "GPS belum tersedia, menggunakan titik default kawasan USU Medan",
+                        if (resolvedLanguage == AppLanguage.EN) {
+                            "GPS unavailable, using default USU Medan area"
+                        } else {
+                            "GPS belum tersedia, menggunakan titik default kawasan USU Medan"
+                        },
                         Toast.LENGTH_SHORT,
                     ).show()
                 }
@@ -223,9 +246,14 @@ fun BusinessMapPinPickerDialog(
             isLocatingUser = false
             selectedCoordinate = DefaultUsuCoordinate
             cameraMoveTarget = DefaultUsuCoordinate
+            val resolvedLanguage = AppLanguageHolder.resolve(context)
             Toast.makeText(
                 context,
-                "Izin lokasi ditolak, menggunakan titik default kawasan USU Medan",
+                if (resolvedLanguage == AppLanguage.EN) {
+                    "Location permission denied, using default USU Medan area"
+                } else {
+                    "Izin lokasi ditolak, menggunakan titik default kawasan USU Medan"
+                },
                 Toast.LENGTH_SHORT,
             ).show()
         }
@@ -249,6 +277,16 @@ fun BusinessMapPinPickerDialog(
         ) {
             if (isPreview) {
                 BusinessMiniMapPlaceholderGrid(modifier = Modifier.fillMaxSize())
+                Text(
+                    text = strings.business.mapPinPickerPreviewPlaceholder,
+                    color = HomeText.copy(alpha = 0.65f),
+                    fontFamily = Poppins,
+                    fontSize = 11.sp,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 70.dp),
+                )
             } else {
                 BusinessTextureMapLibreView(
                     initialCenter = startCoordinate,
@@ -289,7 +327,11 @@ fun BusinessMapPinPickerDialog(
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(
-                        text = "Geser peta untuk memilih titik",
+                        text = if (language == AppLanguage.EN) {
+                            "Drag map to pick location"
+                        } else {
+                            "Geser peta untuk memilih titik"
+                        },
                         color = HomeText,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Medium,
@@ -344,13 +386,13 @@ fun BusinessMapPinPickerDialog(
                         } else {
                             Icon(
                                 imageVector = Icons.Rounded.MyLocation,
-                                contentDescription = "Gunakan Lokasi Saya",
+                                contentDescription = strings.business.useMyLocationButton,
                                 tint = HomeOrange,
                                 modifier = Modifier.size(18.dp),
                             )
                         }
                         Text(
-                            text = "Gunakan Lokasi Saya",
+                            text = strings.business.useMyLocationButton,
                             color = Color.White,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.SemiBold,
@@ -379,7 +421,11 @@ fun BusinessMapPinPickerDialog(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "Koordinat Terpilih",
+                                text = if (language == AppLanguage.EN) {
+                                    "Selected Coordinates"
+                                } else {
+                                    "Koordinat Terpilih"
+                                },
                                 color = Color.White,
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.SemiBold,
@@ -420,7 +466,7 @@ fun BusinessMapPinPickerDialog(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Pilih Lokasi Ini",
+                                text = strings.business.selectThisLocationButton,
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.5.sp,
@@ -748,10 +794,10 @@ private fun createBusinessTextureMapView(
     }
 }
 
-@Preview(name = "Business Mini Map", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Business Mini Map - ID", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun BusinessVenueMiniMapPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         Box(
             modifier = Modifier
                 .background(HomeNavy)
@@ -766,10 +812,40 @@ private fun BusinessVenueMiniMapPreview() {
     }
 }
 
-@Preview(name = "Business Map Pin Picker", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Business Mini Map - EN", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun BusinessVenueMiniMapEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        Box(
+            modifier = Modifier
+                .background(HomeNavy)
+                .padding(16.dp),
+        ) {
+            BusinessVenueMiniMap(
+                coordinate = DefaultUsuCoordinate,
+                overlayHint = "Tap to change pin",
+                onClick = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "Business Map Pin Picker - ID", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun BusinessMapPinPickerDialogPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        BusinessMapPinPickerDialog(
+            initialCoordinate = DefaultUsuCoordinate,
+            onDismiss = {},
+            onConfirmCoordinate = {},
+        )
+    }
+}
+
+@Preview(name = "Business Map Pin Picker - EN", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun BusinessMapPinPickerDialogEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
         BusinessMapPinPickerDialog(
             initialCoordinate = DefaultUsuCoordinate,
             onDismiss = {},

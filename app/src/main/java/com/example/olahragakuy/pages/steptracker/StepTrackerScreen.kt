@@ -73,6 +73,13 @@ import com.example.olahragakuy.pages.posts.currentUserOrNull
 import com.example.olahragakuy.pages.posts.resolveDisplayName
 import com.example.olahragakuy.ui.components.KuyFloatingMapBackButton
 import com.example.olahragakuy.ui.components.KuyPrimaryButton
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.common
+import com.example.olahragakuy.ui.i18n.stepTracker
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -113,9 +120,18 @@ fun StepTrackerScreen(
 ) {
     val isPreview = LocalInspectionMode.current
     val context = LocalContext.current
+    val strings = LocalAppStrings.current.stepTracker
+
+    if (!isPreview) {
+        LaunchedEffect(Unit) {
+            StepTrackerService.ensureLanguageListenerRegistered()
+        }
+    }
 
     val currentUser = remember(isPreview) { if (isPreview) null else currentUserOrNull() }
-    val userName = remember(currentUser) { currentUser.resolveDisplayName("Kamu") }
+    val userName = remember(currentUser, strings.defaultUserNameFallback) {
+        currentUser.resolveDisplayName(strings.defaultUserNameFallback)
+    }
     val userPhotoUrl = currentUser?.photoUrl?.toString()
 
     val liveState by StepTrackerStateHolder.liveState.collectAsState()
@@ -195,12 +211,13 @@ fun StepTrackerScreen(
         val hasSensor = StepTrackerService.hasHardwareStepSensor(context)
         val hasActivityPerm = StepTrackerService.hasActivityRecognitionPermission(context)
         if (!hasSensor || !hasActivityPerm) {
+            val localizedStrings = AppStringsProvider.get(context).stepTracker
             Toast.makeText(
                 context,
                 if (!hasSensor) {
-                    "Perangkat tanpa sensor pedometer — aktifkan izin lokasi agar langkah dihitung lewat GPS."
+                    localizedStrings.errorNoPedometerEnableLocation
                 } else {
-                    "Izin lokasi & aktivitas fisik ditolak — aktifkan salah satunya agar langkah dapat terhitung."
+                    localizedStrings.errorPermissionsDenied
                 },
                 Toast.LENGTH_LONG,
             ).show()
@@ -292,7 +309,7 @@ fun StepTrackerScreen(
                 if (!locationGranted) {
                     Toast.makeText(
                         context,
-                        "Izin lokasi diperlukan untuk memusatkan peta ke posisimu.",
+                        AppStringsProvider.get(context).stepTracker.toastLocationRequiredToCenter,
                         Toast.LENGTH_SHORT,
                     ).show()
                 } else {
@@ -301,16 +318,17 @@ fun StepTrackerScreen(
             }
 
             PendingStepPermissionAction.ENABLE_LOCATION_BANNER -> {
+                val localizedStrings = AppStringsProvider.get(context).stepTracker
                 if (locationGranted) {
                     Toast.makeText(
                         context,
-                        "Izin lokasi aktif! Sesi berikutnya akan melacak rute GPS & latar belakang.",
+                        localizedStrings.toastLocationEnabledNextSession,
                         Toast.LENGTH_SHORT,
                     ).show()
                 } else {
                     Toast.makeText(
                         context,
-                        "Izin lokasi masih nonaktif. Sesi tetap berjalan dengan sensor langkah.",
+                        localizedStrings.toastLocationStillOffPedometerActive,
                         Toast.LENGTH_SHORT,
                     ).show()
                 }
@@ -571,11 +589,17 @@ fun StepTrackerScreen(
             onStyleSelected = { selectedShareStyle = it },
             onShareClick = {
                 if (!isPreview) {
-                    val launched = shareSessionCard(context, summary, selectedShareStyle)
+                    val resolvedLanguage = AppLanguageHolder.resolve(context)
+                    val launched = shareSessionCard(
+                        context = context,
+                        record = summary,
+                        style = selectedShareStyle,
+                        language = resolvedLanguage,
+                    )
                     if (!launched) {
                         Toast.makeText(
                             context,
-                            "Tidak dapat membuka menu bagikan di perangkat ini.",
+                            AppStringsProvider.get(resolvedLanguage).stepTracker.toastShareFailed,
                             Toast.LENGTH_SHORT,
                         ).show()
                     }
@@ -606,6 +630,8 @@ internal fun StepTrackerScreenContent(
     onStopClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val appStrings = LocalAppStrings.current
+    val strings = appStrings.stepTracker
     val isSessionActive = liveState.status != StepTrackingStatus.IDLE
     val displayedDailySteps = dailyProgress.totalSteps + if (isSessionActive) liveState.steps else 0
 
@@ -639,6 +665,7 @@ internal fun StepTrackerScreenContent(
         ) {
             KuyFloatingMapBackButton(
                 onClick = onBackClick,
+                contentDescription = appStrings.common.back,
                 modifier = Modifier.alpha(if (isSessionActive) 0.8f else 1f),
             )
 
@@ -674,12 +701,12 @@ internal fun StepTrackerScreenContent(
                     modifier = Modifier
                         .size(48.dp)
                         .align(Alignment.CenterEnd)
-                        .semantics { contentDescription = "Pusatkan ke lokasi saya" },
+                        .semantics { contentDescription = strings.centerOnMyLocationContentDescription },
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.MyLocation,
-                            contentDescription = "Lokasi saya",
+                            contentDescription = strings.myLocationContentDescription,
                             tint = if (followUser) KuyOrange else HomeText,
                             modifier = Modifier.size(22.dp),
                         )
@@ -711,6 +738,9 @@ private fun DailyStepsPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current.stepTracker
+    val language = LocalAppLanguage.current
+
     Surface(
         onClick = onClick,
         modifier = modifier,
@@ -733,14 +763,14 @@ private fun DailyStepsPill(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.DirectionsWalk,
-                    contentDescription = "Total langkah hari ini",
+                    contentDescription = strings.todayTotalStepsContentDescription,
                     tint = KuyOrange,
                     modifier = Modifier.size(15.dp),
                 )
             }
             Column {
                 Text(
-                    text = formatStepCount(totalSteps),
+                    text = formatStepCount(totalSteps, language = language),
                     color = HomeText,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
@@ -748,7 +778,7 @@ private fun DailyStepsPill(
                     lineHeight = 14.sp,
                 )
                 Text(
-                    text = "/ ${formatStepCount(targetSteps)}",
+                    text = "/ ${formatStepCount(targetSteps, language = language)}",
                     color = StepPanelMutedText,
                     fontFamily = Poppins,
                     fontSize = 9.sp,
@@ -764,6 +794,8 @@ private fun LocationFallbackBanner(
     onEnableClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current.stepTracker
+
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
@@ -785,7 +817,7 @@ private fun LocationFallbackBanner(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                text = "Mode tanpa GPS • Rute peta & latar belakang nonaktif",
+                text = strings.locationFallbackBannerText,
                 color = HomeText,
                 fontFamily = Poppins,
                 fontSize = 11.sp,
@@ -794,7 +826,7 @@ private fun LocationFallbackBanner(
             )
             TextButton(onClick = onEnableClick) {
                 Text(
-                    text = "Aktifkan",
+                    text = strings.enableActionButton,
                     color = KuyOrange,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
@@ -843,20 +875,22 @@ private fun StepTrackerBottomPanel(
 private fun IdleBottomPanelContent(
     onStartClick: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current.stepTracker
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = "Siap Mulai Melangkah?",
+                text = strings.readyToStartTitle,
                 color = HomeText,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.Bold,
                 fontSize = 17.sp,
             )
             Text(
-                text = "Catat langkah, jarak, pace, dan rute secara lokal tanpa tag lokasi publik.",
+                text = strings.readyToStartDescription,
                 color = StepPanelMutedText,
                 fontFamily = Poppins,
                 fontSize = 12.sp,
@@ -865,7 +899,7 @@ private fun IdleBottomPanelContent(
         }
 
         KuyPrimaryButton(
-            text = "Mulai Langkah",
+            text = strings.startTrackingButton,
             onClick = onStartClick,
             enabled = true,
         )
@@ -878,9 +912,11 @@ private fun ActiveBottomPanelContent(
     onPauseResumeClick: () -> Unit,
     onStopClick: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current.stepTracker
+    val language = LocalAppLanguage.current
     val isPaused = liveState.status == StepTrackingStatus.PAUSED
     val statusColor = if (isPaused) StepStatusPausedAmber else StepStatusActiveGreen
-    val statusLabel = if (isPaused) "Dijeda" else "Menghitung Langkah"
+    val statusLabel = if (isPaused) strings.statusPaused else strings.statusCountingSteps
 
     // Header status & badge mode estimasi GPS.
     Row(
@@ -914,7 +950,7 @@ private fun ActiveBottomPanelContent(
                 border = BorderStroke(1.dp, HomeBlue),
             ) {
                 Text(
-                    text = "Estimasi GPS",
+                    text = strings.sourceGpsEstimate,
                     color = HomeOrange,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
@@ -931,7 +967,7 @@ private fun ActiveBottomPanelContent(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            text = formatStepCount(liveState.steps),
+            text = formatStepCount(liveState.steps, language = language),
             color = KuyOrange,
             fontFamily = Poppins,
             fontWeight = FontWeight.Bold,
@@ -939,7 +975,7 @@ private fun ActiveBottomPanelContent(
             lineHeight = 44.sp,
         )
         Text(
-            text = "Langkah",
+            text = strings.metricStepsLabel,
             color = StepPanelMutedText,
             fontFamily = Poppins,
             fontSize = 12.sp,
@@ -960,24 +996,24 @@ private fun ActiveBottomPanelContent(
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
             LiveMetricColumn(
-                label = "Waktu",
+                label = strings.metricTimeLabel,
                 value = formatDuration(liveState.durationSeconds),
                 modifier = Modifier.weight(1f),
             )
             LiveMetricColumn(
-                label = "Jarak",
-                value = formatDistance(liveState.distanceMeters),
+                label = strings.metricDistanceLabel,
+                value = formatDistance(liveState.distanceMeters, language = language),
                 modifier = Modifier.weight(1f),
             )
             LiveMetricColumn(
-                label = "Pace",
+                label = strings.metricPaceLabel,
                 value = formatPace(liveState.paceSecPerKm),
                 modifier = Modifier.weight(1f),
             )
             LiveMetricColumn(
-                label = "Kalori",
+                label = strings.metricCaloriesLabel,
                 value = "${liveState.caloriesKcal}",
-                unit = "kkal",
+                unit = strings.caloriesUnit,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -1006,10 +1042,12 @@ private fun ActiveBottomPanelContent(
             )
             Spacer(Modifier.width(6.dp))
             Text(
-                text = if (isPaused) "Lanjut" else "Jeda",
+                text = if (isPaused) strings.resumeAction else strings.pauseAction,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
 
@@ -1033,11 +1071,13 @@ private fun ActiveBottomPanelContent(
             )
             Spacer(Modifier.width(6.dp))
             Text(
-                text = "Berhenti",
+                text = strings.stopAction,
                 color = KuyOrange,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.Bold,
                 fontSize = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -1125,17 +1165,51 @@ private fun fetchSingleStepLocation(
     }
 }
 
-@Preview(name = "Pelacak Langkah • Idle", showBackground = true, widthDp = 393, heightDp = 852)
+private val PreviewStepDailyProgress = DailyStepProgress(
+    dateKey = "2026-11-24",
+    totalSteps = 2_450,
+    targetSteps = 6_000,
+)
+
+private val PreviewTrackingLiveState = StepTrackerLiveState(
+    status = StepTrackingStatus.TRACKING,
+    durationSeconds = 845L,
+    steps = 1_840,
+    distanceMeters = 1_380.0,
+    paceSecPerKm = 612.0,
+    caloriesKcal = 83,
+    routePoints = listOf(
+        StepPoint(3.5612, 98.6554, 1_000L),
+        StepPoint(3.5625, 98.6567, 5_000L),
+    ),
+    currentLocation = DefaultStepTrackerCoordinate,
+    stepSource = StepSourceMode.PEDOMETER,
+    isServiceRunning = true,
+)
+
+private val PreviewPausedGpsLiveState = StepTrackerLiveState(
+    status = StepTrackingStatus.PAUSED,
+    durationSeconds = 420L,
+    steps = 960,
+    distanceMeters = 720.0,
+    paceSecPerKm = 583.0,
+    caloriesKcal = 43,
+    routePoints = listOf(
+        StepPoint(3.5612, 98.6554, 1_000L),
+        StepPoint(3.5625, 98.6567, 5_000L),
+    ),
+    currentLocation = DefaultStepTrackerCoordinate,
+    stepSource = StepSourceMode.GPS_FALLBACK,
+    isServiceRunning = true,
+)
+
+@Preview(name = "Pelacak Langkah • Idle (ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun StepTrackerIdlePreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         StepTrackerScreenContent(
             liveState = StepTrackerLiveState(status = StepTrackingStatus.IDLE),
-            dailyProgress = DailyStepProgress(
-                dateKey = "2026-11-24",
-                totalSteps = 2_450,
-                targetSteps = 6_000,
-            ),
+            dailyProgress = PreviewStepDailyProgress,
             userLocation = DefaultStepTrackerCoordinate,
             userName = "Andi",
             userPhotoUrl = null,
@@ -1154,31 +1228,38 @@ private fun StepTrackerIdlePreview() {
     }
 }
 
-@Preview(name = "Pelacak Langkah • Aktif", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Step Tracker • Idle (EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun StepTrackerIdleEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        StepTrackerScreenContent(
+            liveState = StepTrackerLiveState(status = StepTrackingStatus.IDLE),
+            dailyProgress = PreviewStepDailyProgress,
+            userLocation = DefaultStepTrackerCoordinate,
+            userName = "Andi",
+            userPhotoUrl = null,
+            followUser = true,
+            recenterSignal = 0,
+            showLocationDeniedBanner = false,
+            onUserPanDetected = {},
+            onBackClick = {},
+            onOpenHistoryClick = {},
+            onMyLocationClick = {},
+            onRequestLocationBannerClick = {},
+            onStartClick = {},
+            onPauseResumeClick = {},
+            onStopClick = {},
+        )
+    }
+}
+
+@Preview(name = "Pelacak Langkah • Aktif (ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun StepTrackerTrackingPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         StepTrackerScreenContent(
-            liveState = StepTrackerLiveState(
-                status = StepTrackingStatus.TRACKING,
-                durationSeconds = 845L,
-                steps = 1_840,
-                distanceMeters = 1_380.0,
-                paceSecPerKm = 612.0,
-                caloriesKcal = 83,
-                routePoints = listOf(
-                    StepPoint(3.5612, 98.6554, 1_000L),
-                    StepPoint(3.5625, 98.6567, 5_000L),
-                ),
-                currentLocation = DefaultStepTrackerCoordinate,
-                stepSource = StepSourceMode.PEDOMETER,
-                isServiceRunning = true,
-            ),
-            dailyProgress = DailyStepProgress(
-                dateKey = "2026-11-24",
-                totalSteps = 2_450,
-                targetSteps = 6_000,
-            ),
+            liveState = PreviewTrackingLiveState,
+            dailyProgress = PreviewStepDailyProgress,
             userLocation = DefaultStepTrackerCoordinate,
             userName = "Andi",
             userPhotoUrl = null,
@@ -1197,26 +1278,66 @@ private fun StepTrackerTrackingPreview() {
     }
 }
 
-@Preview(name = "Pelacak Langkah • Dijeda (Fallback GPS)", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Step Tracker • Tracking (EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun StepTrackerTrackingEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        StepTrackerScreenContent(
+            liveState = PreviewTrackingLiveState,
+            dailyProgress = PreviewStepDailyProgress,
+            userLocation = DefaultStepTrackerCoordinate,
+            userName = "Andi",
+            userPhotoUrl = null,
+            followUser = true,
+            recenterSignal = 0,
+            showLocationDeniedBanner = false,
+            onUserPanDetected = {},
+            onBackClick = {},
+            onOpenHistoryClick = {},
+            onMyLocationClick = {},
+            onRequestLocationBannerClick = {},
+            onStartClick = {},
+            onPauseResumeClick = {},
+            onStopClick = {},
+        )
+    }
+}
+
+@Preview(name = "Pelacak Langkah • Dijeda (Fallback GPS - ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun StepTrackerPausedPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         StepTrackerScreenContent(
-            liveState = StepTrackerLiveState(
-                status = StepTrackingStatus.PAUSED,
-                durationSeconds = 420L,
-                steps = 960,
-                distanceMeters = 720.0,
-                paceSecPerKm = 583.0,
-                caloriesKcal = 43,
-                routePoints = listOf(
-                    StepPoint(3.5612, 98.6554, 1_000L),
-                    StepPoint(3.5625, 98.6567, 5_000L),
-                ),
-                currentLocation = DefaultStepTrackerCoordinate,
-                stepSource = StepSourceMode.GPS_FALLBACK,
-                isServiceRunning = true,
+            liveState = PreviewPausedGpsLiveState,
+            dailyProgress = DailyStepProgress(
+                dateKey = "2026-11-24",
+                totalSteps = 1_200,
+                targetSteps = 6_000,
             ),
+            userLocation = DefaultStepTrackerCoordinate,
+            userName = "Andi",
+            userPhotoUrl = null,
+            followUser = false,
+            recenterSignal = 0,
+            showLocationDeniedBanner = true,
+            onUserPanDetected = {},
+            onBackClick = {},
+            onOpenHistoryClick = {},
+            onMyLocationClick = {},
+            onRequestLocationBannerClick = {},
+            onStartClick = {},
+            onPauseResumeClick = {},
+            onStopClick = {},
+        )
+    }
+}
+
+@Preview(name = "Step Tracker • Paused (GPS Fallback - EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun StepTrackerPausedEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        StepTrackerScreenContent(
+            liveState = PreviewPausedGpsLiveState,
             dailyProgress = DailyStepProgress(
                 dateKey = "2026-11-24",
                 totalSteps = 1_200,

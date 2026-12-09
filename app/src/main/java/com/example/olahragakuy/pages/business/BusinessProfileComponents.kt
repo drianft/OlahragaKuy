@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +60,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.business
+import com.example.olahragakuy.ui.i18n.common
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -90,12 +97,26 @@ fun BusinessAccountSwitchCard(
 ) {
     if (isAdminRole(currentRole)) return
 
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
     val isBusiness = isBusinessRole(currentRole)
-    val title = if (isBusiness) "Kembali ke Akun Biasa" else "Beralih ke Akun Bisnis"
-    val subtitle = if (isBusiness) {
-        "Fitur kelola venue disembunyikan, namun data venue & riwayat tetap aman tersimpan."
+    val title = if (isBusiness) {
+        strings.business.switchToRegularTitle
     } else {
-        "Kelola & ajukan lokasi olahraga milik Anda agar tampil di peta."
+        strings.business.switchToBusinessTitle
+    }
+    val subtitle = if (isBusiness) {
+        if (language == AppLanguage.EN) {
+            "Venue management tools will be hidden, while your venue data and history remain safely saved."
+        } else {
+            "Fitur kelola venue disembunyikan, namun data venue & riwayat tetap aman tersimpan."
+        }
+    } else {
+        if (language == AppLanguage.EN) {
+            "Manage and submit your sports venues to appear on the map."
+        } else {
+            "Kelola & ajukan lokasi olahraga milik Anda agar tampil di peta."
+        }
     }
     val icon = if (isBusiness) Icons.Rounded.PersonOutline else Icons.Rounded.Storefront
     val borderColor = if (isBusiness) HomeBlue else HomeOrange.copy(alpha = 0.85f)
@@ -187,6 +208,9 @@ fun BusinessRoleSwitchDialog(
     if (isAdminRole(currentRole)) return
 
     val isPreview = LocalInspectionMode.current
+    val context = LocalContext.current
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
     val switchingToBusiness = !isBusinessRole(currentRole)
     val targetRole = if (switchingToBusiness) ACCOUNT_ROLE_BUSINESS else ACCOUNT_ROLE_MEMBER
     val trimmedExistingBusinessName = initialBusinessName.trim()
@@ -253,9 +277,9 @@ fun BusinessRoleSwitchDialog(
 
                     Text(
                         text = if (switchingToBusiness) {
-                            "Beralih ke Akun Bisnis"
+                            strings.business.switchToBusinessTitle
                         } else {
-                            "Kembali ke Akun Biasa?"
+                            "${strings.business.switchToRegularTitle}?"
                         },
                         color = Color.White,
                         fontFamily = Poppins,
@@ -268,9 +292,17 @@ fun BusinessRoleSwitchDialog(
 
                     Text(
                         text = if (switchingToBusiness) {
-                            "Sebagai Akun Bisnis, Anda dapat mengajukan dan mengelola lokasi olahraga di peta OlahragaKuy. Setiap pengajuan baru maupun perubahan lokasi aktif akan melalui verifikasi Admin."
+                            if (language == AppLanguage.EN) {
+                                "As a Business Account, you can submit and manage sports venues on the OlahragaKuy map. Every new submission or edit to an active venue will go through Admin verification."
+                            } else {
+                                "Sebagai Akun Bisnis, Anda dapat mengajukan dan mengelola lokasi olahraga di peta OlahragaKuy. Setiap pengajuan baru maupun perubahan lokasi aktif akan melalui verifikasi Admin."
+                            }
                         } else {
-                            "Menu kelola venue di peta dan ringkasan bisnis di profil akan disembunyikan. Seluruh data lokasi, nama bisnis, dan riwayat pengajuan Anda tetap aman tersimpan di Firestore dan bisa diakses lagi kapan saja."
+                            if (language == AppLanguage.EN) {
+                                "Venue management on the map and the business summary on your profile will be hidden. All of your venue data, business name, and submission history stay safely saved and can be accessed again anytime."
+                            } else {
+                                "Menu kelola venue di peta dan ringkasan bisnis di profil akan disembunyikan. Seluruh data lokasi, nama bisnis, dan riwayat pengajuan Anda tetap aman tersimpan di Firestore dan bisa diakses lagi kapan saja."
+                            }
                         },
                         color = HomeText.copy(alpha = 0.88f),
                         fontFamily = Poppins,
@@ -307,7 +339,11 @@ fun BusinessRoleSwitchDialog(
                                             modifier = Modifier.size(16.dp),
                                         )
                                         Text(
-                                            text = "Nama Bisnis Terdaftar",
+                                            text = if (language == AppLanguage.EN) {
+                                                "Registered Business Name"
+                                            } else {
+                                                "Nama Bisnis Terdaftar"
+                                            },
                                             color = HomeOrange,
                                             fontFamily = Poppins,
                                             fontWeight = FontWeight.SemiBold,
@@ -322,7 +358,11 @@ fun BusinessRoleSwitchDialog(
                                         fontSize = 15.sp,
                                     )
                                     Text(
-                                        text = "Nama bisnis ini sudah terdaftar dan otomatis aktif kembali. Jika ingin mengubahnya, ajukan perubahan melalui Pengaturan Akun.",
+                                        text = if (language == AppLanguage.EN) {
+                                            "This business name is already registered and will be reactivated automatically. To change it, submit a request via Account Settings."
+                                        } else {
+                                            "Nama bisnis ini sudah terdaftar dan otomatis aktif kembali. Jika ingin mengubahnya, ajukan perubahan melalui Pengaturan Akun."
+                                        },
                                         color = HomeText.copy(alpha = 0.78f),
                                         fontFamily = Poppins,
                                         fontSize = 11.5.sp,
@@ -344,14 +384,22 @@ fun BusinessRoleSwitchDialog(
                                 isError = !errorMessage.isNullOrBlank(),
                                 label = {
                                     Text(
-                                        text = "Nama Bisnis *",
+                                        text = if (language == AppLanguage.EN) {
+                                            "Business Name *"
+                                        } else {
+                                            "Nama Bisnis *"
+                                        },
                                         fontFamily = Poppins,
                                         fontSize = 12.sp,
                                     )
                                 },
                                 placeholder = {
                                     Text(
-                                        text = "Contoh: BolaKuy Sport Club",
+                                        text = if (language == AppLanguage.EN) {
+                                            "Example: BolaKuy Sport Club"
+                                        } else {
+                                            "Contoh: BolaKuy Sport Club"
+                                        },
                                         fontFamily = Poppins,
                                         fontSize = 13.sp,
                                         color = KuyText.copy(alpha = 0.45f),
@@ -412,7 +460,11 @@ fun BusinessRoleSwitchDialog(
                                             .size(16.dp),
                                     )
                                     Text(
-                                        text = "Nama bisnis wajib diisi dan akan terkunci setelah didaftarkan. Perubahan nama selanjutnya hanya dapat dilakukan lewat persetujuan Admin.",
+                                        text = if (language == AppLanguage.EN) {
+                                            "Business name is required and will be locked once registered. Any future name changes require Admin approval."
+                                        } else {
+                                            "Nama bisnis wajib diisi dan akan terkunci setelah didaftarkan. Perubahan nama selanjutnya hanya dapat dilakukan lewat persetujuan Admin."
+                                        },
                                         color = HomeText.copy(alpha = 0.84f),
                                         fontFamily = Poppins,
                                         fontSize = 11.sp,
@@ -455,7 +507,7 @@ fun BusinessRoleSwitchDialog(
                                 .height(48.dp),
                         ) {
                             Text(
-                                text = "Batal",
+                                text = strings.common.cancel,
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 14.sp,
@@ -471,11 +523,11 @@ fun BusinessRoleSwitchDialog(
                                     val cleanName = businessNameInput.trim()
                                     when {
                                         cleanName.isEmpty() -> {
-                                            errorMessage = "Nama bisnis wajib diisi saat aktivasi Akun Bisnis pertama kali."
+                                            errorMessage = strings.business.repoFirstBusinessNameRequired
                                             return@Button
                                         }
                                         cleanName.length > BUSINESS_NAME_MAX_LENGTH -> {
-                                            errorMessage = "Nama bisnis maksimal $BUSINESS_NAME_MAX_LENGTH karakter."
+                                            errorMessage = strings.business.formatBusinessNameMaxLength(BUSINESS_NAME_MAX_LENGTH)
                                             return@Button
                                         }
                                         else -> cleanName
@@ -500,6 +552,7 @@ fun BusinessRoleSwitchDialog(
                                         isSubmitting = false
                                         errorMessage = message
                                     },
+                                    language = AppLanguageHolder.resolve(context),
                                 )
                             },
                             enabled = !isSubmitting,
@@ -522,7 +575,11 @@ fun BusinessRoleSwitchDialog(
                                 )
                             } else {
                                 Text(
-                                    text = if (switchingToBusiness) "Aktifkan" else "Lanjutkan",
+                                    text = if (switchingToBusiness) {
+                                        if (language == AppLanguage.EN) "Activate" else "Aktifkan"
+                                    } else {
+                                        strings.common.continueAction
+                                    },
                                     fontFamily = Poppins,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp,
@@ -547,6 +604,8 @@ fun BusinessNameChangeSettingsCard(
     onRequestChangeClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
     val cleanCurrentName = currentBusinessName.trim()
     val pendingRequest = latestRequest?.takeIf { it.status == BusinessNameRequestStatus.PENDING }
     val rejectedRequest = latestRequest?.takeIf { it.status == BusinessNameRequestStatus.REJECTED }
@@ -582,7 +641,7 @@ fun BusinessNameChangeSettingsCard(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Storefront,
-                    contentDescription = "Nama Bisnis",
+                    contentDescription = if (language == AppLanguage.EN) "Business Name" else "Nama Bisnis",
                     tint = HomeOrange,
                     modifier = Modifier.size(24.dp),
                 )
@@ -595,14 +654,16 @@ fun BusinessNameChangeSettingsCard(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    text = "Nama Bisnis Aktif",
+                    text = if (language == AppLanguage.EN) "Active Business Name" else "Nama Bisnis Aktif",
                     color = KuyText.copy(alpha = 0.75f),
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Medium,
                     fontSize = 11.5.sp,
                 )
                 Text(
-                    text = cleanCurrentName.ifEmpty { "Belum terdaftar" },
+                    text = cleanCurrentName.ifEmpty {
+                        if (language == AppLanguage.EN) "Not registered yet" else "Belum terdaftar"
+                    },
                     color = Color.White,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
@@ -636,7 +697,11 @@ fun BusinessNameChangeSettingsCard(
                             .size(16.dp),
                     )
                     Text(
-                        text = "Menunggu ACC Admin: ${pendingRequest.requestedBusinessName}",
+                        text = if (language == AppLanguage.EN) {
+                            "Pending Admin approval: ${pendingRequest.requestedBusinessName}"
+                        } else {
+                            "Menunggu ACC Admin: ${pendingRequest.requestedBusinessName}"
+                        },
                         color = StatusPendingAmber,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Medium,
@@ -669,7 +734,11 @@ fun BusinessNameChangeSettingsCard(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Pengajuan ubah ke \"${rejectedRequest.requestedBusinessName}\" ditolak",
+                            text = if (language == AppLanguage.EN) {
+                                "Request to change to \"${rejectedRequest.requestedBusinessName}\" was rejected"
+                            } else {
+                                "Pengajuan ubah ke \"${rejectedRequest.requestedBusinessName}\" ditolak"
+                            },
                             color = StatusRejectedRed,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.SemiBold,
@@ -678,7 +747,11 @@ fun BusinessNameChangeSettingsCard(
                         )
                         if (rejectedRequest.rejectionReason.isNotBlank()) {
                             Text(
-                                text = "Alasan: ${rejectedRequest.rejectionReason}",
+                                text = if (language == AppLanguage.EN) {
+                                    "Reason: ${rejectedRequest.rejectionReason}"
+                                } else {
+                                    "Alasan: ${rejectedRequest.rejectionReason}"
+                                },
                                 color = HomeText.copy(alpha = 0.85f),
                                 fontFamily = Poppins,
                                 fontSize = 11.5.sp,
@@ -712,7 +785,7 @@ fun BusinessNameChangeSettingsCard(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                text = "Ajukan Ubah Nama Bisnis",
+                text = strings.business.requestBusinessNameChangeButton,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.5.sp,
@@ -733,6 +806,9 @@ fun BusinessNameChangeRequestDialog(
     onSubmitted: () -> Unit,
 ) {
     val isPreview = LocalInspectionMode.current
+    val context = LocalContext.current
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
     val cleanCurrentName = currentBusinessName.trim()
 
     var requestedNameInput by rememberSaveable(cleanCurrentName) { mutableStateOf("") }
@@ -765,7 +841,7 @@ fun BusinessNameChangeRequestDialog(
                         .padding(horizontal = 22.dp, vertical = 22.dp),
                 ) {
                     Text(
-                        text = "Ajukan Ubah Nama Bisnis",
+                        text = strings.business.requestBusinessNameChangeButton,
                         color = Color.White,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Bold,
@@ -775,7 +851,11 @@ fun BusinessNameChangeRequestDialog(
                     Spacer(Modifier.height(6.dp))
 
                     Text(
-                        text = "Perubahan nama bisnis memerlukan persetujuan Admin. Setelah disetujui, nama pemilik pada seluruh venue Anda akan ikut diperbarui.",
+                        text = if (language == AppLanguage.EN) {
+                            "Changing your business name requires Admin approval. Once approved, the owner name across all of your venues will be updated automatically."
+                        } else {
+                            "Perubahan nama bisnis memerlukan persetujuan Admin. Setelah disetujui, nama pemilik pada seluruh venue Anda akan ikut diperbarui."
+                        },
                         color = HomeText.copy(alpha = 0.84f),
                         fontFamily = Poppins,
                         fontSize = 12.5.sp,
@@ -797,7 +877,11 @@ fun BusinessNameChangeRequestDialog(
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(
-                                text = "Nama Bisnis Saat Ini",
+                                text = if (language == AppLanguage.EN) {
+                                    "Current Business Name"
+                                } else {
+                                    "Nama Bisnis Saat Ini"
+                                },
                                 color = KuyText.copy(alpha = 0.65f),
                                 fontFamily = Poppins,
                                 fontSize = 11.sp,
@@ -828,14 +912,22 @@ fun BusinessNameChangeRequestDialog(
                         isError = !requestedNameError.isNullOrBlank(),
                         label = {
                             Text(
-                                text = "Nama Bisnis Baru *",
+                                text = if (language == AppLanguage.EN) {
+                                    "New Business Name *"
+                                } else {
+                                    "Nama Bisnis Baru *"
+                                },
                                 fontFamily = Poppins,
                                 fontSize = 12.sp,
                             )
                         },
                         placeholder = {
                             Text(
-                                text = "Contoh: Arena BolaKuy Medan",
+                                text = if (language == AppLanguage.EN) {
+                                    "Example: Arena BolaKuy Medan"
+                                } else {
+                                    "Contoh: Arena BolaKuy Medan"
+                                },
                                 fontFamily = Poppins,
                                 fontSize = 13.sp,
                                 color = KuyText.copy(alpha = 0.45f),
@@ -899,14 +991,22 @@ fun BusinessNameChangeRequestDialog(
                         isError = !reasonError.isNullOrBlank(),
                         label = {
                             Text(
-                                text = "Alasan Perubahan (Opsional)",
+                                text = if (language == AppLanguage.EN) {
+                                    "Reason for Change (Optional)"
+                                } else {
+                                    "Alasan Perubahan (Opsional)"
+                                },
                                 fontFamily = Poppins,
                                 fontSize = 12.sp,
                             )
                         },
                         placeholder = {
                             Text(
-                                text = "Contoh: Rebranding nama usaha resmi",
+                                text = if (language == AppLanguage.EN) {
+                                    "Example: Official business rebranding"
+                                } else {
+                                    "Contoh: Rebranding nama usaha resmi"
+                                },
                                 fontFamily = Poppins,
                                 fontSize = 13.sp,
                                 color = KuyText.copy(alpha = 0.45f),
@@ -981,7 +1081,7 @@ fun BusinessNameChangeRequestDialog(
                                 .height(46.dp),
                         ) {
                             Text(
-                                text = "Batal",
+                                text = strings.common.cancel,
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.5.sp,
@@ -995,6 +1095,7 @@ fun BusinessNameChangeRequestDialog(
                                     currentName = cleanCurrentName,
                                     requestedName = requestedNameInput,
                                     reason = reasonInput,
+                                    language = language,
                                 )
                                 requestedNameError = validation.requestedNameError
                                 reasonError = validation.reasonError
@@ -1019,6 +1120,7 @@ fun BusinessNameChangeRequestDialog(
                                         isSubmitting = false
                                         submitError = message
                                     },
+                                    language = AppLanguageHolder.resolve(context),
                                 )
                             },
                             enabled = !isSubmitting,
@@ -1041,7 +1143,7 @@ fun BusinessNameChangeRequestDialog(
                                 )
                             } else {
                                 Text(
-                                    text = "Kirim",
+                                    text = strings.common.send,
                                     fontFamily = Poppins,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.5.sp,
@@ -1064,6 +1166,7 @@ fun BusinessAccountBadge(
     modifier: Modifier = Modifier,
     businessName: String = "",
 ) {
+    val strings = LocalAppStrings.current
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1081,12 +1184,12 @@ fun BusinessAccountBadge(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Verified,
-                    contentDescription = "Business Account",
+                    contentDescription = strings.business.businessAccountBadge,
                     tint = HomeOrange,
                     modifier = Modifier.size(15.dp),
                 )
                 Text(
-                    text = "Business Account",
+                    text = strings.business.businessAccountBadge,
                     color = HomeOrange,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
@@ -1112,7 +1215,7 @@ fun BusinessAccountBadge(
 
 /**
  * Kartu ringkasan status venue milik akun bisnis (*Aktif*, *Menunggu ACC*, *Ditolak*)
- * beserta tombol pintas menuju halaman `Venue Settings`.
+ * beserta tombol pintas menuju halaman `Pengaturan Lokasi` / `Venue Settings`.
  */
 @Composable
 fun BusinessVenueSummaryCard(
@@ -1121,6 +1224,8 @@ fun BusinessVenueSummaryCard(
     modifier: Modifier = Modifier,
     isLoading: Boolean = false,
 ) {
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -1149,7 +1254,11 @@ fun BusinessVenueSummaryCard(
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
-                        text = "Ringkasan Lokasi Bisnis",
+                        text = if (language == AppLanguage.EN) {
+                            "Business Venue Summary"
+                        } else {
+                            "Ringkasan Lokasi Bisnis"
+                        },
                         color = Color.White,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.SemiBold,
@@ -1171,19 +1280,23 @@ fun BusinessVenueSummaryCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 BusinessVenueMetricPill(
-                    label = "Aktif",
+                    label = strings.business.activeSummaryLabel,
                     count = summary.activeCount,
                     accentColor = StatusActiveGreen,
                     modifier = Modifier.weight(1f),
                 )
                 BusinessVenueMetricPill(
-                    label = "Menunggu ACC",
+                    label = if (language == AppLanguage.EN) {
+                        "Pending"
+                    } else {
+                        strings.business.pendingSummaryLabel
+                    },
                     count = summary.pendingCount,
                     accentColor = StatusPendingAmber,
                     modifier = Modifier.weight(1f),
                 )
                 BusinessVenueMetricPill(
-                    label = "Ditolak",
+                    label = strings.business.rejectedSummaryLabel,
                     count = summary.rejectedCount,
                     accentColor = StatusRejectedRed,
                     modifier = Modifier.weight(1f),
@@ -1209,7 +1322,7 @@ fun BusinessVenueSummaryCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Venue Settings",
+                    text = strings.business.venueSettingsTitle,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp,
@@ -1255,10 +1368,10 @@ private fun BusinessVenueMetricPill(
     }
 }
 
-@Preview(name = "Switch Card - User & Business", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Switch Card - ID", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun BusinessAccountSwitchCardPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         Column(
             modifier = Modifier
                 .background(HomeNavy)
@@ -1277,10 +1390,32 @@ private fun BusinessAccountSwitchCardPreview() {
     }
 }
 
-@Preview(name = "Badge & Summary Card", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Switch Card - EN", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun BusinessAccountSwitchCardEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        Column(
+            modifier = Modifier
+                .background(HomeNavy)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            BusinessAccountSwitchCard(
+                currentRole = ACCOUNT_ROLE_MEMBER,
+                onClick = {},
+            )
+            BusinessAccountSwitchCard(
+                currentRole = ACCOUNT_ROLE_BUSINESS,
+                onClick = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "Badge & Summary Card - ID", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun BusinessBadgeAndSummaryPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         Column(
             modifier = Modifier
                 .background(HomeNavy)
@@ -1297,10 +1432,30 @@ private fun BusinessBadgeAndSummaryPreview() {
     }
 }
 
-@Preview(name = "Dialog Beralih ke Bisnis (Baru)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Badge & Summary Card - EN", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun BusinessBadgeAndSummaryEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        Column(
+            modifier = Modifier
+                .background(HomeNavy)
+                .padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            BusinessAccountBadge(businessName = "BolaKuy Sport Club")
+            BusinessVenueSummaryCard(
+                summary = summarizeBusinessVenues(SampleBusinessVenues),
+                onOpenVenueSettings = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "Dialog Beralih ke Bisnis (Baru) - ID", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun BusinessRoleSwitchToBusinessDialogPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         Box(modifier = Modifier.background(HomeNavy)) {
             BusinessRoleSwitchDialog(
                 currentRole = ACCOUNT_ROLE_MEMBER,
@@ -1312,10 +1467,25 @@ private fun BusinessRoleSwitchToBusinessDialogPreview() {
     }
 }
 
-@Preview(name = "Dialog Beralih ke Bisnis (Terkunci)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Switch to Business Dialog (New) - EN", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun BusinessRoleSwitchToBusinessDialogEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        Box(modifier = Modifier.background(HomeNavy)) {
+            BusinessRoleSwitchDialog(
+                currentRole = ACCOUNT_ROLE_MEMBER,
+                initialBusinessName = "",
+                onDismiss = {},
+                onSwitched = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "Dialog Beralih ke Bisnis (Terkunci) - ID", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun BusinessRoleSwitchToBusinessLockedDialogPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         Box(modifier = Modifier.background(HomeNavy)) {
             BusinessRoleSwitchDialog(
                 currentRole = ACCOUNT_ROLE_MEMBER,
@@ -1327,10 +1497,10 @@ private fun BusinessRoleSwitchToBusinessLockedDialogPreview() {
     }
 }
 
-@Preview(name = "Dialog Kembali ke Biasa", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Dialog Kembali ke Biasa - ID", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun BusinessRoleSwitchToRegularDialogPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         Box(modifier = Modifier.background(HomeNavy)) {
             BusinessRoleSwitchDialog(
                 currentRole = ACCOUNT_ROLE_BUSINESS,
@@ -1342,10 +1512,10 @@ private fun BusinessRoleSwitchToRegularDialogPreview() {
     }
 }
 
-@Preview(name = "Kartu Ubah Nama Bisnis (Normal, Pending, Rejected)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Kartu Ubah Nama Bisnis - ID", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun BusinessNameChangeSettingsCardsPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         Column(
             modifier = Modifier
                 .background(HomeNavy)
@@ -1386,10 +1556,68 @@ private fun BusinessNameChangeSettingsCardsPreview() {
     }
 }
 
-@Preview(name = "Dialog Ajukan Ubah Nama Bisnis", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Business Name Change Cards - EN", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun BusinessNameChangeSettingsCardsEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        Column(
+            modifier = Modifier
+                .background(HomeNavy)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            BusinessNameChangeSettingsCard(
+                currentBusinessName = "BolaKuy Sport Club",
+                latestRequest = null,
+                onRequestChangeClick = {},
+            )
+            BusinessNameChangeSettingsCard(
+                currentBusinessName = "BolaKuy Sport Club",
+                latestRequest = BusinessNameChangeRequest(
+                    id = "req_pending",
+                    userId = "uid_1",
+                    userDisplayName = "Budi Santoso",
+                    currentBusinessName = "BolaKuy Sport Club",
+                    requestedBusinessName = "BolaKuy Arena Medan",
+                    status = BusinessNameRequestStatus.PENDING,
+                ),
+                onRequestChangeClick = {},
+            )
+            BusinessNameChangeSettingsCard(
+                currentBusinessName = "BolaKuy Sport Club",
+                latestRequest = BusinessNameChangeRequest(
+                    id = "req_rejected",
+                    userId = "uid_1",
+                    userDisplayName = "Budi Santoso",
+                    currentBusinessName = "BolaKuy Sport Club",
+                    requestedBusinessName = "Super Sport 999",
+                    status = BusinessNameRequestStatus.REJECTED,
+                    rejectionReason = "Name is too generic, please include the venue or official club name.",
+                ),
+                onRequestChangeClick = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "Dialog Ajukan Ubah Nama Bisnis - ID", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun BusinessNameChangeRequestDialogPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        Box(modifier = Modifier.background(HomeNavy)) {
+            BusinessNameChangeRequestDialog(
+                currentBusinessName = "BolaKuy Sport Club",
+                onDismiss = {},
+                onSubmitted = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "Business Name Change Request Dialog - EN", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun BusinessNameChangeRequestDialogEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
         Box(modifier = Modifier.background(HomeNavy)) {
             BusinessNameChangeRequestDialog(
                 currentBusinessName = "BolaKuy Sport Club",

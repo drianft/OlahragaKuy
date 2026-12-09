@@ -75,6 +75,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.common
+import com.example.olahragakuy.ui.i18n.stepTracker
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -106,6 +111,10 @@ fun StepExitConfirmationDialog(
     onContinueInBackground: () -> Unit,
     onStopAndSave: () -> Unit,
 ) {
+    val appStrings = LocalAppStrings.current
+    val strings = appStrings.stepTracker
+    val common = appStrings.common
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = StepCardBg,
@@ -115,9 +124,9 @@ fun StepExitConfirmationDialog(
         title = {
             Text(
                 text = if (isForegroundServiceRunning) {
-                    "Sesi Sedang Berjalan"
+                    strings.exitDialogRunningTitle
                 } else {
-                    "Hentikan Sesi Langkah?"
+                    strings.exitDialogFallbackTitle
                 },
                 fontFamily = Poppins,
                 fontWeight = FontWeight.Bold,
@@ -128,9 +137,9 @@ fun StepExitConfirmationDialog(
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text(
                     text = if (isForegroundServiceRunning) {
-                        "Pelacakan langkah masih aktif di latar belakang. Kamu bisa keluar layar tanpa menghentikan sesi, atau hentikan dan simpan progres sekarang."
+                        strings.exitDialogRunningMessage
                     } else {
-                        "Pelacakan berjalan di layar tanpa izin lokasi. Keluar sekarang akan menghentikan sesi. Hentikan dan simpan progres kamu?"
+                        strings.exitDialogFallbackMessage
                     },
                     fontFamily = Poppins,
                     fontSize = 13.sp,
@@ -155,10 +164,12 @@ fun StepExitConfirmationDialog(
                             ),
                         ) {
                             Text(
-                                text = "Lanjutkan di Latar Belakang",
+                                text = strings.continueInBackgroundButton,
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
 
@@ -175,10 +186,12 @@ fun StepExitConfirmationDialog(
                             ),
                         ) {
                             Text(
-                                text = "Hentikan & Simpan",
+                                text = strings.stopAndSaveButton,
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     } else {
@@ -194,10 +207,12 @@ fun StepExitConfirmationDialog(
                             ),
                         ) {
                             Text(
-                                text = "Hentikan & Simpan",
+                                text = strings.stopAndSaveButton,
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -207,7 +222,7 @@ fun StepExitConfirmationDialog(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            text = "Batal",
+                            text = common.cancel,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.Medium,
                             fontSize = 13.sp,
@@ -268,6 +283,11 @@ internal fun StepSessionSummaryContent(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val appStrings = LocalAppStrings.current
+    val strings = appStrings.stepTracker
+    val common = appStrings.common
+    val language = LocalAppLanguage.current
+
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -279,14 +299,14 @@ internal fun StepSessionSummaryContent(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Ringkasan Aktivitas",
+                    text = strings.sessionSummaryTitle,
                     color = HomeText,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
                     fontSize = 19.sp,
                 )
                 Text(
-                    text = formatSessionDateIndonesian(record.startedAtMillis),
+                    text = formatSessionDate(record.startedAtMillis, language = language),
                     color = StepMutedText,
                     fontFamily = Poppins,
                     fontSize = 12.sp,
@@ -299,9 +319,9 @@ internal fun StepSessionSummaryContent(
             ) {
                 Text(
                     text = if (record.stepSource == StepSourceMode.GPS_FALLBACK) {
-                        "Estimasi GPS"
+                        strings.sourceGpsEstimate
                     } else {
-                        "Sensor Langkah"
+                        strings.sourceStepSensor
                     },
                     color = HomeOrange,
                     fontFamily = Poppins,
@@ -318,13 +338,13 @@ internal fun StepSessionSummaryContent(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             ShareStyleOptionChip(
-                label = "Kartu Gelap",
+                label = strings.styleDarkCard,
                 selected = selectedStyle == ShareCardStyle.DARK_NAVY,
                 onClick = { onStyleSelected(ShareCardStyle.DARK_NAVY) },
                 modifier = Modifier.weight(1f),
             )
             ShareStyleOptionChip(
-                label = "Stiker Transparan",
+                label = strings.styleTransparentSticker,
                 selected = selectedStyle == ShareCardStyle.TRANSPARENT_STICKER,
                 onClick = { onStyleSelected(ShareCardStyle.TRANSPARENT_STICKER) },
                 modifier = Modifier.weight(1f),
@@ -340,7 +360,7 @@ internal fun StepSessionSummaryContent(
 
         if (selectedStyle == ShareCardStyle.TRANSPARENT_STICKER) {
             Text(
-                text = "Latar kotak-kotak hanya penanda area transparan — PNG hasil ekspor bebas latar dan siap ditempel di IG Story.",
+                text = strings.transparentStickerHint,
                 color = StepMutedText,
                 fontFamily = Poppins,
                 fontSize = 11.sp,
@@ -366,14 +386,14 @@ internal fun StepSessionSummaryContent(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
                     SummaryMetricTile(
-                        label = "Langkah",
-                        value = formatStepCount(record.steps),
+                        label = strings.metricStepsLabel,
+                        value = formatStepCount(record.steps, language = language),
                         accent = true,
                         modifier = Modifier.weight(1f),
                     )
                     SummaryMetricTile(
-                        label = "Jarak",
-                        value = formatDistance(record.distanceMeters),
+                        label = strings.metricDistanceLabel,
+                        value = formatDistance(record.distanceMeters, language = language),
                         accent = false,
                         modifier = Modifier.weight(1f),
                     )
@@ -386,22 +406,22 @@ internal fun StepSessionSummaryContent(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
                     SummaryMetricTile(
-                        label = "Waktu",
+                        label = strings.metricTimeLabel,
                         value = formatDuration(record.durationSeconds),
                         accent = false,
                         compact = true,
                         modifier = Modifier.weight(1f),
                     )
                     SummaryMetricTile(
-                        label = "Pace",
-                        value = "${formatPace(record.paceSecPerKm)}/km",
+                        label = strings.metricPaceLabel,
+                        value = strings.formatPaceWithUnit(formatPace(record.paceSecPerKm)),
                         accent = false,
                         compact = true,
                         modifier = Modifier.weight(1f),
                     )
                     SummaryMetricTile(
-                        label = "Kalori",
-                        value = "${record.caloriesKcal} kkal",
+                        label = strings.metricCaloriesLabel,
+                        value = strings.formatCaloriesValue(record.caloriesKcal),
                         accent = false,
                         compact = true,
                         modifier = Modifier.weight(1f),
@@ -433,7 +453,7 @@ internal fun StepSessionSummaryContent(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Bagikan Aktivitas",
+                    text = strings.shareActivityButton,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 15.sp,
@@ -453,7 +473,7 @@ internal fun StepSessionSummaryContent(
                 ),
             ) {
                 Text(
-                    text = "Selesai",
+                    text = common.done,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
@@ -480,13 +500,20 @@ private fun ShareStyleOptionChip(
             color = if (selected) KuyOrange else HomeBlue,
         ),
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 8.dp),
+        ) {
             Text(
                 text = label,
                 color = if (selected) KuyOrange else HomeText.copy(alpha = 0.85f),
                 fontFamily = Poppins,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -498,6 +525,8 @@ private fun StepSharePreviewCard(
     style: ShareCardStyle,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current.stepTracker
+    val language = LocalAppLanguage.current
     val isTransparent = style == ShareCardStyle.TRANSPARENT_STICKER
     val normalizedPoints = remember(record.routePoints) {
         normalizeRouteToCanvas(record.routePoints, paddingFraction = 0.14f)
@@ -555,7 +584,7 @@ private fun StepSharePreviewCard(
                     )
                 }
                 Text(
-                    text = "Tanpa Peta Dasar",
+                    text = strings.noBaseMapBadge,
                     color = if (isTransparent) Color.White.copy(alpha = 0.9f) else StepMutedText,
                     fontFamily = Poppins,
                     fontSize = 10.sp,
@@ -650,18 +679,24 @@ private fun StepSharePreviewCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "${formatDistance(record.distanceMeters)} • ${formatStepCount(record.steps)} langkah",
+                    text = "${formatDistance(record.distanceMeters, language = language)} • ${strings.formatStepsWithUnit(formatStepCount(record.steps, language = language))}",
                     color = Color.White,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "${formatDuration(record.durationSeconds)} • ${formatPace(record.paceSecPerKm)}/km",
+                    text = "${formatDuration(record.durationSeconds)} • ${strings.formatPaceWithUnit(formatPace(record.paceSecPerKm))}",
                     color = KuyOrange,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -737,6 +772,9 @@ fun StepHistoryAndDailySheet(
     onDeleteSession: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val appStrings = LocalAppStrings.current
+    val strings = appStrings.stepTracker
+    val common = appStrings.common
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showTargetEditor by rememberSaveable { mutableStateOf(false) }
     var pendingDeleteSessionId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -749,69 +787,18 @@ fun StepHistoryAndDailySheet(
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = { BottomSheetDefaults.DragHandle(color = HomeBlue) },
     ) {
-        Column(
+        StepHistoryAndDailyContent(
+            dailyProgress = dailyProgress,
+            sessions = sessions,
+            onEditTargetClick = { showTargetEditor = true },
+            onSessionClick = onSessionClick,
+            onDeleteClick = { pendingDeleteSessionId = it },
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Text(
-                text = "Langkah Hari Ini & Riwayat",
-                color = HomeText,
-                fontFamily = Poppins,
-                fontWeight = FontWeight.Bold,
-                fontSize = 19.sp,
-            )
-
-            // Kartu Progres Harian.
-            DailyStepProgressCard(
-                progress = dailyProgress,
-                onEditTargetClick = { showTargetEditor = true },
-            )
-
-            // Header Riwayat.
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Riwayat Sesi",
-                    color = HomeText,
-                    fontFamily = Poppins,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.sp,
-                )
-                Text(
-                    text = "${sessions.size} sesi tersimpan",
-                    color = StepMutedText,
-                    fontFamily = Poppins,
-                    fontSize = 11.sp,
-                )
-            }
-
-            if (sessions.isEmpty()) {
-                StepHistoryEmptyState()
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 340.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 4.dp),
-                ) {
-                    items(sessions, key = { it.id }) { session ->
-                        StepHistorySessionCard(
-                            session = session,
-                            onClick = { onSessionClick(session) },
-                            onDeleteClick = { pendingDeleteSessionId = session.id },
-                        )
-                    }
-                }
-            }
-        }
+        )
     }
 
     if (showTargetEditor) {
@@ -834,7 +821,7 @@ fun StepHistoryAndDailySheet(
             shape = RoundedCornerShape(20.dp),
             title = {
                 Text(
-                    text = "Hapus Riwayat Sesi?",
+                    text = strings.deleteSessionDialogTitle,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
                     fontSize = 17.sp,
@@ -842,7 +829,7 @@ fun StepHistoryAndDailySheet(
             },
             text = {
                 Text(
-                    text = "Riwayat sesi yang dihapus tidak dapat dikembalikan.",
+                    text = strings.deleteSessionDialogMessage,
                     fontFamily = Poppins,
                     fontSize = 13.sp,
                 )
@@ -855,7 +842,7 @@ fun StepHistoryAndDailySheet(
                     },
                 ) {
                     Text(
-                        text = "Hapus",
+                        text = common.delete,
                         color = KuyError,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.SemiBold,
@@ -865,7 +852,7 @@ fun StepHistoryAndDailySheet(
             dismissButton = {
                 TextButton(onClick = { pendingDeleteSessionId = null }) {
                     Text(
-                        text = "Batal",
+                        text = common.cancel,
                         color = StepMutedText,
                         fontFamily = Poppins,
                     )
@@ -876,10 +863,84 @@ fun StepHistoryAndDailySheet(
 }
 
 @Composable
+internal fun StepHistoryAndDailyContent(
+    dailyProgress: DailyStepProgress,
+    sessions: List<StepSessionRecord>,
+    onEditTargetClick: () -> Unit,
+    onSessionClick: (StepSessionRecord) -> Unit,
+    onDeleteClick: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val strings = LocalAppStrings.current.stepTracker
+
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text(
+            text = strings.todayStepsAndHistoryTitle,
+            color = HomeText,
+            fontFamily = Poppins,
+            fontWeight = FontWeight.Bold,
+            fontSize = 19.sp,
+        )
+
+        // Kartu Progres Harian.
+        DailyStepProgressCard(
+            progress = dailyProgress,
+            onEditTargetClick = onEditTargetClick,
+        )
+
+        // Header Riwayat.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = strings.sessionHistoryTitle,
+                color = HomeText,
+                fontFamily = Poppins,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 15.sp,
+            )
+            Text(
+                text = strings.formatSavedSessionsCount(sessions.size),
+                color = StepMutedText,
+                fontFamily = Poppins,
+                fontSize = 11.sp,
+            )
+        }
+
+        if (sessions.isEmpty()) {
+            StepHistoryEmptyState()
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 340.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 4.dp),
+            ) {
+                items(sessions, key = { it.id }) { session ->
+                    StepHistorySessionCard(
+                        session = session,
+                        onClick = { onSessionClick(session) },
+                        onDeleteClick = { onDeleteClick(session.id) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun DailyStepProgressCard(
     progress: DailyStepProgress,
     onEditTargetClick: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current.stepTracker
+    val language = LocalAppLanguage.current
     val fraction = calculateDailyStepFraction(progress)
     val percent = calculateDailyStepPercent(progress)
 
@@ -920,13 +981,15 @@ private fun DailyStepProgressCard(
                     }
                     Column {
                         Text(
-                            text = "Target Harian",
+                            text = strings.dailyTargetLabel,
                             color = StepMutedText,
                             fontFamily = Poppins,
                             fontSize = 11.sp,
                         )
                         Text(
-                            text = "${formatStepCount(progress.targetSteps)} langkah",
+                            text = strings.formatStepsWithUnit(
+                                formatStepCount(progress.targetSteps, language = language),
+                            ),
                             color = HomeText,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.SemiBold,
@@ -948,12 +1011,12 @@ private fun DailyStepProgressCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Edit,
-                            contentDescription = "Ubah target harian",
+                            contentDescription = strings.editDailyTargetContentDescription,
                             tint = KuyOrange,
                             modifier = Modifier.size(14.dp),
                         )
                         Text(
-                            text = "Ubah",
+                            text = strings.editShortButton,
                             color = HomeText,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.Medium,
@@ -970,7 +1033,7 @@ private fun DailyStepProgressCard(
             ) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        text = formatStepCount(progress.totalSteps),
+                        text = formatStepCount(progress.totalSteps, language = language),
                         color = KuyOrange,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Bold,
@@ -978,7 +1041,7 @@ private fun DailyStepProgressCard(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "/ ${formatStepCount(progress.targetSteps)}",
+                        text = "/ ${formatStepCount(progress.targetSteps, language = language)}",
                         color = StepMutedText,
                         fontFamily = Poppins,
                         fontSize = 13.sp,
@@ -1005,7 +1068,7 @@ private fun DailyStepProgressCard(
             )
 
             Text(
-                text = "Otomatis di-reset setiap hari pukul 00:00",
+                text = strings.autoResetDailyHint,
                 color = StepMutedText,
                 fontFamily = Poppins,
                 fontSize = 10.sp,
@@ -1020,6 +1083,11 @@ private fun StepHistorySessionCard(
     onClick: () -> Unit,
     onDeleteClick: () -> Unit,
 ) {
+    val appStrings = LocalAppStrings.current
+    val strings = appStrings.stepTracker
+    val common = appStrings.common
+    val language = LocalAppLanguage.current
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -1041,7 +1109,7 @@ private fun StepHistorySessionCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = formatSessionDateIndonesian(session.startedAtMillis),
+                    text = formatSessionDate(session.startedAtMillis, language = language),
                     color = StepMutedText,
                     fontFamily = Poppins,
                     fontSize = 11.sp,
@@ -1052,7 +1120,7 @@ private fun StepHistorySessionCard(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = "Hapus riwayat sesi",
+                        contentDescription = strings.deleteSessionContentDescription,
                         tint = StepMutedText,
                         modifier = Modifier.size(18.dp),
                     )
@@ -1065,14 +1133,16 @@ private fun StepHistorySessionCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "${formatStepCount(session.steps)} langkah",
+                    text = strings.formatStepsWithUnit(
+                        formatStepCount(session.steps, language = language),
+                    ),
                     color = HomeText,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
                 )
                 Text(
-                    text = formatDistance(session.distanceMeters),
+                    text = formatDistance(session.distanceMeters, language = language),
                     color = KuyOrange,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
@@ -1086,7 +1156,7 @@ private fun StepHistorySessionCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "${formatDuration(session.durationSeconds)} • ${formatPace(session.paceSecPerKm)}/km • ${session.caloriesKcal} kkal",
+                    text = "${formatDuration(session.durationSeconds)} • ${strings.formatPaceWithUnit(formatPace(session.paceSecPerKm))} • ${strings.formatCaloriesValue(session.caloriesKcal)}",
                     color = StepMutedText,
                     fontFamily = Poppins,
                     fontSize = 11.sp,
@@ -1096,7 +1166,7 @@ private fun StepHistorySessionCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Bagikan",
+                    text = common.share,
                     color = HomeOrange,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
@@ -1109,6 +1179,8 @@ private fun StepHistorySessionCard(
 
 @Composable
 private fun StepHistoryEmptyState() {
+    val strings = LocalAppStrings.current.stepTracker
+
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -1129,7 +1201,7 @@ private fun StepHistoryEmptyState() {
                 modifier = Modifier.size(34.dp),
             )
             Text(
-                text = "Belum ada riwayat sesi",
+                text = strings.emptyHistoryTitle,
                 color = HomeText,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.SemiBold,
@@ -1137,7 +1209,7 @@ private fun StepHistoryEmptyState() {
                 textAlign = TextAlign.Center,
             )
             Text(
-                text = "Tekan Mulai Langkah untuk mencatat perjalanan pertamamu.",
+                text = strings.emptyHistoryDescription,
                 color = StepMutedText,
                 fontFamily = Poppins,
                 fontSize = 12.sp,
@@ -1153,6 +1225,13 @@ private fun EditDailyStepTargetDialog(
     onDismiss: () -> Unit,
     onSaveTarget: (Int) -> Unit,
 ) {
+    val appStrings = LocalAppStrings.current
+    val strings = appStrings.stepTracker
+    val common = appStrings.common
+    val language = LocalAppLanguage.current
+    val minTargetFormatted = formatStepCount(MIN_DAILY_STEP_TARGET, language = language)
+    val maxTargetFormatted = formatStepCount(MAX_DAILY_STEP_TARGET, language = language)
+
     var inputText by rememberSaveable(currentTarget) { mutableStateOf(currentTarget.toString()) }
     val parsedValue = inputText.trim().toIntOrNull()
     val isValid = parsedValue != null && parsedValue in MIN_DAILY_STEP_TARGET..MAX_DAILY_STEP_TARGET
@@ -1166,7 +1245,7 @@ private fun EditDailyStepTargetDialog(
         shape = RoundedCornerShape(22.dp),
         title = {
             Text(
-                text = "Ubah Target Langkah Harian",
+                text = strings.editTargetDialogTitle,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.Bold,
                 fontSize = 17.sp,
@@ -1175,7 +1254,10 @@ private fun EditDailyStepTargetDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Pilih preset cepat atau masukkan target antara ${formatStepCount(MIN_DAILY_STEP_TARGET)} hingga ${formatStepCount(MAX_DAILY_STEP_TARGET)} langkah.",
+                    text = strings.formatEditTargetDialogPrompt(
+                        minFormatted = minTargetFormatted,
+                        maxFormatted = maxTargetFormatted,
+                    ),
                     color = StepMutedText,
                     fontFamily = Poppins,
                     fontSize = 12.sp,
@@ -1199,12 +1281,14 @@ private fun EditDailyStepTargetDialog(
                             ),
                         ) {
                             Text(
-                                text = formatStepCount(preset),
+                                text = formatStepCount(preset, language = language),
                                 color = if (isSelected) KuyOrange else HomeText,
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 11.sp,
                                 textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(vertical = 8.dp),
                             )
                         }
@@ -1220,7 +1304,7 @@ private fun EditDailyStepTargetDialog(
                     singleLine = true,
                     label = {
                         Text(
-                            text = "Target langkah",
+                            text = strings.stepTargetInputLabel,
                             fontFamily = Poppins,
                             fontSize = 12.sp,
                         )
@@ -1229,7 +1313,10 @@ private fun EditDailyStepTargetDialog(
                     supportingText = if (inputText.isNotEmpty() && !isValid) {
                         {
                             Text(
-                                text = "Masukkan angka ${formatStepCount(MIN_DAILY_STEP_TARGET)} – ${formatStepCount(MAX_DAILY_STEP_TARGET)}",
+                                text = strings.formatStepTargetRangeError(
+                                    minFormatted = minTargetFormatted,
+                                    maxFormatted = maxTargetFormatted,
+                                ),
                                 color = KuyError,
                                 fontFamily = Poppins,
                                 fontSize = 11.sp,
@@ -1264,7 +1351,7 @@ private fun EditDailyStepTargetDialog(
                 ),
             ) {
                 Text(
-                    text = "Simpan",
+                    text = common.save,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 13.sp,
@@ -1274,7 +1361,7 @@ private fun EditDailyStepTargetDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) {
                 Text(
-                    text = "Batal",
+                    text = common.cancel,
                     color = KuyText.copy(alpha = 0.75f),
                     fontFamily = Poppins,
                 )
@@ -1283,28 +1370,49 @@ private fun EditDailyStepTargetDialog(
     )
 }
 
-@Preview(name = "Ringkasan Sesi (Kartu Gelap)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+private val PreviewStepSessionWithRoute = StepSessionRecord(
+    id = "preview-1",
+    startedAtMillis = 1_763_966_400_000L,
+    endedAtMillis = 1_763_967_600_000L,
+    durationSeconds = 1_215L,
+    steps = 2_480,
+    distanceMeters = 1_860.0,
+    paceSecPerKm = 653.0,
+    caloriesKcal = 112,
+    routePoints = listOf(
+        StepPoint(3.5610, 98.6552, 1_000L),
+        StepPoint(3.5622, 98.6561, 3_000L),
+        StepPoint(3.5630, 98.6574, 6_000L),
+        StepPoint(3.5619, 98.6580, 9_000L),
+    ),
+    stepSource = StepSourceMode.PEDOMETER,
+)
+
+private val PreviewStepSessionIndoor = StepSessionRecord(
+    id = "preview-2",
+    startedAtMillis = 1_763_966_400_000L,
+    endedAtMillis = 1_763_967_000_000L,
+    durationSeconds = 600L,
+    steps = 920,
+    distanceMeters = 0.0,
+    paceSecPerKm = null,
+    caloriesKcal = 37,
+    routePoints = emptyList(),
+    stepSource = StepSourceMode.PEDOMETER,
+)
+
+private val PreviewDailyStepProgress = DailyStepProgress(
+    dateKey = "2025-11-24",
+    totalSteps = 4_250,
+    targetSteps = 6_000,
+)
+
+@Preview(name = "Ringkasan Sesi (Kartu Gelap - ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun StepSessionSummaryDarkPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         StepSessionSummaryContent(
-            record = StepSessionRecord(
-                id = "preview-1",
-                startedAtMillis = 1_763_966_400_000L,
-                endedAtMillis = 1_763_967_600_000L,
-                durationSeconds = 1_215L,
-                steps = 2_480,
-                distanceMeters = 1_860.0,
-                paceSecPerKm = 653.0,
-                caloriesKcal = 112,
-                routePoints = listOf(
-                    StepPoint(3.5610, 98.6552, 1_000L),
-                    StepPoint(3.5622, 98.6561, 3_000L),
-                    StepPoint(3.5630, 98.6574, 6_000L),
-                    StepPoint(3.5619, 98.6580, 9_000L),
-                ),
-                stepSource = StepSourceMode.PEDOMETER,
-            ),
+            record = PreviewStepSessionWithRoute,
             selectedStyle = ShareCardStyle.DARK_NAVY,
             onStyleSelected = {},
             onShareClick = {},
@@ -1317,27 +1425,88 @@ private fun StepSessionSummaryDarkPreview() {
     }
 }
 
-@Preview(name = "Ringkasan Sesi (Stiker Transparan)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Session Summary (Dark Card - EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun StepSessionSummaryDarkEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        StepSessionSummaryContent(
+            record = PreviewStepSessionWithRoute,
+            selectedStyle = ShareCardStyle.DARK_NAVY,
+            onStyleSelected = {},
+            onShareClick = {},
+            onDismiss = {},
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(HomeNavy)
+                .padding(20.dp),
+        )
+    }
+}
+
+@Preview(name = "Ringkasan Sesi (Stiker Transparan - ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun StepSessionSummaryStickerPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         StepSessionSummaryContent(
-            record = StepSessionRecord(
-                id = "preview-2",
-                startedAtMillis = 1_763_966_400_000L,
-                endedAtMillis = 1_763_967_000_000L,
-                durationSeconds = 600L,
-                steps = 920,
-                distanceMeters = 0.0,
-                paceSecPerKm = null,
-                caloriesKcal = 37,
-                routePoints = emptyList(),
-                stepSource = StepSourceMode.PEDOMETER,
-            ),
+            record = PreviewStepSessionIndoor,
             selectedStyle = ShareCardStyle.TRANSPARENT_STICKER,
             onStyleSelected = {},
             onShareClick = {},
             onDismiss = {},
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(HomeNavy)
+                .padding(20.dp),
+        )
+    }
+}
+
+@Preview(name = "Session Summary (Transparent Sticker - EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun StepSessionSummaryStickerEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        StepSessionSummaryContent(
+            record = PreviewStepSessionIndoor,
+            selectedStyle = ShareCardStyle.TRANSPARENT_STICKER,
+            onStyleSelected = {},
+            onShareClick = {},
+            onDismiss = {},
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(HomeNavy)
+                .padding(20.dp),
+        )
+    }
+}
+
+@Preview(name = "Langkah Hari Ini & Riwayat (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun StepHistoryAndDailyIdPreview() {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        StepHistoryAndDailyContent(
+            dailyProgress = PreviewDailyStepProgress,
+            sessions = listOf(PreviewStepSessionWithRoute, PreviewStepSessionIndoor),
+            onEditTargetClick = {},
+            onSessionClick = {},
+            onDeleteClick = {},
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(HomeNavy)
+                .padding(20.dp),
+        )
+    }
+}
+
+@Preview(name = "Today's Steps & History (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun StepHistoryAndDailyEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        StepHistoryAndDailyContent(
+            dailyProgress = PreviewDailyStepProgress,
+            sessions = listOf(PreviewStepSessionWithRoute, PreviewStepSessionIndoor),
+            onEditTargetClick = {},
+            onSessionClick = {},
+            onDeleteClick = {},
             modifier = Modifier
                 .fillMaxWidth()
                 .background(HomeNavy)

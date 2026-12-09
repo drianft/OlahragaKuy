@@ -73,6 +73,12 @@ import com.example.olahragakuy.ui.components.KuyUserAvatar
 import com.example.olahragakuy.ui.components.PostMetaTagsSection
 import com.example.olahragakuy.ui.components.PostTaggedFriendsBottomSheet
 import com.example.olahragakuy.ui.components.resolvePostCaptionTypography
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.common
+import com.example.olahragakuy.ui.i18n.profile
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -95,6 +101,7 @@ internal fun toCompactProfilePostTime(
     createdAtMillis: Long = 0L,
     compactTimeLabel: String = "",
     nowMillis: Long = System.currentTimeMillis(),
+    language: AppLanguage = AppLanguage.ID,
 ): String {
     val explicitCompact = compactTimeLabel.trim()
     if (explicitCompact.isNotEmpty()) {
@@ -102,12 +109,14 @@ internal fun toCompactProfilePostTime(
             rawLabel = explicitCompact,
             createdAtMillis = 0L,
             nowMillis = nowMillis,
+            language = language,
         )
     }
     return formatCompactPostTimeFromRawLabel(
         rawLabel = rawTime,
         createdAtMillis = createdAtMillis,
         nowMillis = nowMillis,
+        language = language,
     )
 }
 
@@ -129,14 +138,17 @@ internal fun ProfileFeedContent(
     header: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
+    val profileStrings = strings.profile
+    val commonStrings = strings.common
     var postPendingDelete by remember { mutableStateOf<UserPost?>(null) }
     var postPendingEdit by remember { mutableStateOf<UserPost?>(null) }
     var editCaptionInput by remember { mutableStateOf("") }
     var infoMessage by remember { mutableStateOf<String?>(null) }
 
-    val resolvedDisplayName = remember(displayName, username) {
+    val resolvedDisplayName = remember(displayName, username, profileStrings.defaultUserName) {
         normalizeDisplayName(displayName)
-            .ifEmpty { normalizeDisplayName(username).ifEmpty { "Pengguna" } }
+            .ifEmpty { normalizeDisplayName(username).ifEmpty { profileStrings.defaultUserName } }
     }
     val resolvedHandle = remember(username, resolvedDisplayName) {
         formatUsernameHandle(
@@ -160,7 +172,7 @@ internal fun ProfileFeedContent(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "Belum ada postingan",
+                        text = profileStrings.emptyPostsMessage,
                         color = HomeText.copy(alpha = 0.6f),
                         fontFamily = Poppins,
                         fontSize = 15.sp,
@@ -184,7 +196,10 @@ internal fun ProfileFeedContent(
                         putExtra(Intent.EXTRA_TEXT, shareText)
                     }
                     context.startActivity(
-                        Intent.createChooser(shareIntent, "Bagikan postingan"),
+                        Intent.createChooser(
+                            shareIntent,
+                            AppStringsProvider.get(context).profile.sharePostChooserTitle,
+                        ),
                     )
                 }
 
@@ -205,9 +220,16 @@ internal fun ProfileFeedContent(
                         }
                     },
                     onCopyClick = {
+                        val activeProfileStrings = AppStringsProvider.get(context).profile
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        clipboard?.setPrimaryClip(ClipData.newPlainText("Caption", post.caption))
-                        Toast.makeText(context, "Caption disalin", Toast.LENGTH_SHORT).show()
+                        clipboard?.setPrimaryClip(
+                            ClipData.newPlainText(activeProfileStrings.captionLabel, post.caption),
+                        )
+                        Toast.makeText(
+                            context,
+                            activeProfileStrings.captionCopiedToast,
+                            Toast.LENGTH_SHORT,
+                        ).show()
                     },
                     onShareClick = sharePost,
                     onCommentClick = { (onCommentPost ?: onPostClick)(post) },
@@ -217,7 +239,7 @@ internal fun ProfileFeedContent(
                         if (onReportPost != null) {
                             onReportPost(post)
                         } else {
-                            infoMessage = "Terima kasih, laporan untuk postingan ini telah dicatat."
+                            infoMessage = AppStringsProvider.get(context).profile.reportRecordedFallback
                         }
                     },
                     onTaggedFriendClick = onTaggedFriendClick,
@@ -229,8 +251,8 @@ internal fun ProfileFeedContent(
     postPendingDelete?.let { target ->
         AlertDialog(
             onDismissRequest = { postPendingDelete = null },
-            title = { Text("Hapus Postingan?") },
-            text = { Text("Postingan ini akan dihapus secara permanen dan tidak dapat dikembalikan.") },
+            title = { Text(profileStrings.deletePostDialogTitle) },
+            text = { Text(profileStrings.deletePostDialogMessage) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -238,12 +260,12 @@ internal fun ProfileFeedContent(
                         onDeletePost?.invoke(target)
                     },
                 ) {
-                    Text("Hapus", color = RedLogout, fontWeight = FontWeight.Bold)
+                    Text(commonStrings.delete, color = RedLogout, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { postPendingDelete = null }) {
-                    Text("Batal")
+                    Text(commonStrings.cancel)
                 }
             },
         )
@@ -252,12 +274,12 @@ internal fun ProfileFeedContent(
     postPendingEdit?.let { target ->
         AlertDialog(
             onDismissRequest = { postPendingEdit = null },
-            title = { Text("Edit Caption") },
+            title = { Text(profileStrings.menuEditCaption) },
             text = {
                 OutlinedTextField(
                     value = editCaptionInput,
                     onValueChange = { editCaptionInput = it },
-                    label = { Text("Caption") },
+                    label = { Text(profileStrings.captionLabel) },
                     singleLine = false,
                     maxLines = 5,
                     modifier = Modifier.fillMaxWidth(),
@@ -272,12 +294,12 @@ internal fun ProfileFeedContent(
                         onEditPost?.invoke(target, updated)
                     },
                 ) {
-                    Text("Simpan", color = OrangeBright, fontWeight = FontWeight.Bold)
+                    Text(commonStrings.save, color = OrangeBright, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { postPendingEdit = null }) {
-                    Text("Batal")
+                    Text(commonStrings.cancel)
                 }
             },
         )
@@ -286,11 +308,11 @@ internal fun ProfileFeedContent(
     infoMessage?.let { msg ->
         AlertDialog(
             onDismissRequest = { infoMessage = null },
-            title = { Text("Informasi") },
+            title = { Text(commonStrings.information) },
             text = { Text(msg) },
             confirmButton = {
                 TextButton(onClick = { infoMessage = null }) {
-                    Text("Mengerti")
+                    Text(commonStrings.gotIt)
                 }
             },
         )
@@ -315,19 +337,25 @@ private fun ProfilePostXItem(
     onReportClick: () -> Unit = {},
     onTaggedFriendClick: ((userId: String, displayName: String) -> Unit)? = null,
 ) {
+    val strings = LocalAppStrings.current
+    val profileStrings = strings.profile
+    val language = LocalAppLanguage.current
     var menuExpanded by remember { mutableStateOf(false) }
     var showTaggedFriendsSheet by remember { mutableStateOf(false) }
     var localLiked by remember(post.documentId) { mutableStateOf(false) }
 
-    val compactTime = remember(post.time, post.createdAtMillis, post.compactTimeLabel) {
+    val compactTime = remember(post.time, post.createdAtMillis, post.compactTimeLabel, language) {
         toCompactProfilePostTime(
             rawTime = post.time,
             createdAtMillis = post.createdAtMillis,
             compactTimeLabel = post.compactTimeLabel,
+            language = language,
         )
     }
     val avatarColor = FeedAvatarPalette[displayName.hashCode().mod(FeedAvatarPalette.size)]
-    val topicHashtags = remember(post.category) { formatPostTopicHashtags(post.category) }
+    val topicHashtags = remember(post.category, strings) {
+        formatPostTopicHashtags(post.category, strings = strings)
+    }
     val resolvedTaggedNames = remember(post.taggedFriends, post.taggedNames) {
         if (post.taggedNames.isNotEmpty()) {
             post.taggedNames
@@ -335,8 +363,8 @@ private fun ProfilePostXItem(
             post.taggedFriends.map { it.displayName }
         }
     }
-    val taggedSummary = remember(resolvedTaggedNames) {
-        formatTaggedFriendsSummary(resolvedTaggedNames)
+    val taggedSummary = remember(resolvedTaggedNames, language) {
+        formatTaggedFriendsSummary(resolvedTaggedNames, language = language)
     }
     val taggedCount = remember(resolvedTaggedNames) {
         resolvedTaggedNames.count { it.trim().isNotEmpty() }
@@ -432,14 +460,14 @@ private fun ProfilePostXItem(
                                 .clip(CircleShape)
                                 .clickable(
                                     role = Role.Button,
-                                    onClickLabel = "Opsi postingan",
+                                    onClickLabel = profileStrings.postOptionsDesc,
                                     onClick = { menuExpanded = true },
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = Icons.Default.MoreVert,
-                                contentDescription = "Opsi postingan",
+                                contentDescription = profileStrings.postOptionsDesc,
                                 tint = FeedMetaMutedColor,
                                 modifier = Modifier.size(18.dp),
                             )
@@ -451,7 +479,7 @@ private fun ProfilePostXItem(
                         ) {
                             if (canEdit) {
                                 DropdownMenuItem(
-                                    text = { Text("Edit Caption", color = HomeText, fontFamily = Poppins) },
+                                    text = { Text(profileStrings.menuEditCaption, color = HomeText, fontFamily = Poppins) },
                                     leadingIcon = {
                                         Icon(Icons.Default.Edit, contentDescription = null, tint = HomeText)
                                     },
@@ -462,7 +490,7 @@ private fun ProfilePostXItem(
                                 )
                             }
                             DropdownMenuItem(
-                                text = { Text("Salin Caption", color = HomeText, fontFamily = Poppins) },
+                                text = { Text(profileStrings.menuCopyCaption, color = HomeText, fontFamily = Poppins) },
                                 leadingIcon = {
                                     Icon(Icons.Default.ContentCopy, contentDescription = null, tint = HomeText)
                                 },
@@ -472,7 +500,7 @@ private fun ProfilePostXItem(
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("Bagikan", color = HomeText, fontFamily = Poppins) },
+                                text = { Text(profileStrings.shareButton, color = HomeText, fontFamily = Poppins) },
                                 leadingIcon = {
                                     Icon(Icons.Default.Share, contentDescription = null, tint = HomeText)
                                 },
@@ -486,7 +514,7 @@ private fun ProfilePostXItem(
                                 DropdownMenuItem(
                                     text = {
                                         Text(
-                                            "Hapus Postingan",
+                                            profileStrings.menuDeletePost,
                                             color = RedLogout,
                                             fontFamily = Poppins,
                                             fontWeight = FontWeight.SemiBold,
@@ -502,7 +530,7 @@ private fun ProfilePostXItem(
                                 )
                             } else {
                                 DropdownMenuItem(
-                                    text = { Text("Laporkan Postingan", color = HomeOrange, fontFamily = Poppins) },
+                                    text = { Text(profileStrings.menuReportPost, color = HomeOrange, fontFamily = Poppins) },
                                     leadingIcon = {
                                         Icon(Icons.Default.Flag, contentDescription = null, tint = HomeOrange)
                                     },
@@ -546,7 +574,7 @@ private fun ProfilePostXItem(
                     val mediaShape = RoundedCornerShape(12.dp)
                     SubcomposeAsyncImage(
                         model = post.imageUrl,
-                        contentDescription = "Foto postingan oleh $displayName",
+                        contentDescription = profileStrings.postPhotoByAuthorDesc(displayName),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -573,7 +601,7 @@ private fun ProfilePostXItem(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    text = "Foto gagal dimuat",
+                                    text = profileStrings.postPhotoLoadFailed,
                                     color = FeedMetaMutedColor,
                                     fontFamily = Poppins,
                                     fontSize = 12.sp,
@@ -593,13 +621,13 @@ private fun ProfilePostXItem(
                 ) {
                     ProfilePostActionButton(
                         iconRes = R.drawable.ic_comment,
-                        contentDescription = "Komentar",
+                        contentDescription = profileStrings.actionCommentDesc,
                         iconTint = mutedActionTint,
                         onClick = onCommentClick,
                     )
                     ProfilePostActionButton(
                         iconRes = if (localLiked) R.drawable.ic_likes else R.drawable.ic_like,
-                        contentDescription = "Suka",
+                        contentDescription = profileStrings.actionLikeDesc,
                         iconTint = if (localLiked) HomeOrange else mutedActionTint,
                         onClick = {
                             localLiked = !localLiked
@@ -608,7 +636,7 @@ private fun ProfilePostXItem(
                     )
                     ProfilePostActionButton(
                         iconRes = R.drawable.ic_share,
-                        contentDescription = "Bagikan",
+                        contentDescription = profileStrings.actionShareDesc,
                         iconTint = mutedActionTint,
                         onClick = onShareClick,
                     )
@@ -655,10 +683,10 @@ private fun ProfilePostActionButton(
     }
 }
 
-@Preview(name = "Feed Profil Gaya X (Opsi A)", showBackground = true, widthDp = 393, heightDp = 540)
+@Preview(name = "Feed Profil Gaya X (ID)", showBackground = true, widthDp = 393, heightDp = 540)
 @Composable
 private fun ProfileFeedContentXStylePreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         ProfileFeedContent(
             username = "bibi.olahraga",
             displayName = "Bibi Olahraga",
@@ -687,6 +715,51 @@ private fun ProfileFeedContentXStylePreview() {
                 UserPost(
                     id = 3,
                     caption = "Stretching 15 menit sore hari biar badan tetap segar.",
+                    time = "3 hari lalu",
+                ),
+            ),
+            onPostClick = {},
+            onDeletePost = {},
+            onEditPost = { _, _ -> },
+            onTaggedFriendClick = { _, _ -> },
+            modifier = Modifier.fillMaxSize(),
+            header = {},
+        )
+    }
+}
+
+@Preview(name = "Profile Feed X-Style (EN)", showBackground = true, widthDp = 393, heightDp = 540)
+@Composable
+private fun ProfileFeedContentXStyleEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        ProfileFeedContent(
+            username = "bibi.olahraga",
+            displayName = "Bibi Olahraga",
+            posts = listOf(
+                UserPost(
+                    id = 1,
+                    caption = "Morning workout with friends today, great energy from start to finish!",
+                    time = "Dec 4, 2026 11:14 PM",
+                    category = "Foto Orang, Kardio",
+                    taggedNames = listOf("Evan", "Farel", "Nadia", "Bima"),
+                    taggedFriends = listOf(
+                        FollowingFriend("u-evan", "Evan", username = "evan_run"),
+                        FollowingFriend("u-farel", "Farel", username = "farel.fit"),
+                        FollowingFriend("u-nadia", "Nadia", username = "nadia_k"),
+                        FollowingFriend("u-bima", "Bima", username = "bima_gym"),
+                    ),
+                ),
+                UserPost(
+                    id = 2,
+                    caption = "Easy 3 km run before work. Slow and steady every week!",
+                    time = "2 jam lalu",
+                    category = "Lari",
+                    taggedNames = listOf("Nadia"),
+                    taggedFriends = listOf(FollowingFriend("u-nadia", "Nadia", username = "nadia_k")),
+                ),
+                UserPost(
+                    id = 3,
+                    caption = "15-minute evening stretch to keep everything loose.",
                     time = "3 hari lalu",
                 ),
             ),

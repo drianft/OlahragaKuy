@@ -15,10 +15,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.tooling.preview.Preview
 import com.example.olahragakuy.pages.profile.admin.ReportPostDialog
@@ -29,6 +31,13 @@ import com.example.olahragakuy.ui.components.HomeNavTab
 import com.example.olahragakuy.ui.components.KuyBottomNavBar
 import com.example.olahragakuy.ui.components.LocalKuyRefresh
 import com.example.olahragakuy.ui.components.addRefreshableSnapshotListener
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.common
+import com.example.olahragakuy.ui.i18n.profile
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 import com.google.firebase.auth.FirebaseAuth
@@ -47,6 +56,12 @@ fun OtherUserProfileScreen(
     onTaggedFriendClick: ((userId: String, displayName: String) -> Unit)? = null,
 ) {
     val isPreview = LocalInspectionMode.current
+    val context = LocalContext.current
+    val strings = LocalAppStrings.current
+    val profileStrings = strings.profile
+    val commonStrings = strings.common
+    val language = LocalAppLanguage.current
+    val currentLanguage by rememberUpdatedState(language)
     val refreshRegistry = LocalKuyRefresh.current
     val currentUser = remember(isPreview) {
         if (isPreview) {
@@ -60,29 +75,31 @@ fun OtherUserProfileScreen(
         }
     }
     val cleanTargetUid = targetUserId.trim()
-    val fallbackDisplayName = normalizeDisplayName(initialDisplayName).ifEmpty { "Pengguna" }
+    val cleanInitialDisplayName = normalizeDisplayName(initialDisplayName)
+    val fallbackDisplayName = cleanInitialDisplayName.ifEmpty { profileStrings.defaultUserName }
+    val currentFallbackDisplayName by rememberUpdatedState(fallbackDisplayName)
     val fallbackUsername = resolveSafeUsernameFallback(
         rawUsername = null,
         rawDisplayName = fallbackDisplayName,
     )
 
-    var profile by remember(cleanTargetUid, fallbackDisplayName) {
+    var profile by remember(cleanTargetUid, cleanInitialDisplayName) {
         mutableStateOf(
             UserProfileSummary(
                 username = fallbackUsername,
-                displayName = fallbackDisplayName,
+                displayName = cleanInitialDisplayName,
                 bio = "",
             ),
         )
     }
-    var userPosts by remember(cleanTargetUid, fallbackDisplayName) { mutableStateOf<List<UserPost>>(emptyList()) }
-    var taggedPosts by remember(cleanTargetUid, fallbackDisplayName) { mutableStateOf<List<UserPost>>(emptyList()) }
+    var userPosts by remember(cleanTargetUid, cleanInitialDisplayName) { mutableStateOf<List<UserPost>>(emptyList()) }
+    var taggedPosts by remember(cleanTargetUid, cleanInitialDisplayName) { mutableStateOf<List<UserPost>>(emptyList()) }
     var followersSubCount by remember(cleanTargetUid) { mutableIntStateOf(0) }
     var isFollowing by remember(cleanTargetUid) { mutableStateOf(false) }
     var initialFollowingLoaded by remember(cleanTargetUid) { mutableStateOf<Boolean?>(null) }
     var preFollowFollowersCount by remember(cleanTargetUid) { mutableStateOf<Int?>(null) }
     var followBusy by remember(cleanTargetUid) { mutableStateOf(false) }
-    var loading by remember(cleanTargetUid, fallbackDisplayName, isPreview) { mutableStateOf(!isPreview) }
+    var loading by remember(cleanTargetUid, cleanInitialDisplayName, isPreview) { mutableStateOf(!isPreview) }
     var loadError by remember(cleanTargetUid) { mutableStateOf(false) }
     var actionError by remember(cleanTargetUid) { mutableStateOf<String?>(null) }
     var postPendingReport by remember(cleanTargetUid) { mutableStateOf<UserPost?>(null) }
@@ -90,7 +107,7 @@ fun OtherUserProfileScreen(
     var reportFeedback by remember(cleanTargetUid) { mutableStateOf<ReportSubmittedFeedback?>(null) }
     var retry by remember(cleanTargetUid) { mutableIntStateOf(0) }
 
-    DisposableEffect(cleanTargetUid, fallbackDisplayName, currentUser?.uid, retry, isPreview) {
+    DisposableEffect(cleanTargetUid, cleanInitialDisplayName, currentUser?.uid, retry, isPreview) {
         if (isPreview) {
             loading = false
             onDispose { }
@@ -108,7 +125,8 @@ fun OtherUserProfileScreen(
                         } else {
                             profile = parseUserProfileSnapshot(
                                 data = document?.data.orEmpty(),
-                                fallbackName = fallbackDisplayName,
+                                fallbackName = currentFallbackDisplayName,
+                                language = currentLanguage,
                             )
                             loadError = false
                         }
@@ -128,16 +146,19 @@ fun OtherUserProfileScreen(
                     .whereEqualTo("authorId", cleanTargetUid)
                     .addRefreshableSnapshotListener(refreshRegistry) { snapshot, _ ->
                         if (snapshot != null) {
-                            val byId = snapshot.documents.toSortedUserPosts()
+                            val byId = snapshot.documents.toSortedUserPosts(language = currentLanguage)
                             if (byId.isNotEmpty()) {
                                 userPosts = byId
                             } else {
+                                val fallbackAuthorName = cleanInitialDisplayName.ifEmpty { currentFallbackDisplayName }
                                 db.collection("posts")
-                                    .whereEqualTo("authorName", fallbackDisplayName)
+                                    .whereEqualTo("authorName", fallbackAuthorName)
                                     .get()
                                     .addOnSuccessListener { fallbackSnap ->
                                         if (userPosts.isEmpty() && fallbackSnap != null) {
-                                            userPosts = fallbackSnap.documents.toSortedUserPosts()
+                                            userPosts = fallbackSnap.documents.toSortedUserPosts(
+                                                language = currentLanguage,
+                                            )
                                         }
                                     }
                             }
@@ -148,7 +169,7 @@ fun OtherUserProfileScreen(
                     .whereArrayContains("taggedFriendIds", cleanTargetUid)
                     .addRefreshableSnapshotListener(refreshRegistry) { snapshot, _ ->
                         if (snapshot != null) {
-                            taggedPosts = snapshot.documents.toSortedUserPosts()
+                            taggedPosts = snapshot.documents.toSortedUserPosts(language = currentLanguage)
                         }
                     }
 
@@ -166,26 +187,28 @@ fun OtherUserProfileScreen(
                         }
                 }
             } else {
+                val queryFallbackName = cleanInitialDisplayName.ifEmpty { currentFallbackDisplayName }
                 registrations += db.collection("users")
-                    .whereEqualTo("username", fallbackDisplayName)
+                    .whereEqualTo("username", queryFallbackName)
                     .limit(1)
                     .addRefreshableSnapshotListener(refreshRegistry) { userSnap, _ ->
                         val doc = userSnap?.documents?.firstOrNull()
                         if (doc != null) {
                             profile = parseUserProfileSnapshot(
                                 data = doc.data.orEmpty(),
-                                fallbackName = fallbackDisplayName,
+                                fallbackName = currentFallbackDisplayName,
+                                language = currentLanguage,
                             )
                         }
                     }
 
                 registrations += db.collection("posts")
-                    .whereEqualTo("authorName", fallbackDisplayName)
+                    .whereEqualTo("authorName", queryFallbackName)
                     .addRefreshableSnapshotListener(refreshRegistry) { snapshot, error ->
                         if (error != null) {
                             loadError = shouldShowProfileLoadError(error.code.name)
                         } else if (snapshot != null) {
-                            userPosts = snapshot.documents.toSortedUserPosts()
+                            userPosts = snapshot.documents.toSortedUserPosts(language = currentLanguage)
                             loadError = false
                         }
                         loading = false
@@ -249,7 +272,7 @@ fun OtherUserProfileScreen(
             onToggleFollow = {
                 val user = currentUser
                 if (user == null) {
-                    actionError = "Silakan masuk untuk mengikuti akun ini."
+                    actionError = AppStringsProvider.get(context).profile.signInToFollowError
                 } else if (!followBusy) {
                     followBusy = true
                     preFollowFollowersCount = liveBaseFollowers
@@ -274,6 +297,7 @@ fun OtherUserProfileScreen(
                             followBusy = false
                             actionError = err
                         },
+                        language = AppLanguageHolder.resolve(context),
                     )
                 }
             },
@@ -334,18 +358,18 @@ fun OtherUserProfileScreen(
     if (loadError) {
         AlertDialog(
             onDismissRequest = { loadError = false },
-            title = { Text("Profil belum dapat dimuat") },
-            text = { Text("Data profil pengguna belum tersedia. Periksa koneksi internet lalu coba lagi.") },
+            title = { Text(profileStrings.profileLoadErrorTitle) },
+            text = { Text(profileStrings.otherProfileLoadErrorMessage) },
             confirmButton = {
                 TextButton(
                     onClick = {
                         loadError = false
                         retry++
                     },
-                ) { Text("Coba lagi") }
+                ) { Text(commonStrings.retry) }
             },
             dismissButton = {
-                TextButton(onClick = { loadError = false }) { Text("Tutup") }
+                TextButton(onClick = { loadError = false }) { Text(commonStrings.close) }
             },
         )
     }
@@ -353,10 +377,10 @@ fun OtherUserProfileScreen(
     actionError?.let { msg ->
         AlertDialog(
             onDismissRequest = { actionError = null },
-            title = { Text("Informasi") },
+            title = { Text(commonStrings.information) },
             text = { Text(msg) },
             confirmButton = {
-                TextButton(onClick = { actionError = null }) { Text("Mengerti") }
+                TextButton(onClick = { actionError = null }) { Text(commonStrings.gotIt) }
             },
         )
     }
@@ -387,9 +411,10 @@ internal fun OtherUserProfileContent(
     onHomeClick: () -> Unit = {},
     unreadChatCount: Int = 0,
 ) {
+    val profileStrings = LocalAppStrings.current.profile
     var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
     val resolvedDisplayName = normalizeDisplayName(displayName)
-        .ifEmpty { normalizeDisplayName(username).ifEmpty { "Pengguna" } }
+        .ifEmpty { normalizeDisplayName(username).ifEmpty { profileStrings.defaultUserName } }
     val resolvedUsername = resolveSafeUsernameFallback(
         rawUsername = username,
         rawDisplayName = resolvedDisplayName,
@@ -429,8 +454,8 @@ internal fun OtherUserProfileContent(
                 onEditProfile = onToggleFollow,
                 onShareProfile = onMessageClick,
                 showMenu = false,
-                primaryActionLabel = if (isFollowing) "Mengikuti" else "Ikuti",
-                secondaryActionLabel = "Pesan",
+                primaryActionLabel = if (isFollowing) profileStrings.followingButton else profileStrings.followButton,
+                secondaryActionLabel = profileStrings.messageButton,
                 primaryActionSelected = isFollowing,
                 primaryActionEnabled = followEnabled,
             )
@@ -471,10 +496,10 @@ internal fun OtherUserProfileContent(
     }
 }
 
-@Preview(name = "Profil Orang - Feed", showBackground = true, showSystemUi = true)
+@Preview(name = "Profil Orang - Feed (ID)", showBackground = true, showSystemUi = true)
 @Composable
 private fun OtherUserProfileFeedPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         OtherUserProfileContent(
             username = "pecinta.jogging",
             displayName = "Pecinta Jogging",
@@ -490,10 +515,34 @@ private fun OtherUserProfileFeedPreview() {
     }
 }
 
-@Preview(name = "Profil Orang - Grid", showBackground = true, showSystemUi = true)
+@Preview(name = "Other User Profile (EN)", showBackground = true, showSystemUi = true)
+@Composable
+private fun OtherUserProfileEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        OtherUserProfileContent(
+            username = "pecinta.jogging",
+            displayName = "Pecinta Jogging",
+            bio = "Be yourself and never surrender",
+            postsCount = 3,
+            followers = 24,
+            following = 42,
+            isFollowing = false,
+            feedPosts = listOf(
+                UserPost(1, "Morning jog in the park!", "2 hari lalu", category = "Kardio"),
+            ),
+            gridPosts = listOf(
+                UserPost(1, "Morning jog in the park!", "2 hari lalu", category = "Kardio"),
+            ),
+            initialTab = ProfileContentTab.FEED,
+            unreadChatCount = 2,
+        )
+    }
+}
+
+@Preview(name = "Profil Orang - Grid (ID)", showBackground = true, showSystemUi = true)
 @Composable
 private fun OtherUserProfileGridPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         OtherUserProfileContent(
             username = "pecinta.jogging",
             displayName = "Pecinta Jogging",
@@ -508,10 +557,10 @@ private fun OtherUserProfileGridPreview() {
     }
 }
 
-@Preview(name = "Profil Orang - Ditandai Kosong", showBackground = true, showSystemUi = true)
+@Preview(name = "Profil Orang - Ditandai Kosong (ID)", showBackground = true, showSystemUi = true)
 @Composable
 private fun OtherUserProfileTaggedEmptyPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         OtherUserProfileContent(
             username = "pecinta.jogging",
             displayName = "Pecinta Jogging",

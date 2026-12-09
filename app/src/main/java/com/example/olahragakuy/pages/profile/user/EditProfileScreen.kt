@@ -36,6 +36,12 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.olahragakuy.ui.components.KuySubScreenTopBar
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.profile
 import com.example.olahragakuy.ui.theme.KuyError
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 import com.example.olahragakuy.ui.theme.Poppins as KuyPoppins
@@ -61,6 +67,9 @@ fun EditProfileScreen(
     val isPreview = LocalInspectionMode.current
     val context = LocalContext.current
     val focus = LocalFocusManager.current
+    val strings = LocalAppStrings.current
+    val profileStrings = strings.profile
+    val language = LocalAppLanguage.current
 
     val initialSafeUsername = remember(currentUsername, currentDisplayName) {
         resolveSafeUsernameFallback(
@@ -127,13 +136,13 @@ fun EditProfileScreen(
     }
 
     val displayNameError = if (attempted || hasEditedDisplayName) {
-        validateDisplayName(displayNameInput)
+        validateDisplayName(displayNameInput, language = language)
     } else {
         null
     }
     val usernameError = when {
         usernameServerError != null -> usernameServerError
-        attempted || hasEditedUsername -> validateUsername(usernameInput)
+        attempted || hasEditedUsername -> validateUsername(usernameInput, language = language)
         else -> null
     }
 
@@ -154,8 +163,8 @@ fun EditProfileScreen(
         usernameServerError = null
         generalError = null
 
-        val localDisplayErr = validateDisplayName(displayNameInput)
-        val localUsernameErr = validateUsername(usernameInput)
+        val localDisplayErr = validateDisplayName(displayNameInput, language = language)
+        val localUsernameErr = validateUsername(usernameInput, language = language)
         if (localDisplayErr == null && localUsernameErr == null && !saving) {
             focus.clearFocus()
             val normalizedDisplayName = normalizeDisplayName(displayNameInput)
@@ -171,7 +180,11 @@ fun EditProfileScreen(
                         trimmedBio,
                         { _, savedUsername ->
                             saving = false
-                            Toast.makeText(context, "Profil berhasil diperbarui", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                AppStringsProvider.get(context).profile.profileUpdatedToast,
+                                Toast.LENGTH_SHORT,
+                            ).show()
                             onSave(savedUsername, trimmedBio)
                         },
                         routeSaveError,
@@ -192,10 +205,15 @@ fun EditProfileScreen(
                             bio = trimmedBio,
                             onSuccess = { _, _ ->
                                 saving = false
-                                Toast.makeText(context, "Profil berhasil diperbarui", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    context,
+                                    AppStringsProvider.get(context).profile.profileUpdatedToast,
+                                    Toast.LENGTH_SHORT,
+                                ).show()
                                 onBack()
                             },
                             onError = routeSaveError,
+                            language = AppLanguageHolder.resolve(context),
                         )
                     } else {
                         onSave(normalizedUsername, trimmedBio)
@@ -214,7 +232,7 @@ fun EditProfileScreen(
         containerColor = NavyDark,
         topBar = {
             KuySubScreenTopBar(
-                title = "Edit Profil",
+                title = profileStrings.editProfileTitle,
                 onBackClick = { if (!saving) onBack() },
                 containerColor = NavyDark,
                 showDivider = true,
@@ -245,7 +263,7 @@ fun EditProfileScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Face,
-                        contentDescription = "Avatar",
+                        contentDescription = profileStrings.avatarDesc,
                         tint = OrangeDark,
                         modifier = Modifier.size(72.dp),
                     )
@@ -262,7 +280,7 @@ fun EditProfileScreen(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
                 Text(
-                    text = "Edit Foto",
+                    text = profileStrings.editPhotoButton,
                     color = TextWhite,
                     fontFamily = KuyPoppins,
                     fontWeight = FontWeight.SemiBold,
@@ -293,14 +311,14 @@ fun EditProfileScreen(
                 isError = displayNameError != null,
                 label = {
                     Text(
-                        "Nama Lengkap",
+                        profileStrings.displayNameLabel,
                         fontFamily = KuyPoppins,
                         color = if (displayNameError != null) KuyError else TextWhite.copy(alpha = 0.7f),
                     )
                 },
                 supportingText = {
                     Text(
-                        text = displayNameError ?: "1–50 karakter, boleh spasi & huruf besar/kecil",
+                        text = displayNameError ?: profileStrings.displayNameHelper,
                         fontFamily = KuyPoppins,
                         fontSize = 11.sp,
                         color = if (displayNameError != null) KuyError else TextWhite.copy(alpha = 0.6f),
@@ -356,15 +374,14 @@ fun EditProfileScreen(
                 },
                 label = {
                     Text(
-                        "Username",
+                        profileStrings.usernameLabel,
                         fontFamily = KuyPoppins,
                         color = if (usernameError != null) KuyError else TextWhite.copy(alpha = 0.7f),
                     )
                 },
                 supportingText = {
                     Text(
-                        text = usernameError
-                            ?: "Unik global • 3–24 karakter (a-z, 0-9, titik, atau underscore)",
+                        text = usernameError ?: profileStrings.usernameHelper,
                         fontFamily = KuyPoppins,
                         fontSize = 11.sp,
                         color = if (usernameError != null) KuyError else TextWhite.copy(alpha = 0.6f),
@@ -404,7 +421,7 @@ fun EditProfileScreen(
                 enabled = !saving,
                 label = {
                     Text(
-                        "Bio profil",
+                        profileStrings.bioLabel,
                         fontFamily = KuyPoppins,
                         color = TextWhite.copy(alpha = 0.7f),
                     )
@@ -471,7 +488,7 @@ fun EditProfileScreen(
                             color = Color.White,
                         )
                         Text(
-                            text = "Menyimpan...",
+                            text = profileStrings.savingChangesLabel,
                             color = Color.White,
                             fontFamily = KuyPoppins,
                             fontWeight = FontWeight.Bold,
@@ -480,7 +497,7 @@ fun EditProfileScreen(
                     }
                 } else {
                     Text(
-                        text = "Simpan Perubahan",
+                        text = profileStrings.saveChangesButton,
                         color = Color.White,
                         fontFamily = KuyPoppins,
                         fontWeight = FontWeight.Bold,
@@ -494,14 +511,28 @@ fun EditProfileScreen(
     }
 }
 
-@Preview(name = "Edit profil", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Edit Profil (ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun EditProfileScreenPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         EditProfileScreen(
             currentUsername = "bibiolahraga",
             currentDisplayName = "Bibi Olahraga",
             currentBio = "You Can Do it",
+            onBack = {},
+            onSave = { _, _ -> },
+        )
+    }
+}
+
+@Preview(name = "Edit Profile (EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun EditProfileScreenEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        EditProfileScreen(
+            currentUsername = "bibiolahraga",
+            currentDisplayName = "Bibi Olahraga",
+            currentBio = "Keep moving forward!",
             onBack = {},
             onSave = { _, _ -> },
         )

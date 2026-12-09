@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.tooling.preview.Preview
 import com.example.olahragakuy.pages.business.ACCOUNT_ROLE_MEMBER
@@ -18,6 +19,9 @@ import com.example.olahragakuy.pages.business.BusinessVenueSummary
 import com.example.olahragakuy.pages.business.isBusinessRole
 import com.example.olahragakuy.ui.components.HomeNavTab
 import com.example.olahragakuy.ui.components.KuyBottomNavBar
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 import com.google.firebase.auth.FirebaseAuth
@@ -71,6 +75,8 @@ fun ProfileScreen(
     onTaggedFriendClick: ((userId: String, displayName: String) -> Unit)? = null,
 ) {
     val isPreview = LocalInspectionMode.current
+    val context = LocalContext.current
+    val language = LocalAppLanguage.current
 
     var state by rememberSaveable(stateSaver = ProfileUiState.Saver) {
         mutableStateOf(
@@ -89,6 +95,7 @@ fun ProfileScreen(
         displayName = initialDisplayName,
     )
     if (currentState != state) state = currentState
+    val resolvedDisplayName = currentState.resolveSafeDisplayName(language)
 
     BackHandler(enabled = currentState.subScreen != ProfileSubScreen.PROFILE) {
         state = state.backToProfile()
@@ -145,6 +152,7 @@ fun ProfileScreen(
                             onSuccess(savedDisplayName, savedUsername)
                         },
                         onError = onError,
+                        language = AppLanguageHolder.resolve(context),
                     )
                 }
                 else -> null
@@ -152,7 +160,7 @@ fun ProfileScreen(
 
             EditProfileScreen(
                 currentUsername = currentState.safeUsername,
-                currentDisplayName = currentState.safeDisplayName,
+                currentDisplayName = resolvedDisplayName,
                 currentBio = currentState.bio,
                 currentPhotoUrl = photoUrl,
                 onBack = { state = state.backToProfile() },
@@ -163,7 +171,7 @@ fun ProfileScreen(
                         state = state.saveProfile(
                             username = trimmedUsername,
                             bio = trimmedBio,
-                            displayName = currentState.safeDisplayName,
+                            displayName = resolvedDisplayName,
                         )
                         onProfileSaved(trimmedUsername, trimmedBio)
                     }
@@ -202,7 +210,7 @@ fun ProfileScreen(
                 val header: @Composable () -> Unit = {
                     ProfileHeaderSection(
                         username = currentState.safeUsername,
-                        displayName = currentState.safeDisplayName,
+                        displayName = resolvedDisplayName,
                         postsCount = maxOf(feedPosts.size, gridPosts.size),
                         followers = followers,
                         following = following,
@@ -239,7 +247,7 @@ fun ProfileScreen(
                 when (currentState.selectedTab) {
                     ProfileContentTab.FEED -> ProfileFeedContent(
                         username = currentState.safeUsername,
-                        displayName = currentState.safeDisplayName,
+                        displayName = resolvedDisplayName,
                         photoUrl = photoUrl,
                         posts = feedPosts,
                         onPostClick = onPostClick,
@@ -273,10 +281,10 @@ fun ProfileScreen(
     }
 }
 
-@Preview(name = "Feed", showBackground = true, showSystemUi = true)
+@Preview(name = "Profil Feed (ID)", showBackground = true, showSystemUi = true)
 @Composable
 private fun ProfileFeedPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         ProfileScreen(
             initialUsername = "bibi.olahraga",
             initialDisplayName = "Bibi Olahraga",
@@ -286,10 +294,30 @@ private fun ProfileFeedPreview() {
     }
 }
 
-@Preview(name = "Grid", showBackground = true, showSystemUi = true)
+@Preview(name = "Profile Feed (EN)", showBackground = true, showSystemUi = true)
+@Composable
+private fun ProfileScreenEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        ProfileScreen(
+            initialUsername = "bibi.olahraga",
+            initialDisplayName = "Bibi Olahraga",
+            initialBio = "Keep moving forward!",
+            initialTab = 0,
+            feedPosts = listOf(
+                UserPost(1, "Morning 5K run done!", "2 jam lalu", category = "Kardio"),
+            ),
+            gridPosts = listOf(
+                UserPost(1, "Morning 5K run done!", "2 jam lalu", category = "Kardio"),
+            ),
+            unreadChatCount = 2,
+        )
+    }
+}
+
+@Preview(name = "Profil Grid (ID)", showBackground = true, showSystemUi = true)
 @Composable
 private fun ProfileGridPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         ProfileScreen(
             initialUsername = "bibi.olahraga",
             initialDisplayName = "Bibi Olahraga",
@@ -298,10 +326,10 @@ private fun ProfileGridPreview() {
     }
 }
 
-@Preview(name = "Ditandai kosong", showBackground = true)
+@Preview(name = "Profil Ditandai Kosong (ID)", showBackground = true)
 @Composable
 private fun ProfileTaggedEmptyPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         ProfileScreen(
             initialUsername = "bibi.olahraga",
             initialDisplayName = "Bibi Olahraga",
@@ -310,10 +338,22 @@ private fun ProfileTaggedEmptyPreview() {
     }
 }
 
-@Preview(name = "Ditandai berisi", showBackground = true)
+@Preview(name = "Profile Tagged Empty (EN)", showBackground = true)
+@Composable
+private fun ProfileTaggedEmptyEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        ProfileScreen(
+            initialUsername = "bibi.olahraga",
+            initialDisplayName = "Bibi Olahraga",
+            initialTab = 2,
+        )
+    }
+}
+
+@Preview(name = "Profil Ditandai Berisi (ID)", showBackground = true)
 @Composable
 private fun ProfileTaggedPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         ProfileScreen(
             initialUsername = "bibi.olahraga",
             initialDisplayName = "Bibi Olahraga",

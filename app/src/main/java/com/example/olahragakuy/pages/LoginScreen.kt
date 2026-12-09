@@ -39,6 +39,13 @@ import com.example.olahragakuy.ui.components.KuyPasswordVisibilityToggle
 import com.example.olahragakuy.ui.components.KuyPrimaryButton
 import com.example.olahragakuy.ui.components.KuySuccessPopupOverlay
 import com.example.olahragakuy.ui.components.KuyTextField
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.KuyLanguagePillSwitcher
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.auth
+import com.example.olahragakuy.ui.i18n.common
+import com.example.olahragakuy.ui.i18n.nav
 import com.example.olahragakuy.ui.theme.*
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.FirebaseTooManyRequestsException
@@ -71,7 +78,7 @@ fun LoginScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var credentialsError by remember { mutableStateOf(false) }
     var serverEmailError by remember { mutableStateOf<String?>(null) }
-    var noticeTitle by remember { mutableStateOf("Informasi") }
+    var noticeTitle by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var showSuccessPopup by rememberSaveable { mutableStateOf(false) }
     var loggedInRole by rememberSaveable { mutableStateOf("member") }
@@ -83,18 +90,19 @@ fun LoginScreen(
     var resetEmailError by remember { mutableStateOf<String?>(null) }
 
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
     val coroutineScope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
 
     val emailError = when {
         serverEmailError != null -> serverEmailError
         !attempted -> null
-        email.isBlank() -> "Isi email terlebih dahulu."
+        email.isBlank() -> strings.auth.errorEmailEmpty
         !Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches() ->
-            "Masukkan format email yang valid untuk masuk."
+            strings.auth.errorEmailInvalidForLogin
         else -> null
     }
-    val passwordError = if (attempted && password.isEmpty()) "Isi kata sandi terlebih dahulu." else null
+    val passwordError = if (attempted && password.isEmpty()) strings.auth.errorPasswordEmpty else null
 
     val submit = {
         attempted = true
@@ -111,6 +119,7 @@ fun LoginScreen(
             FirebaseAuth.getInstance()
                 .signInWithEmailAndPassword(trimmedEmail, password)
                 .addOnCompleteListener { task ->
+                    val currentStrings = AppStringsProvider.get(context)
                     val user = if (task.isSuccessful) task.result?.user else null
                     if (user != null) {
                         ensureUserProfile(user)
@@ -121,13 +130,14 @@ fun LoginScreen(
                                 }
                                 if (role != "admin" && !user.isEmailVerified) {
                                     user.sendEmailVerification().addOnCompleteListener { verification ->
+                                        val verifyStrings = AppStringsProvider.get(context)
                                         FirebaseAuth.getInstance().signOut()
                                         loading = false
-                                        noticeTitle = "Verifikasi Email Diperlukan"
+                                        noticeTitle = verifyStrings.auth.verifyEmailTitle
                                         notice = if (verification.isSuccessful) {
-                                            "Tautan verifikasi telah dikirim. Periksa kotak masuk atau folder spam, lalu masuk kembali setelah verifikasi."
+                                            verifyStrings.auth.verifyEmailSentMessage
                                         } else {
-                                            "Email belum diverifikasi dan tautan belum berhasil dikirim. Periksa koneksi lalu coba masuk kembali."
+                                            verifyStrings.auth.verifyEmailSendFailedMessage
                                         }
                                     }
                                 } else {
@@ -142,35 +152,35 @@ fun LoginScreen(
                                     FirebaseAuth.getInstance().signOut()
                                 }
                                 loading = false
-                                error = "Akun berhasil diautentikasi, tetapi profil Firestore belum dapat disiapkan. Periksa koneksi dan izin database, lalu coba masuk lagi."
+                                error = AppStringsProvider.get(context).auth.errorProfileSetupFailed
                             }
                     } else {
                         loading = false
                         when (val exception = task.exception) {
                             is FirebaseAuthInvalidUserException -> {
                                 if (exception.errorCode == "ERROR_USER_DISABLED") {
-                                    serverEmailError = "Akun dengan email ini telah dinonaktifkan."
+                                    serverEmailError = currentStrings.auth.errorAccountDisabled
                                 } else {
                                     credentialsError = true
-                                    error = "Email atau kata sandi yang Anda masukkan salah."
+                                    error = currentStrings.auth.errorWrongCredentials
                                 }
                             }
                             is FirebaseAuthInvalidCredentialsException -> {
                                 when (exception.errorCode) {
                                     "ERROR_INVALID_EMAIL" ->
-                                        serverEmailError = "Masukkan format email yang valid untuk masuk."
+                                        serverEmailError = currentStrings.auth.errorEmailInvalidForLogin
                                     else -> {
                                         credentialsError = true
-                                        error = "Email atau kata sandi yang Anda masukkan salah."
+                                        error = currentStrings.auth.errorWrongCredentials
                                     }
                                 }
                             }
                             is FirebaseNetworkException ->
-                                error = "Koneksi internet bermasalah. Periksa jaringan Anda."
+                                error = currentStrings.common.networkError
                             is FirebaseTooManyRequestsException ->
-                                error = "Terlalu banyak percobaan masuk. Coba lagi nanti."
+                                error = currentStrings.auth.errorTooManyLoginAttempts
                             else ->
-                                error = "Gagal masuk. Periksa email dan kata sandi Anda."
+                                error = currentStrings.auth.errorLoginFailedGeneric
                         }
                     }
                 }
@@ -204,11 +214,12 @@ fun LoginScreen(
     }
 
     val submitResetPassword = {
+        val currentStrings = AppStringsProvider.get(context)
         val trimmedResetEmail = resetEmail.trim()
         resetEmailError = when {
-            trimmedResetEmail.isEmpty() -> "Isi email terlebih dahulu."
+            trimmedResetEmail.isEmpty() -> currentStrings.auth.errorEmailEmpty
             !Patterns.EMAIL_ADDRESS.matcher(trimmedResetEmail).matches() ->
-                "Masukkan format email yang valid."
+                currentStrings.auth.errorEmailInvalid
             else -> null
         }
         if (resetEmailError == null && !resetLoading) {
@@ -217,25 +228,26 @@ fun LoginScreen(
             FirebaseAuth.getInstance()
                 .sendPasswordResetEmail(trimmedResetEmail)
                 .addOnCompleteListener { task ->
+                    val callbackStrings = AppStringsProvider.get(context)
                     resetLoading = false
                     val exception = task.exception
                     if (task.isSuccessful || (exception is FirebaseAuthInvalidUserException && exception.errorCode != "ERROR_USER_DISABLED")) {
                         email = trimmedResetEmail
                         showForgotPasswordDialog = false
-                        noticeTitle = "Email Terkirim"
-                        notice = "Jika email terdaftar, tautan pemulihan kata sandi telah dikirim ke $trimmedResetEmail. Silakan periksa kotak masuk atau folder spam Anda."
+                        noticeTitle = callbackStrings.auth.resetEmailSentTitle
+                        notice = callbackStrings.auth.resetEmailSentMessage(trimmedResetEmail)
                     } else {
                         resetEmailError = when (exception) {
                             is FirebaseAuthInvalidUserException ->
-                                "Akun dengan email ini telah dinonaktifkan."
+                                callbackStrings.auth.errorAccountDisabled
                             is FirebaseAuthInvalidCredentialsException ->
-                                "Masukkan format email yang valid."
+                                callbackStrings.auth.errorEmailInvalid
                             is FirebaseNetworkException ->
-                                "Koneksi internet bermasalah. Periksa jaringan Anda."
+                                callbackStrings.common.networkError
                             is FirebaseTooManyRequestsException ->
-                                "Terlalu banyak permintaan. Coba lagi nanti."
+                                callbackStrings.auth.errorTooManyRequests
                             else ->
-                                "Gagal mengirim email pemulihan. Periksa kembali email Anda."
+                                callbackStrings.auth.errorResetPasswordFailedGeneric
                         }
                     }
                 }
@@ -254,7 +266,11 @@ fun LoginScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Spacer(Modifier.height((10 * gapScale).dp))
-                Box(Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Surface(
                         shape = RoundedCornerShape(24.dp),
                         color = KuyBlue, contentColor = KuyText, shadowElevation = 2.dp,
@@ -266,23 +282,24 @@ fun LoginScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Image(painterResource(R.drawable.login_back), null, Modifier.size(18.dp))
-                            Text("Kembali", style = MaterialTheme.typography.labelLarge)
+                            Text(strings.common.back, style = MaterialTheme.typography.labelLarge)
                         }
                     }
+                    KuyLanguagePillSwitcher()
                 }
                 Spacer(Modifier.height((22 * gapScale).dp))
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.height(23.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Image(
-                            painterResource(R.drawable.login_wordmark), "OlahragaKUY",
+                            painterResource(R.drawable.login_wordmark), strings.nav.brandLogoDesc,
                             Modifier.size((379f / 3f).dp, 19.dp), contentScale = ContentScale.Fit
                         )
                     }
                     Spacer(Modifier.height(2.dp))
-                    Text("MASUK", color = KuyOrange, style = MaterialTheme.typography.headlineLarge)
+                    Text(strings.auth.loginHeading, color = KuyOrange, style = MaterialTheme.typography.headlineLarge)
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        "Selamat kembali\nkami sangat merindukanmu",
+                        strings.auth.loginSubtitle,
                         style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center
                     )
                 }
@@ -298,7 +315,7 @@ fun LoginScreen(
                                 error = null
                             }
                         },
-                        "Email",
+                        strings.auth.emailLabel,
                         modifier = Modifier.testTag("username"),
                         errorMessage = emailError ?: if (credentialsError) "" else null,
                         keyboardOptions = KeyboardOptions(
@@ -318,7 +335,7 @@ fun LoginScreen(
                                 error = null
                             }
                         },
-                        "Kata Sandi",
+                        strings.auth.passwordLabel,
                         modifier = Modifier.testTag("password"),
                         errorMessage = passwordError ?: if (credentialsError) "" else null,
                         visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
@@ -340,7 +357,7 @@ fun LoginScreen(
                     contentAlignment = Alignment.CenterEnd,
                 ) {
                     Text(
-                        text = "Lupa Kata Sandi?",
+                        text = strings.auth.forgotPasswordLink,
                         color = KuyOrange,
                         style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier
@@ -361,7 +378,7 @@ fun LoginScreen(
                 }
                 Spacer(Modifier.height((115 * gapScale).dp))
                 KuyPrimaryButton(
-                    if (loading) "Memproses..." else "Masuk",
+                    if (loading) strings.common.processing else strings.auth.loginButton,
                     submit,
                     Modifier.testTag("login-submit"),
                     enabled = !busy
@@ -371,18 +388,18 @@ fun LoginScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Belum Mempunyai Akun?", style = MaterialTheme.typography.bodySmall)
+                    Text(strings.auth.noAccountPrompt, style = MaterialTheme.typography.bodySmall)
                     Text(
-                        "Daftar", color = KuyOrange, style = MaterialTheme.typography.labelLarge,
+                        strings.auth.registerButton, color = KuyOrange, style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.clickable(enabled = !busy, onClick = onRegistered)
                     )
                 }
                 Spacer(Modifier.height((69 * gapScale).dp))
-                Text("Atau Masuk Dengan", style = MaterialTheme.typography.bodySmall)
+                Text(strings.auth.orLoginWith, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(10.dp))
                 KuyGoogleAuthButton(
                     onClick = submitGoogleSignIn,
-                    text = if (googleLoading) "Memproses..." else "Masuk dengan Google",
+                    text = if (googleLoading) strings.common.processing else strings.auth.loginWithGoogle,
                     modifier = Modifier.testTag("google-login"),
                     enabled = !busy,
                 )
@@ -403,7 +420,7 @@ fun LoginScreen(
             textContentColor = KuyText,
             title = {
                 Text(
-                    text = "Lupa Kata Sandi",
+                    text = strings.auth.forgotPasswordDialogTitle,
                     color = KuyOrange,
                     style = MaterialTheme.typography.titleLarge,
                 )
@@ -411,7 +428,7 @@ fun LoginScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = "Masukkan email akun Anda untuk menerima kode/tautan pemulihan kata sandi.",
+                        text = strings.auth.forgotPasswordDialogMessage,
                         color = KuyText,
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -423,7 +440,7 @@ fun LoginScreen(
                                 resetEmailError = null
                             }
                         },
-                        label = "Email",
+                        label = strings.auth.emailLabel,
                         modifier = Modifier.testTag("reset-email"),
                         errorMessage = resetEmailError,
                         keyboardOptions = KeyboardOptions(
@@ -454,7 +471,7 @@ fun LoginScreen(
                     ),
                     modifier = Modifier.testTag("reset-submit"),
                 ) {
-                    Text(if (resetLoading) "Mengirim..." else "Kirim")
+                    Text(if (resetLoading) strings.common.sending else strings.common.send)
                 }
             },
             dismissButton = {
@@ -466,7 +483,7 @@ fun LoginScreen(
                     enabled = !resetLoading,
                     colors = ButtonDefaults.textButtonColors(contentColor = KuyText),
                 ) {
-                    Text("Batal")
+                    Text(strings.common.cancel)
                 }
             },
         )
@@ -477,20 +494,21 @@ fun LoginScreen(
             containerColor = KuyNavy,
             titleContentColor = KuyOrange,
             textContentColor = KuyText,
-            title = { Text(noticeTitle, color = KuyOrange, style = MaterialTheme.typography.titleLarge) },
+            title = { Text(noticeTitle ?: strings.common.information, color = KuyOrange, style = MaterialTheme.typography.titleLarge) },
             text = { Text(message, color = KuyText, style = MaterialTheme.typography.bodySmall) },
             confirmButton = {
                 TextButton(
                     onClick = { notice = null },
                     colors = ButtonDefaults.textButtonColors(contentColor = KuyOrange),
-                ) { Text("Mengerti") }
+                ) { Text(strings.common.gotIt) }
             },
         )
     }
     KuySuccessPopupOverlay(
         visible = showSuccessPopup,
         illustrationRes = R.drawable.masuk_amico,
-        subtitle = "proses masuk akun berhasil",
+        title = strings.auth.loginSuccessTitle,
+        subtitle = strings.auth.loginSuccessSubtitle,
         onContinue = {
             password = ""
             onLoggedIn(loggedInRole)
@@ -498,8 +516,13 @@ fun LoginScreen(
     )
 }
 
-@Preview(name = "Login reference", widthDp = 440, heightDp = 906, showBackground = true)
-@Preview(name = "Login compact", widthDp = 360, heightDp = 740, showBackground = true)
-@Preview(name = "Login large text", widthDp = 393, heightDp = 820, fontScale = 1.5f)
+@Preview(name = "Login reference (ID)", widthDp = 440, heightDp = 906, showBackground = true)
+@Preview(name = "Login compact (ID)", widthDp = 360, heightDp = 740, showBackground = true)
+@Preview(name = "Login large text (ID)", widthDp = 393, heightDp = 820, fontScale = 1.5f)
 @Composable
-private fun LoginPreview() { OlahragaKuyTheme { LoginScreen() } }
+private fun LoginPreview() { OlahragaKuyTheme(language = AppLanguage.ID) { LoginScreen() } }
+
+@Preview(name = "Login reference (EN)", widthDp = 440, heightDp = 906, showBackground = true)
+@Preview(name = "Login compact (EN)", widthDp = 360, heightDp = 740, showBackground = true)
+@Composable
+private fun LoginEnPreview() { OlahragaKuyTheme(language = AppLanguage.EN) { LoginScreen() } }

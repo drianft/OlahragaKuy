@@ -54,6 +54,12 @@ import com.example.olahragakuy.ui.components.KuyGoogleAuthButton
 import com.example.olahragakuy.ui.components.KuyPasswordVisibilityToggle
 import com.example.olahragakuy.ui.components.KuySuccessPopupOverlay
 import com.example.olahragakuy.ui.components.KuyTextField
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.auth
+import com.example.olahragakuy.ui.i18n.common
+import com.example.olahragakuy.ui.i18n.nav
 import com.example.olahragakuy.ui.theme.*
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.FirebaseTooManyRequestsException
@@ -98,6 +104,7 @@ fun RegisterScreen(
     var googleIsNewUser by rememberSaveable { mutableStateOf(true) }
     val busy = loading || googleLoading
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
     val coroutineScope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
 
@@ -114,23 +121,23 @@ fun RegisterScreen(
     val emailError = when {
         serverEmailError != null -> serverEmailError
         !attempted -> null
-        email.isBlank() -> "Isi email terlebih dahulu."
+        email.isBlank() -> strings.auth.errorEmailEmpty
         !Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches() ->
-            "Masukkan format email yang valid untuk mendaftar."
+            strings.auth.errorEmailInvalidForRegister
         else -> null
     }
     val passwordError = when {
         serverPasswordError != null -> serverPasswordError
         !attempted -> null
-        password.isEmpty() -> "Isi kata sandi terlebih dahulu."
+        password.isEmpty() -> strings.auth.errorPasswordEmpty
         password.length < 8 || !password.any { it.isLetter() } || !password.any { it.isDigit() } ->
-            "Kata sandi minimal 8 karakter dengan kombinasi huruf dan angka."
+            strings.auth.errorPasswordRequirements
         else -> null
     }
     val confirmationError = when {
         !attempted -> null
-        confirmation.isEmpty() -> "Isi konfirmasi kata sandi terlebih dahulu."
-        password != confirmation -> "Kedua kata sandi harus sama."
+        confirmation.isEmpty() -> strings.auth.errorConfirmPasswordEmpty
+        password != confirmation -> strings.auth.errorPasswordsMismatch
         else -> null
     }
 
@@ -166,7 +173,7 @@ fun RegisterScreen(
                 rawUsername = normalizedUsername,
                 onTaken = { taken ->
                     loading = false
-                    serverUsernameError = "Username @$taken sudah digunakan."
+                    serverUsernameError = AppStringsProvider.get(context).auth.usernameTakenError(taken)
                 },
                 onError = { errMsg ->
                     loading = false
@@ -199,8 +206,10 @@ fun RegisterScreen(
                                                         auth.signOut()
                                                     }
                                                     loading = false
-                                                    serverUsernameError = takenError.message
-                                                        ?: "Username @$normalizedUsername sudah digunakan."
+                                                    val takenHandle = takenError.attemptedUsername
+                                                        .ifBlank { normalizedUsername }
+                                                    serverUsernameError = AppStringsProvider.get(context)
+                                                        .auth.usernameTakenError(takenHandle)
                                                 }
                                                 return@addOnCompleteListener
                                             }
@@ -210,6 +219,7 @@ fun RegisterScreen(
                                             confirmation = ""
                                             registeredEmail = trimmedEmail
                                             user.sendEmailVerification().addOnCompleteListener { verificationResult ->
+                                                val callbackStrings = AppStringsProvider.get(context)
                                                 auth.signOut()
                                                 loading = false
                                                 if (profileResult.isSuccessful && firestoreResult.isSuccessful &&
@@ -218,17 +228,17 @@ fun RegisterScreen(
                                                     showSuccessPopup = true
                                                 } else {
                                                     notice = buildString {
-                                                        append("Akun sudah dibuat. Jangan daftar ulang. ")
+                                                        append(callbackStrings.auth.registerPartialCreatedPrefix)
                                                         if (!firestoreResult.isSuccessful) {
-                                                            append("Profil belum tersimpan di Firestore; coba masuk kembali untuk mengulang penyimpanan. ")
+                                                            append(callbackStrings.auth.registerPartialFirestoreFailed)
                                                         }
                                                         if (!profileResult.isSuccessful) {
-                                                            append("Nama akun belum tersimpan di Authentication. ")
+                                                            append(callbackStrings.auth.registerPartialProfileFailed)
                                                         }
                                                         if (!verificationResult.isSuccessful) {
-                                                            append("Email verifikasi belum terkirim; coba masuk untuk mengirim ulang.")
+                                                            append(callbackStrings.auth.registerPartialVerificationFailed)
                                                         } else {
-                                                            append("Periksa email untuk verifikasi akun.")
+                                                            append(callbackStrings.auth.registerPartialCheckEmail)
                                                         }
                                                     }
                                                 }
@@ -245,20 +255,21 @@ fun RegisterScreen(
                                     showSuccessPopup = true
                                 }
                             } else {
+                                val callbackStrings = AppStringsProvider.get(context)
                                 loading = false
                                 when (result.exception) {
                                     is FirebaseAuthUserCollisionException ->
-                                        serverEmailError = "Email sudah terdaftar. Silakan masuk atau gunakan email lain."
+                                        serverEmailError = callbackStrings.auth.errorEmailAlreadyRegistered
                                     is FirebaseAuthWeakPasswordException ->
-                                        serverPasswordError = "Kata sandi terlalu lemah. Gunakan minimal 8 karakter dengan kombinasi huruf dan angka."
+                                        serverPasswordError = callbackStrings.auth.errorWeakPassword
                                     is FirebaseAuthInvalidCredentialsException ->
-                                        serverEmailError = "Masukkan format email yang valid untuk mendaftar."
+                                        serverEmailError = callbackStrings.auth.errorEmailInvalidForRegister
                                     is FirebaseNetworkException ->
-                                        error = "Koneksi internet bermasalah. Periksa jaringan Anda."
+                                        error = callbackStrings.common.networkError
                                     is FirebaseTooManyRequestsException ->
-                                        error = "Terlalu banyak percobaan pendaftaran. Coba lagi nanti."
+                                        error = callbackStrings.auth.errorTooManyRegisterAttempts
                                     else ->
-                                        error = "Pendaftaran gagal. Periksa email dan kata sandi, lalu coba lagi."
+                                        error = callbackStrings.auth.errorRegisterFailedGeneric
                                 }
                             }
                         }
@@ -323,20 +334,20 @@ fun RegisterScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Image(painterResource(R.drawable.login_back), null, Modifier.size(18.dp))
-                            Text("Kembali", style = MaterialTheme.typography.labelLarge)
+                            Text(strings.common.back, style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
                 Spacer(Modifier.height((25 * gapScale).dp))
                 Image(
-                    painterResource(R.drawable.login_wordmark), "OlahragaKUY",
+                    painterResource(R.drawable.login_wordmark), strings.nav.brandLogoDesc,
                     Modifier.size((379f / 3f).dp, 19.dp),
                 )
                 Spacer(Modifier.height(2.dp))
-                Text("DAFTAR", color = KuyOrange, style = MaterialTheme.typography.headlineLarge)
+                Text(strings.auth.registerHeading, color = KuyOrange, style = MaterialTheme.typography.headlineLarge)
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    "Selamat datang\njelajahi dunia olahraga",
+                    strings.auth.registerSubtitle,
                     style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height((36 * gapScale).dp))
@@ -360,7 +371,7 @@ fun RegisterScreen(
                                     }
                                 }
                             },
-                            label = "Nama Lengkap",
+                            label = strings.auth.displayNameLabel,
                             modifier = Modifier.testTag("register-display-name"),
                             errorMessage = displayNameError,
                             keyboardOptions = KeyboardOptions(
@@ -381,7 +392,7 @@ fun RegisterScreen(
                             )
                         } else {
                             Text(
-                                "1–50 karakter, bebas spasi & huruf besar/kecil",
+                                strings.auth.displayNameHelper,
                                 color = KuyText.copy(alpha = 0.65f),
                                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                                 modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp),
@@ -414,7 +425,7 @@ fun RegisterScreen(
                             )
                         } else {
                             Text(
-                                "Unik global • 3–24 karakter (a-z, 0-9, titik, atau underscore)",
+                                strings.auth.usernameHelper,
                                 color = KuyText.copy(alpha = 0.65f),
                                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                                 modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp),
@@ -431,7 +442,7 @@ fun RegisterScreen(
                                     error = null
                                 }
                             },
-                            "Email",
+                            strings.auth.emailLabel,
                             modifier = Modifier.testTag("register-email"),
                             errorMessage = emailError,
                             keyboardOptions = KeyboardOptions(
@@ -460,7 +471,7 @@ fun RegisterScreen(
                                     error = null
                                 }
                             },
-                            "Kata Sandi",
+                            strings.auth.passwordLabel,
                             modifier = Modifier.testTag("register-password"),
                             errorMessage = passwordError,
                             visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
@@ -486,7 +497,7 @@ fun RegisterScreen(
                             )
                         } else {
                             Text(
-                                "Min. 8 karakter dengan kombinasi huruf dan angka",
+                                strings.auth.passwordHelper,
                                 color = KuyText.copy(alpha = 0.65f),
                                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                                 modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp),
@@ -502,7 +513,7 @@ fun RegisterScreen(
                                     error = null
                                 }
                             },
-                            "Konfirmasi Kata Sandi",
+                            strings.auth.confirmPasswordLabel,
                             modifier = Modifier.testTag("register-confirmation"),
                             errorMessage = confirmationError,
                             visualTransformation = if (confirmationVisible) VisualTransformation.None else PasswordVisualTransformation(),
@@ -545,24 +556,27 @@ fun RegisterScreen(
                     shape = RoundedCornerShape(36.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = KuyButton, contentColor = KuyText),
                 ) {
-                    Text(if (loading) "Memproses..." else "Daftar", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        if (loading) strings.common.processing else strings.auth.registerButton,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
                 }
                 Row(
                     Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Sudah Mempunyai Akun?", style = MaterialTheme.typography.bodySmall)
+                    Text(strings.auth.alreadyHaveAccountPrompt, style = MaterialTheme.typography.bodySmall)
                     TextButton(
                         onClick = onLogin, enabled = !busy, contentPadding = PaddingValues(0.dp),
                         colors = ButtonDefaults.textButtonColors(contentColor = KuyOrange),
-                    ) { Text("Masuk", style = MaterialTheme.typography.labelLarge) }
+                    ) { Text(strings.auth.loginButton, style = MaterialTheme.typography.labelLarge) }
                 }
                 Spacer(Modifier.height((45 * gapScale).dp))
-                Text("Atau Masuk Dengan", style = MaterialTheme.typography.bodySmall)
+                Text(strings.auth.orLoginWith, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(10.dp))
                 KuyGoogleAuthButton(
                     onClick = submitGoogleSignIn,
-                    text = if (googleLoading) "Memproses..." else "Masuk dengan Google",
+                    text = if (googleLoading) strings.common.processing else strings.auth.loginWithGoogle,
                     modifier = Modifier.testTag("google-register"),
                     enabled = !busy,
                 )
@@ -572,15 +586,16 @@ fun RegisterScreen(
     }
     notice?.let { message ->
         AlertDialog(
-            onDismissRequest = { notice = null }, title = { Text("Informasi") },
+            onDismissRequest = { notice = null }, title = { Text(strings.common.information) },
             text = { Text(message) },
-            confirmButton = { TextButton(onClick = { notice = null }) { Text("Mengerti") } },
+            confirmButton = { TextButton(onClick = { notice = null }) { Text(strings.common.gotIt) } },
         )
     }
     KuySuccessPopupOverlay(
         visible = showSuccessPopup,
         illustrationRes = R.drawable.daftar_amico,
-        subtitle = "akun berhasil didaftarkan, cek email anda untuk verifikasi",
+        title = strings.auth.registerSuccessTitle,
+        subtitle = strings.auth.registerSuccessSubtitle,
         onContinue = {
             onRegisteredWithEmail(registeredEmail)
             onRegistered()
@@ -589,10 +604,11 @@ fun RegisterScreen(
     KuySuccessPopupOverlay(
         visible = showGoogleSuccessPopup,
         illustrationRes = if (googleIsNewUser) R.drawable.daftar_amico else R.drawable.masuk_amico,
+        title = if (googleIsNewUser) strings.auth.registerSuccessTitle else strings.auth.loginSuccessTitle,
         subtitle = if (googleIsNewUser) {
-            "akun Google Anda berhasil didaftarkan"
+            strings.auth.googleRegisterSuccessSubtitle
         } else {
-            "proses masuk dengan Google berhasil"
+            strings.auth.googleLoginSuccessSubtitle
         },
         onContinue = {
             showGoogleSuccessPopup = false
@@ -609,6 +625,8 @@ private fun RegisterUsernameTextField(
     onNext: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
+
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
@@ -616,7 +634,7 @@ private fun RegisterUsernameTextField(
             .fillMaxWidth()
             .height(60.dp)
             .semantics {
-                contentDescription = "Username"
+                contentDescription = strings.auth.usernameLabel
                 contentType = ContentType.Username
                 errorMessage?.let { if (it.isNotEmpty()) error(it) }
             },
@@ -642,7 +660,7 @@ private fun RegisterUsernameTextField(
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Text(
-                        text = "Username",
+                        text = strings.auth.usernameLabel,
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontSize = 10.sp,
                             lineHeight = 12.sp,
@@ -662,7 +680,7 @@ private fun RegisterUsernameTextField(
                         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                             if (value.isEmpty()) {
                                 Text(
-                                    text = "budisiregar",
+                                    text = strings.auth.usernamePlaceholder,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = KuyText.copy(alpha = 0.45f),
                                 )
@@ -685,9 +703,16 @@ private fun findUsernameTakenException(error: Throwable?): UsernameTakenExceptio
     return null
 }
 
-@Preview(name = "Register reference", widthDp = 440, heightDp = 956, showSystemUi = true)
-@Preview(name = "Register compact", widthDp = 360, heightDp = 740)
+@Preview(name = "Register reference (ID)", widthDp = 440, heightDp = 956, showSystemUi = true)
+@Preview(name = "Register compact (ID)", widthDp = 360, heightDp = 740)
 @Composable
 private fun RegisterPreview() {
-    OlahragaKuyTheme { RegisterScreen(onBack = {}, onRegistered = {}) }
+    OlahragaKuyTheme(language = AppLanguage.ID) { RegisterScreen(onBack = {}, onRegistered = {}) }
+}
+
+@Preview(name = "Register reference (EN)", widthDp = 440, heightDp = 956, showSystemUi = true)
+@Preview(name = "Register compact (EN)", widthDp = 360, heightDp = 740)
+@Composable
+private fun RegisterEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) { RegisterScreen(onBack = {}, onRegistered = {}) }
 }

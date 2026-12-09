@@ -3,6 +3,7 @@ package com.example.olahragakuy.pages.profile.admin
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,7 +14,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.History
@@ -41,6 +44,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.olahragakuy.pages.profile.user.LogoutConfirmationDialog
 import com.example.olahragakuy.ui.components.KuySubScreenTopBar
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.KuyLanguageSettingsCard
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.admin
+import com.example.olahragakuy.ui.i18n.profile
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeText
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
@@ -52,7 +60,7 @@ private val AdminRedLogout = Color(0xFFE53935)
 
 /**
  * Halaman pengaturan menu khusus Admin yang dibuka dari tombol menu kanan atas pada [AdminProfileScreen].
- * Menyediakan akses ke Ganti Email, Ganti Password, History Action, dan Keluar Akun.
+ * Menyediakan akses ke Ganti Email, Ganti Password, History Action, Pengaturan Bahasa, dan Keluar Akun.
  */
 @Composable
 fun AdminProfileEditScreen(
@@ -63,6 +71,7 @@ fun AdminProfileEditScreen(
     onLogout: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
     var showLogoutDialog by rememberSaveable { mutableStateOf(false) }
 
     BackHandler {
@@ -89,7 +98,7 @@ fun AdminProfileEditScreen(
         contentColor = HomeText,
         topBar = {
             KuySubScreenTopBar(
-                title = "Pengaturan Admin",
+                title = strings.admin.adminSettingsTitle,
                 onBackClick = onBack,
                 containerColor = HomeNavy,
                 showDivider = true,
@@ -103,29 +112,35 @@ fun AdminProfileEditScreen(
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            AdminSettingsGradientCard(
-                icon = Icons.Default.Email,
-                title = "Ganti Email",
-                onClick = onChangeEmail,
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                AdminSettingsGradientCard(
+                    icon = Icons.Default.Email,
+                    title = strings.profile.changeEmailTitle,
+                    onClick = onChangeEmail,
+                )
 
-            Spacer(Modifier.height(20.dp))
+                AdminSettingsGradientCard(
+                    icon = Icons.Default.Lock,
+                    title = strings.profile.changePasswordTitle,
+                    onClick = onChangePassword,
+                )
 
-            AdminSettingsGradientCard(
-                icon = Icons.Default.Lock,
-                title = "Ganti Password",
-                onClick = onChangePassword,
-            )
+                AdminSettingsGradientCard(
+                    icon = Icons.Default.History,
+                    title = strings.admin.historyActionTitle,
+                    onClick = onHistoryAction,
+                )
 
-            Spacer(Modifier.height(20.dp))
+                KuyLanguageSettingsCard()
+            }
 
-            AdminSettingsGradientCard(
-                icon = Icons.Default.History,
-                title = "History Action",
-                onClick = onHistoryAction,
-            )
-
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(16.dp))
 
             Button(
                 onClick = { showLogoutDialog = true },
@@ -136,7 +151,7 @@ fun AdminProfileEditScreen(
                 colors = ButtonDefaults.buttonColors(containerColor = AdminRedLogout),
             ) {
                 Text(
-                    text = "Keluar Akun",
+                    text = strings.profile.logoutButton,
                     color = Color.White,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
@@ -188,10 +203,24 @@ private fun AdminSettingsGradientCard(
     }
 }
 
-@Preview(name = "Admin Profile Edit", showBackground = true, showSystemUi = true)
+@Preview(name = "Admin Profile Edit (ID)", showBackground = true, showSystemUi = true)
 @Composable
 private fun AdminProfileEditScreenPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        AdminProfileEditScreen(
+            onBack = {},
+            onChangeEmail = {},
+            onChangePassword = {},
+            onHistoryAction = {},
+            onLogout = {},
+        )
+    }
+}
+
+@Preview(name = "Admin Profile Edit (EN)", showBackground = true, showSystemUi = true)
+@Composable
+private fun AdminProfileEditScreenEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
         AdminProfileEditScreen(
             onBack = {},
             onChangeEmail = {},

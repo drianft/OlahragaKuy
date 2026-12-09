@@ -68,6 +68,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.olahragakuy.R
 import com.example.olahragakuy.pages.posts.formatBadgeCount
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppStrings
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.common
+import com.example.olahragakuy.ui.i18n.nav
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -118,7 +123,7 @@ fun rememberKuyFrostedSurfaceColor(isScrolledOverFeed: Boolean): Color {
 fun KuyBackIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    contentDescription: String = "Kembali",
+    contentDescription: String = LocalAppStrings.current.nav.backDesc,
     tint: Color = Color.White,
     enabled: Boolean = true,
 ) {
@@ -198,7 +203,7 @@ fun KuySubScreenTopBar(
 fun KuyFloatingMapBackButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    contentDescription: String = "Kembali",
+    contentDescription: String = LocalAppStrings.current.nav.backDesc,
     enabled: Boolean = true,
 ) {
     Surface(
@@ -270,6 +275,15 @@ enum class HomeNavTab(
         val LATIHAN: HomeNavTab = TRAINING
         val PROFIL: HomeNavTab? = null
     }
+}
+
+/** Label tab terlokalisasi (`ID` ↔ `EN`) tanpa mengubah properti kanonis [HomeNavTab.label]. */
+fun HomeNavTab.localizedLabel(strings: AppStrings): String = when (this) {
+    HomeNavTab.HOME -> strings.nav.tabHome
+    HomeNavTab.SEARCH -> strings.nav.tabSearch
+    HomeNavTab.TRAINING -> strings.nav.tabTraining
+    HomeNavTab.VENUE -> strings.nav.tabVenue
+    HomeNavTab.CHAT -> strings.nav.tabChat
 }
 
 @Composable
@@ -428,16 +442,17 @@ private fun KuyTopBarProfileAvatarButton(
     onProfileClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
     Box(
         modifier = modifier
             .size(TopBarTouchTargetSize)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onProfileClick)
-            .semantics { contentDescription = "Profil" },
+            .semantics { contentDescription = strings.nav.profileDesc },
         contentAlignment = Alignment.Center,
     ) {
         KuyUserAvatar(
-            name = userDisplayName.trim().ifEmpty { "P" },
+            name = userDisplayName.trim().ifEmpty { strings.commonDefaultUserName.take(1) },
             size = TopBarAvatarSize,
             fontSize = 13.sp,
             photoUrl = userAvatarUrl,
@@ -449,9 +464,10 @@ private fun KuyTopBarProfileAvatarButton(
 private fun KuyTopBarDefaultLogo(
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
     Image(
         painter = painterResource(R.drawable.logo_olahragakuy_1),
-        contentDescription = "OlahragaKUY",
+        contentDescription = strings.nav.brandLogoDesc,
         modifier = modifier.height(32.dp),
         contentScale = ContentScale.Fit,
     )
@@ -466,6 +482,7 @@ private fun KuyTopBarDefaultTrailing(
     onStreakClick: () -> Unit,
     onNotificationClick: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     if (showStreak) {
         Surface(
             onClick = onStreakClick,
@@ -483,7 +500,7 @@ private fun KuyTopBarDefaultTrailing(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.LocalFireDepartment,
-                    contentDescription = "Streak $safeStreakCount hari",
+                    contentDescription = strings.nav.streakDaysDesc(safeStreakCount),
                     tint = if (streakActive) HomeOrange else MutedNavIconColor,
                     modifier = Modifier.size(16.dp),
                 )
@@ -513,9 +530,9 @@ private fun KuyTopBarDefaultTrailing(
             Icon(
                 imageVector = Icons.Outlined.Notifications,
                 contentDescription = if (notifBadgeText != null) {
-                    "Notifikasi ($notifBadgeText baru)"
+                    strings.nav.withUnreadBadge(strings.nav.notificationsDesc, notifBadgeText)
                 } else {
-                    "Notifikasi"
+                    strings.nav.notificationsDesc
                 },
                 tint = Color.White,
                 modifier = Modifier.size(TopBarNotifIconSize),
@@ -540,6 +557,7 @@ fun KuyBottomNavBar(
     unreadChatCount: Int = 0,
     isScrolledOverFeed: Boolean = false,
 ) {
+    val strings = LocalAppStrings.current
     val chatBadgeText = formatBadgeCount(unreadChatCount)
     val bottomBarContainerColor = rememberKuyFrostedSurfaceColor(isScrolledOverFeed)
     val frostedProgress by animateFloatAsState(
@@ -571,10 +589,11 @@ fun KuyBottomNavBar(
                 val iconTint = if (selected) Color.White else MutedNavIconColor
                 val iconVector = if (selected) tab.selectedIcon else tab.unselectedIcon
                 val iconSize = if (tab == HomeNavTab.SEARCH && selected) 26.dp else 24.dp
+                val localizedTabLabel = tab.localizedLabel(strings)
                 val description = if (tab == HomeNavTab.CHAT && chatBadgeText != null) {
-                    "${tab.label} ($chatBadgeText baru)"
+                    strings.nav.withUnreadBadge(localizedTabLabel, chatBadgeText)
                 } else {
-                    tab.label
+                    localizedTabLabel
                 }
 
                 Box(
@@ -662,6 +681,7 @@ fun HomeLogoButton(
     badgeCount: Int = 0,
     onClick: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     val badgeText = formatBadgeCount(badgeCount)
     if (iconRes != null) {
         Box(
@@ -677,7 +697,11 @@ fun HomeLogoButton(
             ) {
                 Icon(
                     painter = painterResource(iconRes),
-                    contentDescription = if (badgeText != null) "$label ($badgeText baru)" else label,
+                    contentDescription = if (badgeText != null) {
+                        strings.nav.withUnreadBadge(label, badgeText)
+                    } else {
+                        label
+                    },
                     tint = KuyBlue,
                     modifier = Modifier.size(30.dp),
                 )
@@ -698,19 +722,35 @@ fun HomeLogoButton(
             modifier = Modifier.width(48.dp).heightIn(min = 48.dp),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Isi logo", color = Color(0xFF5094D5), fontSize = 9.sp)
+                Text(
+                    text = if (strings.language == AppLanguage.EN) "Logo" else "Isi logo",
+                    color = Color(0xFF5094D5),
+                    fontSize = 9.sp,
+                )
                 Text(label, color = Color(0xFF5094D5), fontSize = 9.sp)
             }
         }
     }
 }
 
-@Preview(name = "Top Bar Streak Aktif + Badge", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Top Bar Streak Aktif + Badge (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun KuyHomeTopBarActivePreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         KuyHomeTopBar(
             userDisplayName = "Budi Siregar",
+            streakCount = 5,
+            unreadNotificationCount = 3,
+        )
+    }
+}
+
+@Preview(name = "Top Bar Streak Active + Badge (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun KuyHomeTopBarActiveEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        KuyHomeTopBar(
+            userDisplayName = "Alex Runner",
             streakCount = 5,
             unreadNotificationCount = 3,
         )
@@ -837,14 +877,51 @@ private fun KuyHomeTopBarChatPreview() {
     }
 }
 
-@Preview(name = "Bottom Nav 5 Tab + Badge Chat", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Bottom Nav 5 Tab + Badge Chat (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun KuyBottomNavBarPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         KuyBottomNavBar(
             selectedTab = HomeNavTab.HOME,
             onSelectTab = {},
             unreadChatCount = 12,
+        )
+    }
+}
+
+@Preview(name = "Bottom Nav 5 Tabs + Chat Badge (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun KuyBottomNavBarEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        KuyBottomNavBar(
+            selectedTab = HomeNavTab.HOME,
+            onSelectTab = {},
+            unreadChatCount = 12,
+        )
+    }
+}
+
+@Preview(name = "Sub Screen Top Bar (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun KuySubScreenTopBarEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        val strings = LocalAppStrings.current
+        KuySubScreenTopBar(
+            title = "Account Settings",
+            onBackClick = {},
+            showDivider = true,
+            applyStatusBarsPadding = false,
+            actions = {
+                TextButton(onClick = {}) {
+                    Text(
+                        text = strings.common.save,
+                        color = HomeOrange,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                    )
+                }
+            },
         )
     }
 }

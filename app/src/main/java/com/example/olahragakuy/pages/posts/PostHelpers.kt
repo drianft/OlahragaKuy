@@ -14,6 +14,12 @@ import com.example.olahragakuy.pages.profile.user.isValidUsernameFormat
 import com.example.olahragakuy.pages.profile.user.normalizeDisplayName
 import com.example.olahragakuy.pages.profile.user.normalizeUsername
 import com.example.olahragakuy.pages.profile.user.resolveSafeUsernameFallback
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStrings
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.feed
+import com.example.olahragakuy.ui.i18n.notification
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -25,7 +31,7 @@ import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
 
-/** Pilihan topik cepat saat membuat atau mencari postingan. */
+/** Pilihan topik cepat kanonis (disimpan ke `posts.category` di Firestore). */
 val DefaultPostCategories = listOf(
     "Makanan Sehat",
     "Foto Orang",
@@ -33,6 +39,23 @@ val DefaultPostCategories = listOf(
     "Bulking",
     "Kardio",
 )
+
+/** Mengembalikan label tampilan terlokalisasi untuk kategori post kanonis (fallback ke nilai asli bila kustom). */
+fun localizedPostCategoryLabel(
+    canonicalCategory: String,
+    strings: AppStrings,
+): String {
+    val trimmed = canonicalCategory.trim()
+    if (trimmed.isEmpty()) return ""
+    return when (trimmed.lowercase(Locale.ROOT)) {
+        "makanan sehat" -> strings.feed.categoryHealthyFood
+        "foto orang" -> strings.feed.categoryPeoplePhotos
+        "olahraga pagi" -> strings.feed.categoryMorningWorkout
+        "bulking" -> strings.feed.categoryBulking
+        "kardio" -> strings.feed.categoryCardio
+        else -> trimmed
+    }
+}
 
 /** Jenis notifikasi aktivitas postingan, laporan pengguna, & peringatan admin. */
 enum class NotificationType(val code: String, val message: String) {
@@ -48,6 +71,15 @@ enum class NotificationType(val code: String, val message: String) {
     }
 }
 
+/** Mengembalikan teks aktivitas notifikasi sesuai bahasa aktif tanpa mengubah nilai kanonis [NotificationType.message]. */
+fun NotificationType.localizedMessage(strings: AppStrings): String = when (this) {
+    NotificationType.LIKE -> strings.notification.activityLike
+    NotificationType.COMMENT -> strings.notification.activityComment
+    NotificationType.TAG -> strings.notification.activityTag
+    NotificationType.WARNING -> strings.notification.activityWarning
+    NotificationType.REPORT_SENT -> strings.notification.activityReportSent
+}
+
 /** Representasi UI satu item notifikasi. */
 data class NotificationUiModel(
     val id: String,
@@ -58,11 +90,6 @@ data class NotificationUiModel(
     val createdAtMillis: Long = System.currentTimeMillis(),
     val title: String = "",
     val description: String = "",
-)
-
-private val INDONESIAN_MONTH_SHORT = arrayOf(
-    "Jan", "Feb", "Mar", "Apr", "Mei", "Jun",
-    "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
 )
 
 /** Representasi UI satu postingan di beranda, pencarian, dan detail notifikasi. */
@@ -176,30 +203,34 @@ fun shouldSendOrShowSocialNotification(
 }
 
 /**
- * Memformat timestamp postingan menjadi label waktu ringkas ala X bahasa Indonesia:
- * `< 1 menit` -> `"Baru"`, `< 60 menit` -> `"12m"`, `< 24 jam` -> `"2j"`,
- * `< 7 hari` -> `"3h"`, tahun sama -> `"2 Des"`, beda tahun -> `"2 Des 25"`.
+ * Memformat timestamp postingan menjadi label waktu ringkas ala X:
+ * - ID: `< 1 menit` -> `"Baru"`, `< 60 menit` -> `"12m"`, `< 24 jam` -> `"2j"`,
+ *   `< 7 hari` -> `"3h"`, tahun sama -> `"2 Des"`, beda tahun -> `"2 Des 25"`.
+ * - EN: `< 1 min` -> `"Just now"`, `< 60 min` -> `"12m"`, `< 24 hr` -> `"2h"`,
+ *   `< 7 days` -> `"3d"`, same year -> `"2 Dec"`, different year -> `"2 Dec 25"`.
  */
 fun formatCompactPostTime(
     timestampMillis: Long,
     nowMillis: Long = System.currentTimeMillis(),
     timeZone: TimeZone = TimeZone.getDefault(),
+    language: AppLanguage = AppLanguage.ID,
 ): String {
-    if (timestampMillis <= 0L) return "Baru"
+    val feed = AppStringsProvider.get(language).feed
+    if (timestampMillis <= 0L) return feed.timeJustNow
     val diffMillis = (nowMillis - timestampMillis).coerceAtLeast(0L)
     val diffMinutes = diffMillis / 60_000L
     val diffHours = diffMillis / 3_600_000L
     val diffDays = diffMillis / 86_400_000L
     return when {
-        diffMinutes < 1L -> "Baru"
-        diffMinutes < 60L -> "${diffMinutes}m"
-        diffHours < 24L -> "${diffHours}j"
-        diffDays < 7L -> "${diffDays}h"
+        diffMinutes < 1L -> feed.timeJustNow
+        diffMinutes < 60L -> "${diffMinutes}${feed.timeMinuteSuffix}"
+        diffHours < 24L -> "${diffHours}${feed.timeHourSuffix}"
+        diffDays < 7L -> "${diffDays}${feed.timeDaySuffix}"
         else -> {
             val postCal = Calendar.getInstance(timeZone).apply { timeInMillis = timestampMillis }
             val nowCal = Calendar.getInstance(timeZone).apply { timeInMillis = nowMillis }
             val day = postCal.get(Calendar.DAY_OF_MONTH)
-            val month = INDONESIAN_MONTH_SHORT[postCal.get(Calendar.MONTH).coerceIn(0, 11)]
+            val month = feed.shortMonths[postCal.get(Calendar.MONTH).coerceIn(0, 11)]
             val postYear = postCal.get(Calendar.YEAR)
             val nowYear = nowCal.get(Calendar.YEAR)
             if (postYear == nowYear) {
@@ -212,9 +243,14 @@ fun formatCompactPostTime(
     }
 }
 
-private val COMPACT_TIME_SHORT_REGEX = Regex("^\\d+[mjh]$", RegexOption.IGNORE_CASE)
+private val COMPACT_TIME_SHORT_ID_REGEX = Regex("^(\\d+)([mjh])$", RegexOption.IGNORE_CASE)
+private val COMPACT_TIME_SHORT_EN_DAY_REGEX = Regex("^(\\d+)d$", RegexOption.IGNORE_CASE)
 private val COMPACT_DATE_ID_REGEX = Regex(
     "^\\d{1,2}\\s+(Jan|Feb|Mar|Apr|Mei|Jun|Jul|Agu|Sep|Okt|Nov|Des)(?:\\s+\\d{2})?$",
+    RegexOption.IGNORE_CASE,
+)
+private val COMPACT_DATE_EN_REGEX = Regex(
+    "^\\d{1,2}\\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:\\s+\\d{2})?$",
     RegexOption.IGNORE_CASE,
 )
 private val RELATIVE_MINUTES_ID_REGEX = Regex("^(\\d+)\\s+menit(?:\\s+yang)?\\s+lalu$", RegexOption.IGNORE_CASE)
@@ -245,63 +281,107 @@ private val ID_TO_EN_MONTH_TOKENS = listOf(
  * - 0 nama -> `""`
  * - 1 nama -> `"Evan"`
  * - 2 nama -> `"Evan & Farel"`
- * - >= 3 nama -> `"Evan, Farel & 3 lainnya"`
+ * - >= 3 nama -> `"Evan, Farel & 3 lainnya"` (ID) / `"Evan, Farel & 3 others"` (EN)
  */
-fun formatTaggedFriendsSummary(names: List<String>): String {
+fun formatTaggedFriendsSummary(
+    names: List<String>,
+    language: AppLanguage = AppLanguage.ID,
+): String {
     val clean = names.map { it.trim() }.filter { it.isNotEmpty() }
+    val feed = AppStringsProvider.get(language).feed
     return when (clean.size) {
         0 -> ""
         1 -> clean[0]
         2 -> "${clean[0]} & ${clean[1]}"
-        else -> "${clean[0]}, ${clean[1]} & ${clean.size - 2} lainnya"
+        else -> "${clean[0]}, ${clean[1]} ${feed.taggedFriendsMore(clean.size - 2)}"
     }
 }
 
 /**
  * Memformat kategori/topik postingan yang dipisahkan koma menjadi daftar hashtag halus
  * (mis. `"Foto Orang, Kardio"` -> `"#Foto Orang  #Kardio"`).
+ * Jika [strings] diberikan, kategori standar akan diterjemahkan lewat [localizedPostCategoryLabel].
  */
-fun formatPostTopicHashtags(rawCategory: String): String {
+fun formatPostTopicHashtags(
+    rawCategory: String,
+    strings: AppStrings? = null,
+): String {
     val cleanTags = rawCategory
         .split(",", ";")
         .map { it.trim().trimStart('#').trim() }
         .filter { it.isNotEmpty() }
         .distinctBy { it.lowercase(Locale.ROOT) }
     if (cleanTags.isEmpty()) return ""
-    return cleanTags.joinToString("  ") { "#$it" }
+    return cleanTags.joinToString("  ") { tag ->
+        val displayTag = if (strings != null) localizedPostCategoryLabel(tag, strings) else tag
+        "#$displayTag"
+    }
 }
 
 /**
  * Mengonversi timestamp atau label waktu mentah postingan menjadi format ringkas ala X
- * (`Baru`, `12m`, `2j`, `6h`, `4 Des`).
+ * (`Baru`/`Just now`, `12m`, `2j`/`2h`, `6h`/`6d`, `4 Des`/`4 Dec`).
  */
 fun formatCompactPostTimeFromRawLabel(
     rawLabel: String,
     createdAtMillis: Long = 0L,
     nowMillis: Long = System.currentTimeMillis(),
     timeZone: TimeZone = TimeZone.getDefault(),
+    language: AppLanguage = AppLanguage.ID,
 ): String {
     if (createdAtMillis > 0L) {
         return formatCompactPostTime(
             timestampMillis = createdAtMillis,
             nowMillis = nowMillis,
             timeZone = timeZone,
+            language = language,
         )
     }
+    val feed = AppStringsProvider.get(language).feed
     val trimmed = rawLabel
         .replace('\u00A0', ' ')
         .replace('\u202F', ' ')
         .trim()
-    if (trimmed.isEmpty()) return "Baru"
-    if (trimmed.equals("Baru", ignoreCase = true) || trimmed.equals("Baru saja", ignoreCase = true)) {
-        return "Baru"
+    if (trimmed.isEmpty()) return feed.timeJustNow
+    if (
+        trimmed.equals("Baru", ignoreCase = true) ||
+        trimmed.equals("Baru saja", ignoreCase = true) ||
+        trimmed.equals("Just now", ignoreCase = true)
+    ) {
+        return feed.timeJustNow
     }
-    if (COMPACT_TIME_SHORT_REGEX.matches(trimmed) || COMPACT_DATE_ID_REGEX.matches(trimmed)) {
+    COMPACT_TIME_SHORT_ID_REGEX.matchEntire(trimmed)?.let { match ->
+        if (language == AppLanguage.ID) return trimmed
+        val value = match.groupValues[1]
+        val suffix = when (match.groupValues[2].lowercase(Locale.ROOT)) {
+            "m" -> feed.timeMinuteSuffix
+            "j" -> feed.timeHourSuffix
+            "h" -> feed.timeDaySuffix
+            else -> match.groupValues[2]
+        }
+        return "$value$suffix"
+    }
+    if (language == AppLanguage.EN && COMPACT_TIME_SHORT_EN_DAY_REGEX.matches(trimmed)) {
         return trimmed
     }
-    RELATIVE_MINUTES_ID_REGEX.matchEntire(trimmed)?.let { return "${it.groupValues[1]}m" }
-    RELATIVE_HOURS_ID_REGEX.matchEntire(trimmed)?.let { return "${it.groupValues[1]}j" }
-    RELATIVE_DAYS_ID_REGEX.matchEntire(trimmed)?.let { return "${it.groupValues[1]}h" }
+    if (COMPACT_DATE_ID_REGEX.matches(trimmed)) {
+        if (language == AppLanguage.ID) return trimmed
+        return ID_TO_EN_MONTH_TOKENS.fold(trimmed) { acc, (regex, replacement) ->
+            regex.replace(acc, replacement)
+        }
+    }
+    if (language == AppLanguage.EN && COMPACT_DATE_EN_REGEX.matches(trimmed)) {
+        return trimmed
+    }
+    RELATIVE_MINUTES_ID_REGEX.matchEntire(trimmed)?.let {
+        return "${it.groupValues[1]}${feed.timeMinuteSuffix}"
+    }
+    RELATIVE_HOURS_ID_REGEX.matchEntire(trimmed)?.let {
+        return "${it.groupValues[1]}${feed.timeHourSuffix}"
+    }
+    RELATIVE_DAYS_ID_REGEX.matchEntire(trimmed)?.let {
+        return "${it.groupValues[1]}${feed.timeDaySuffix}"
+    }
 
     val normalizedForUsParse = ID_TO_EN_MONTH_TOKENS.fold(trimmed) { acc, (regex, replacement) ->
         regex.replace(acc, replacement)
@@ -319,6 +399,7 @@ fun formatCompactPostTimeFromRawLabel(
                 timestampMillis = parsed.time,
                 nowMillis = nowMillis,
                 timeZone = timeZone,
+                language = language,
             )
         }
     }
@@ -333,6 +414,7 @@ fun formatCompactPostTimeFromRawLabel(
             timestampMillis = fallbackParsed.time,
             nowMillis = nowMillis,
             timeZone = timeZone,
+            language = language,
         )
     }
 
@@ -463,19 +545,21 @@ fun parseNotificationUiModel(
     )
 }
 
-/** Mengelompokkan notifikasi ke "7 hari terakhir" dan "30 hari terakhir" sesuai desain Figma. */
+/** Mengelompokkan notifikasi ke periode 7 hari terakhir dan 30 hari terakhir sesuai desain Figma. */
 fun groupNotificationsByPeriod(
     notifications: List<NotificationUiModel>,
     nowMillis: Long = System.currentTimeMillis(),
+    language: AppLanguage = AppLanguage.ID,
 ): List<Pair<String, List<NotificationUiModel>>> {
+    val notifStrings = AppStringsProvider.get(language).notification
     val sevenDaysMs = 7L * 24 * 60 * 60 * 1000
     val sorted = notifications.sortedByDescending { it.createdAtMillis }
     val recent7 = sorted.filter { nowMillis - it.createdAtMillis <= sevenDaysMs }
     val older30 = sorted.filter { nowMillis - it.createdAtMillis > sevenDaysMs }
 
     return buildList {
-        if (recent7.isNotEmpty()) add("7 hari terakhir" to recent7)
-        if (older30.isNotEmpty()) add("30 hari terakhir" to older30)
+        if (recent7.isNotEmpty()) add(notifStrings.periodLast7Days to recent7)
+        if (older30.isNotEmpty()) add(notifStrings.periodLast30Days to older30)
     }
 }
 
@@ -729,7 +813,10 @@ fun togglePostLike(
                 FirebaseFirestoreException.Code.PERMISSION_DENIED ||
                 e.message?.contains("PERMISSION_DENIED", ignoreCase = true) == true
             if (!isPermissionDenied) {
-                onError(e.localizedMessage ?: "Gagal memperbarui suka.")
+                val fallbackError = AppStringsProvider.get(AppLanguageHolder.currentLanguage)
+                    .feed
+                    .errorUpdateLikeFailed
+                onError(e.localizedMessage ?: fallbackError)
             }
         }
 }
@@ -753,6 +840,7 @@ fun submitNewPost(
     authorUsername: String? = null,
 ) {
     val trimmedCategory = category.trim()
+    val feedStrings = AppStringsProvider.get(context).feed
 
     fun savePostForUser(
         uid: String,
@@ -823,10 +911,10 @@ fun submitNewPost(
                         postRef.set(basePost)
                             .addOnSuccessListener { notifyTaggedFriendsAndComplete() }
                             .addOnFailureListener { fallbackError ->
-                                onError("Gagal menyimpan postingan: ${fallbackError.localizedMessage}")
+                                onError(feedStrings.errorSavePostFailed(fallbackError.localizedMessage))
                             }
                     } else {
-                        onError("Gagal menyimpan postingan: ${error.localizedMessage}")
+                        onError(feedStrings.errorSavePostFailed(error.localizedMessage))
                     }
                 }
         }
@@ -895,10 +983,10 @@ fun submitNewPost(
             .addOnSuccessListener { result ->
                 val user = result.user
                 if (user != null) resolveAuthorAndSave(user)
-                else onError("ID pengguna tidak ditemukan.")
+                else onError(feedStrings.errorUserIdNotFound)
             }
             .addOnFailureListener { error ->
-                onError("Login gagal: ${error.message}")
+                onError(feedStrings.errorAnonymousLoginFailed(error.message))
             }
     }
 }
@@ -908,7 +996,10 @@ fun syncCurrentUserToFirestore(onError: (String) -> Unit = {}) {
     val user = currentUserOrNull() ?: return
     ensureUserProfile(user).addOnFailureListener {
         if (currentUserOrNull()?.uid == user.uid) {
-            onError("Profil belum tersimpan di Firestore. Periksa koneksi dan izin database, lalu buka kembali beranda.")
+            val message = AppStringsProvider.get(AppLanguageHolder.currentLanguage)
+                .feed
+                .errorProfileSyncFailed
+            onError(message)
         }
     }
 }
@@ -1250,7 +1341,10 @@ fun loadFirebaseFriends(
                     }
                     .addOnFailureListener { err ->
                         if (collected.isEmpty()) {
-                            onError(err.localizedMessage ?: "Gagal memuat daftar akun dari Firebase.")
+                            val fallbackError = AppStringsProvider.get(AppLanguageHolder.currentLanguage)
+                                .feed
+                                .errorLoadAccountsFailed
+                            onError(err.localizedMessage ?: fallbackError)
                         } else {
                             publishMerged()
                         }

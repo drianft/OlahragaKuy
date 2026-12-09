@@ -13,11 +13,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -54,6 +59,10 @@ fun KuyRefreshHost(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    val context = LocalContext.current
+    val isPreview = LocalInspectionMode.current
+    val strings = LocalAppStrings.current
+    val latestStrings by rememberUpdatedState(strings)
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val snackbar = remember { SnackbarHostState() }
@@ -88,10 +97,24 @@ fun KuyRefreshHost(
                 } finally {
                     refreshing = false
                 }
+                val currentStrings = if (isPreview) latestStrings else AppStringsProvider.get(context)
+                val isEnglish = currentStrings.language == AppLanguage.EN
                 if (result.failures > 0) {
-                    snackbar.showSnackbar("Sebagian data gagal diperbarui. Silakan coba lagi.")
+                    snackbar.showSnackbar(
+                        if (isEnglish) {
+                            "Some data failed to refresh. Please try again."
+                        } else {
+                            "Sebagian data gagal diperbarui. Silakan coba lagi."
+                        },
+                    )
                 } else if (result.total == 0) {
-                    snackbar.showSnackbar("Tidak ada data untuk dimuat ulang. Isian tetap tersimpan.")
+                    snackbar.showSnackbar(
+                        if (isEnglish) {
+                            "No data to refresh. Your entries remain saved."
+                        } else {
+                            "Tidak ada data untuk dimuat ulang. Isian tetap tersimpan."
+                        },
+                    )
                 } else {
                     badgeJob = scope.launch {
                         showCompletedBadge = true
@@ -108,13 +131,18 @@ fun KuyRefreshHost(
                 state = rememberScrollableState { 0f },
                 orientation = Orientation.Vertical,
             )
+            val refreshActionLabel = if (strings.language == AppLanguage.EN) {
+                "Refresh page"
+            } else {
+                "Refresh halaman"
+            }
             KuyPullToRefreshBox(
                 isRefreshing = refreshing,
                 onRefresh = refresh,
                 showRefreshCompleted = showCompletedBadge,
                 indicatorModifier = Modifier.statusBarsPadding(),
                 modifier = Modifier.fillMaxSize().semantics {
-                    customActions = listOf(CustomAccessibilityAction("Refresh halaman") {
+                    customActions = listOf(CustomAccessibilityAction(refreshActionLabel) {
                         refresh()
                         true
                     })

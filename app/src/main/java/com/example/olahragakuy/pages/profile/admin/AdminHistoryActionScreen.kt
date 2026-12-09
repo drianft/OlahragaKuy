@@ -46,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.Role
@@ -64,6 +66,15 @@ import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import com.example.olahragakuy.ui.components.KuyPostSearchBar
 import com.example.olahragakuy.ui.components.KuySubScreenTopBar
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStrings
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.admin
+import com.example.olahragakuy.ui.i18n.adminReport
+import com.example.olahragakuy.ui.i18n.common
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -80,6 +91,13 @@ private enum class HistoryActionFilter(val label: String) {
     IGNORED("Diabaikan"),
 }
 
+private fun HistoryActionFilter.localizedLabel(strings: AppStrings): String = when (this) {
+    HistoryActionFilter.ALL -> strings.adminReport.historyFilterAll
+    HistoryActionFilter.DELETED -> strings.adminReport.historyFilterDeleted
+    HistoryActionFilter.WARNED -> strings.adminReport.historyFilterWarned
+    HistoryActionFilter.IGNORED -> strings.adminReport.historyFilterIgnored
+}
+
 private val HistoryChipLightBg = Color(0xFFE6E8EC)
 private val HistoryDividerColor = Color(0xFF10243C)
 
@@ -87,19 +105,31 @@ internal fun filterAdminHistoryItems(
     items: List<AdminActionHistoryItem>,
     query: String,
     statusFilter: String? = null,
+    strings: AppStrings? = null,
+    language: AppLanguage? = null,
 ): List<AdminActionHistoryItem> {
     val cleanQuery = query.trim().lowercase()
     return items.filter { item ->
         val matchesStatus = statusFilter == null || item.actionStatus == statusFilter
+        val localizedCategory = strings?.adminReport?.localizeReportCategory(item.report.reportCategory)
+        val localizedAction = language?.let { formatAdminActionLabel(item.actionStatus, item.report.type, it) }
+        val localizedDateLong = if (language != null && item.actionTimestampMillis > 0L) {
+            formatReportDateIndonesian(item.actionTimestampMillis, language)
+        } else {
+            null
+        }
         val matchesQuery = cleanQuery.isEmpty() ||
             item.report.reportedUsername.lowercase().contains(cleanQuery) ||
             item.report.reporterUsername.lowercase().contains(cleanQuery) ||
             item.report.reportCategory.lowercase().contains(cleanQuery) ||
+            localizedCategory?.lowercase()?.contains(cleanQuery) == true ||
             item.report.contentPreview.lowercase().contains(cleanQuery) ||
             item.actionLabel.lowercase().contains(cleanQuery) ||
+            localizedAction?.lowercase()?.contains(cleanQuery) == true ||
             item.resolvedByName.lowercase().contains(cleanQuery) ||
             item.actionDateShort.lowercase().contains(cleanQuery) ||
-            item.actionDateLong.lowercase().contains(cleanQuery)
+            item.actionDateLong.lowercase().contains(cleanQuery) ||
+            localizedDateLong?.lowercase()?.contains(cleanQuery) == true
         matchesStatus && matchesQuery
     }
 }
@@ -117,9 +147,14 @@ fun AdminHistoryActionScreen(
     onPermanentDelete: ((AdminActionHistoryItem) -> Unit)? = null,
     onRestore: ((AdminActionHistoryItem) -> Unit)? = null,
 ) {
+    val context = LocalContext.current
     val isPreview = LocalInspectionMode.current
     val useFirestoreBackend = !isPreview && historyItems == null
     val focusManager = LocalFocusManager.current
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
+    val currentLanguage by rememberUpdatedState(language)
+    val reportStrings = strings.adminReport
 
     var remoteHistory by remember { mutableStateOf<List<AdminActionHistoryItem>>(emptyList()) }
     var loadingHistory by remember { mutableStateOf(useFirestoreBackend) }
@@ -146,6 +181,7 @@ fun AdminHistoryActionScreen(
                     loadingHistory = false
                     loadError = message
                 },
+                language = AppLanguageHolder.resolve(context),
             )
             onDispose { registration.remove() }
         }
@@ -186,18 +222,23 @@ fun AdminHistoryActionScreen(
                             actionBusy = false
                             removedIds = removedIds + item.id
                             selectedItemId = null
-                            feedbackMessage = "Riwayat tindakan @${item.report.reportedUsername} dihapus permanen"
+                            feedbackMessage = AppStringsProvider.get(currentLanguage)
+                                .adminReport
+                                .formatFeedbackHistoryDeleted(item.report.reportedUsername)
                             onPermanentDelete?.invoke(item)
                         },
                         onError = { err ->
                             actionBusy = false
                             actionError = err
                         },
+                        language = AppLanguageHolder.resolve(context),
                     )
                 } else {
                     removedIds = removedIds + item.id
                     selectedItemId = null
-                    feedbackMessage = "Riwayat tindakan @${item.report.reportedUsername} dihapus permanen"
+                    feedbackMessage = AppStringsProvider.get(currentLanguage)
+                        .adminReport
+                        .formatFeedbackHistoryDeleted(item.report.reportedUsername)
                     onPermanentDelete?.invoke(item)
                 }
             },
@@ -210,18 +251,23 @@ fun AdminHistoryActionScreen(
                             actionBusy = false
                             removedIds = removedIds + item.id
                             selectedItemId = null
-                            feedbackMessage = "Tindakan terhadap @${item.report.reportedUsername} berhasil dipulihkan"
+                            feedbackMessage = AppStringsProvider.get(currentLanguage)
+                                .adminReport
+                                .formatFeedbackHistoryRestored(item.report.reportedUsername)
                             onRestore?.invoke(item)
                         },
                         onError = { err ->
                             actionBusy = false
                             actionError = err
                         },
+                        language = AppLanguageHolder.resolve(context),
                     )
                 } else {
                     removedIds = removedIds + item.id
                     selectedItemId = null
-                    feedbackMessage = "Tindakan terhadap @${item.report.reportedUsername} berhasil dipulihkan"
+                    feedbackMessage = AppStringsProvider.get(currentLanguage)
+                        .adminReport
+                        .formatFeedbackHistoryRestored(item.report.reportedUsername)
                     onRestore?.invoke(item)
                 }
             },
@@ -231,10 +277,10 @@ fun AdminHistoryActionScreen(
         actionError?.let { msg ->
             AlertDialog(
                 onDismissRequest = { actionError = null },
-                title = { Text("Gagal memproses tindakan") },
+                title = { Text(reportStrings.actionErrorDialogTitle) },
                 text = { Text(msg) },
                 confirmButton = {
-                    TextButton(onClick = { actionError = null }) { Text("Mengerti") }
+                    TextButton(onClick = { actionError = null }) { Text(strings.common.gotIt) }
                 },
             )
         }
@@ -259,11 +305,13 @@ fun AdminHistoryActionScreen(
         HistoryActionFilter.IGNORED -> REPORT_STATUS_IGNORED
     }
 
-    val filteredHistory = remember(activeHistory, searchQuery, statusFilterCode) {
+    val filteredHistory = remember(activeHistory, searchQuery, statusFilterCode, strings, language) {
         filterAdminHistoryItems(
             items = activeHistory,
             query = searchQuery,
             statusFilter = statusFilterCode,
+            strings = strings,
+            language = language,
         )
     }
 
@@ -273,7 +321,7 @@ fun AdminHistoryActionScreen(
         contentColor = HomeText,
         topBar = {
             KuySubScreenTopBar(
-                title = "History Action",
+                title = strings.admin.historyActionTitle,
                 onBackClick = onBack,
                 containerColor = HomeNavy,
                 showDivider = true,
@@ -296,7 +344,7 @@ fun AdminHistoryActionScreen(
                     query = searchQuery,
                     onQueryChange = { searchQuery = it },
                     onSearch = { focusManager.clearFocus() },
-                    placeholder = "Cari riwayat aksi..",
+                    placeholder = reportStrings.searchHistoryPlaceholder,
                 )
 
                 Spacer(Modifier.height(14.dp))
@@ -320,7 +368,7 @@ fun AdminHistoryActionScreen(
                             ),
                         ) {
                             Text(
-                                text = filter.label,
+                                text = filter.localizedLabel(strings),
                                 color = if (selected) KuyBlue else HomeText,
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.Medium,
@@ -357,7 +405,7 @@ fun AdminHistoryActionScreen(
                                 modifier = Modifier.padding(horizontal = 16.dp),
                             ) {
                                 Text(
-                                    text = "Gagal memuat riwayat aksi",
+                                    text = reportStrings.loadHistoryErrorTitle,
                                     color = HomeText,
                                     fontFamily = Poppins,
                                     fontWeight = FontWeight.SemiBold,
@@ -380,7 +428,7 @@ fun AdminHistoryActionScreen(
                                     ),
                                 ) {
                                     Text(
-                                        text = "Coba Lagi",
+                                        text = strings.common.retry,
                                         fontFamily = Poppins,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 13.sp,
@@ -400,9 +448,9 @@ fun AdminHistoryActionScreen(
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
                                     text = if (activeHistory.isEmpty()) {
-                                        "Belum ada riwayat tindakan"
+                                        reportStrings.emptyHistoryTitle
                                     } else {
-                                        "Tidak ada riwayat yang cocok"
+                                        reportStrings.emptyFilteredHistoryTitle
                                     },
                                     color = HomeText,
                                     fontFamily = Poppins,
@@ -412,9 +460,9 @@ fun AdminHistoryActionScreen(
                                 Spacer(Modifier.height(6.dp))
                                 Text(
                                     text = if (activeHistory.isEmpty()) {
-                                        "Riwayat moderasi dari seluruh admin akan muncul di sini."
+                                        reportStrings.emptyHistoryBody
                                     } else {
-                                        "Coba ubah kata kunci pencarian atau filter status."
+                                        reportStrings.emptyFilteredHistoryBody
                                     },
                                     color = HomeText.copy(alpha = 0.7f),
                                     fontFamily = Poppins,
@@ -481,6 +529,15 @@ private fun AdminHistoryActionCard(
     item: AdminActionHistoryItem,
     onClick: () -> Unit,
 ) {
+    val reportStrings = LocalAppStrings.current.adminReport
+    val language = LocalAppLanguage.current
+    val localizedActionLabel = formatAdminActionLabel(item.actionStatus, item.report.type, language)
+    val localizedCategory = reportStrings.localizeReportCategory(item.report.reportCategory)
+    val displayDateShort = if (item.actionTimestampMillis > 0L) {
+        formatReportDateShort(item.actionTimestampMillis, language)
+    } else {
+        item.actionDateShort
+    }
     val cardShape = RoundedCornerShape(20.dp)
     val badgeColor = when (item.actionStatus) {
         REPORT_STATUS_RESOLVED_DELETED -> Color(0xFFE53935)
@@ -527,7 +584,7 @@ private fun AdminHistoryActionCard(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = item.actionDateShort,
+                        text = displayDateShort,
                         color = HomeText.copy(alpha = 0.75f),
                         fontFamily = Poppins,
                         fontSize = 11.sp,
@@ -546,7 +603,7 @@ private fun AdminHistoryActionCard(
                         border = BorderStroke(1.dp, badgeColor),
                     ) {
                         Text(
-                            text = item.actionLabel,
+                            text = localizedActionLabel,
                             color = Color.White,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.SemiBold,
@@ -555,7 +612,7 @@ private fun AdminHistoryActionCard(
                         )
                     }
                     Text(
-                        text = "oleh @${item.resolvedByName}",
+                        text = reportStrings.formatHistoryByAdmin(item.resolvedByName),
                         color = HomeText.copy(alpha = 0.78f),
                         fontFamily = Poppins,
                         fontSize = 11.sp,
@@ -587,7 +644,7 @@ private fun AdminHistoryActionCard(
                             Spacer(Modifier.height(2.dp))
                         }
                         Text(
-                            text = "Kategori: ${item.report.reportCategory}",
+                            text = reportStrings.formatReportCategoryPrefix(localizedCategory),
                             color = HomeText.copy(alpha = 0.78f),
                             fontFamily = Poppins,
                             fontSize = 11.sp,
@@ -600,7 +657,7 @@ private fun AdminHistoryActionCard(
 
                     Icon(
                         imageVector = Icons.Default.PlayArrow,
-                        contentDescription = "Lihat detail riwayat",
+                        contentDescription = reportStrings.viewHistoryDetailDesc,
                         tint = HomeOrange,
                         modifier = Modifier.size(22.dp),
                     )
@@ -615,6 +672,7 @@ private fun HistoryThumbnail(
     thumbnailUrl: String?,
     type: AdminReportType,
 ) {
+    val reportStrings = LocalAppStrings.current.adminReport
     val thumbShape = RoundedCornerShape(14.dp)
     Box(
         modifier = Modifier
@@ -627,7 +685,7 @@ private fun HistoryThumbnail(
         if (!thumbnailUrl.isNullOrBlank()) {
             SubcomposeAsyncImage(
                 model = thumbnailUrl,
-                contentDescription = "Cuplikan konten riwayat",
+                contentDescription = reportStrings.historyThumbnailDesc,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
                 error = {
@@ -640,10 +698,18 @@ private fun HistoryThumbnail(
     }
 }
 
-@Preview(name = "Admin History Action", showBackground = true, showSystemUi = true)
+@Preview(name = "Riwayat Aksi Admin (ID)", showBackground = true, showSystemUi = true)
 @Composable
 private fun AdminHistoryActionScreenPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        AdminHistoryActionScreen(onBack = {})
+    }
+}
+
+@Preview(name = "Admin Action History (EN)", showBackground = true, showSystemUi = true)
+@Composable
+private fun AdminHistoryActionScreenEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
         AdminHistoryActionScreen(onBack = {})
     }
 }

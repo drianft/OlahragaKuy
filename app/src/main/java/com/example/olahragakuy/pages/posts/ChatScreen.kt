@@ -135,6 +135,14 @@ import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.components.KuyUserAvatar
 import com.example.olahragakuy.ui.components.rememberHomeFeedScrollState
 import com.example.olahragakuy.ui.components.rememberKuyFrostedSurfaceColor
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStrings
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.chat
+import com.example.olahragakuy.ui.i18n.common
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -164,12 +172,25 @@ enum class ChatTab(val label: String) {
     KOMUNITAS("Komunitas"),
 }
 
+fun ChatTab.localizedLabel(strings: AppStrings): String = when (this) {
+    ChatTab.ORANG -> strings.chat.filterPeople
+    ChatTab.KOMUNITAS -> strings.chat.filterCommunity
+}
+
 enum class ChatInboxFilter(val label: String) {
     ALL("Semua"),
     UNREAD("Belum dibaca"),
     DIRECT("Orang"),
     GROUPS("Komunitas"),
     REQUESTS("Permintaan"),
+}
+
+fun ChatInboxFilter.localizedLabel(strings: AppStrings): String = when (this) {
+    ChatInboxFilter.ALL -> strings.chat.filterAll
+    ChatInboxFilter.UNREAD -> strings.chat.filterUnread
+    ChatInboxFilter.DIRECT -> strings.chat.filterPeople
+    ChatInboxFilter.GROUPS -> strings.chat.filterCommunity
+    ChatInboxFilter.REQUESTS -> strings.chat.filterRequests
 }
 
 private enum class ChatComposeStage {
@@ -1337,14 +1358,16 @@ sealed interface ChatTimelineItem {
 }
 
 /**
- * Memformat label pemisah tanggal di ruang chat:
- * `"Hari ini"`, `"Kemarin"`, atau tanggal ringkas Indonesia (`"d MMM yyyy"`).
+ * Memformat label pemisah tanggal di ruang chat sesuai [language]:
+ * `"Hari ini"`/`"Today"`, `"Kemarin"`/`"Yesterday"`, atau tanggal ringkas (`"d MMM yyyy"`).
  */
 fun formatChatDateSeparatorLabel(
     messageMillis: Long,
     nowMillis: Long,
     timeZone: TimeZone = TimeZone.getDefault(),
+    language: AppLanguage = AppLanguage.ID,
 ): String {
+    val chatStrings = AppStringsProvider.get(language).chat
     val safeMsgMillis = messageMillis.coerceAtLeast(0L)
     val safeNowMillis = nowMillis.coerceAtLeast(0L)
     val msgCal = Calendar.getInstance(timeZone).apply { timeInMillis = safeMsgMillis }
@@ -1352,17 +1375,16 @@ fun formatChatDateSeparatorLabel(
 
     val isSameDay = msgCal.get(Calendar.YEAR) == nowCal.get(Calendar.YEAR) &&
         msgCal.get(Calendar.DAY_OF_YEAR) == nowCal.get(Calendar.DAY_OF_YEAR)
-    if (isSameDay) return "Hari ini"
+    if (isSameDay) return chatStrings.dateToday
 
     val yesterdayCal = (nowCal.clone() as Calendar).apply {
         add(Calendar.DAY_OF_YEAR, -1)
     }
     val isYesterday = msgCal.get(Calendar.YEAR) == yesterdayCal.get(Calendar.YEAR) &&
         msgCal.get(Calendar.DAY_OF_YEAR) == yesterdayCal.get(Calendar.DAY_OF_YEAR)
-    if (isYesterday) return "Kemarin"
+    if (isYesterday) return chatStrings.dateYesterday
 
-    val localeId = Locale.forLanguageTag("id-ID")
-    return SimpleDateFormat("d MMM yyyy", localeId).apply {
+    return SimpleDateFormat("d MMM yyyy", language.toLocale()).apply {
         this.timeZone = timeZone
     }.format(Date(safeMsgMillis))
 }
@@ -1376,6 +1398,7 @@ fun buildChatTimelineItems(
     messages: List<ChatMessageUiModel>,
     nowMillis: Long = System.currentTimeMillis(),
     timeZone: TimeZone = TimeZone.getDefault(),
+    language: AppLanguage = AppLanguage.ID,
 ): List<ChatTimelineItem> {
     if (messages.isEmpty()) return emptyList()
 
@@ -1411,6 +1434,7 @@ fun buildChatTimelineItems(
                         messageMillis = msg.createdAtMillis,
                         nowMillis = nowMillis,
                         timeZone = timeZone,
+                        language = language,
                     ),
                 ),
             )
@@ -1459,6 +1483,8 @@ fun ChatScreen(
     val context = LocalContext.current
     val refreshRegistry = LocalKuyRefresh.current
     val isPreview = LocalInspectionMode.current
+    val strings = LocalAppStrings.current
+    val chatStrings = strings.chat
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -2213,7 +2239,7 @@ fun ChatScreen(
                     context = context,
                 )
                 showGroupInfo = false
-                val feedback = "Komunitas ini telah dihapus"
+                val feedback = AppStringsProvider.get(context).chat.communityDeletedFeedback
                 if (shouldReturnDirectlyOnBack) {
                     Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
                     onBack()
@@ -2316,17 +2342,18 @@ fun ChatScreen(
                     isBatchProcessing = false
                     showBatchDeleteDialog = false
                     selectedRoomIdsForBatch = emptyList()
+                    val latestChatStrings = if (isPreview) chatStrings else AppStringsProvider.get(context).chat
                     val summaryMessage = when {
                         failureCount == 0 && exitOnly ->
-                            if (successCount == 1) "Berhasil keluar dari komunitas"
-                            else "Berhasil keluar dari $successCount komunitas"
+                            if (successCount == 1) latestChatStrings.batchExitedSingleFeedback
+                            else latestChatStrings.batchExitedMultiFeedback(successCount)
                         failureCount == 0 ->
-                            if (successCount == 1) "Percakapan dihapus dari daftar chat"
-                            else "$successCount percakapan dihapus dari daftar chat"
+                            if (successCount == 1) latestChatStrings.batchDeletedSingleFeedback
+                            else latestChatStrings.batchDeletedMultiFeedback(successCount)
                         successCount > 0 ->
-                            "$successCount berhasil diproses, $failureCount gagal. ${lastError.orEmpty()}".trim()
+                            latestChatStrings.batchPartialFailure(successCount, failureCount, lastError.orEmpty())
                         else ->
-                            lastError ?: "Gagal memproses percakapan terpilih. Coba lagi."
+                            lastError ?: latestChatStrings.batchProcessFailedFallback
                     }
                     coroutineScope.launch {
                         snackbarHostState.showSnackbar(summaryMessage)
@@ -2348,6 +2375,7 @@ fun ChatScreen(
                 finishBatchUi(targets.size, 0, null)
             } else {
                 isBatchProcessing = true
+                val activeLanguage = AppLanguageHolder.resolve(context)
                 var remaining = targets.size
                 var successCount = 0
                 var failureCount = 0
@@ -2378,6 +2406,7 @@ fun ChatScreen(
                                     onItemSettled(true)
                                 },
                                 onError = { err -> onItemSettled(false, err) },
+                                language = activeLanguage,
                             )
                         }
                         room.isArchivedMember -> {
@@ -2389,6 +2418,7 @@ fun ChatScreen(
                                     onItemSettled(true)
                                 },
                                 onError = { err -> onItemSettled(false, err) },
+                                language = activeLanguage,
                             )
                         }
                         exitOnly -> {
@@ -2408,6 +2438,7 @@ fun ChatScreen(
                                     onItemSettled(true)
                                 },
                                 onError = { err -> onItemSettled(false, err) },
+                                language = activeLanguage,
                             )
                         }
                         else -> {
@@ -2427,6 +2458,7 @@ fun ChatScreen(
                                     onItemSettled(true)
                                 },
                                 onError = { err -> onItemSettled(false, err) },
+                                language = activeLanguage,
                             )
                         }
                     }
@@ -2547,7 +2579,7 @@ fun ChatScreen(
                     if (onOpenVenueFinder != null) {
                         onOpenVenueFinder(venueTitle)
                     } else {
-                        notice = "Membuka detail lokasi $venueTitle."
+                        notice = chatStrings.openingVenueDetail(venueTitle)
                     }
                 },
                 liveProfiles = liveProfiles,
@@ -2671,7 +2703,7 @@ fun ChatScreen(
                             .addOnFailureListener { err ->
                                 isCreatingCommunity = false
                                 createCommunityError = err.localizedMessage
-                                    ?: "Gagal membuat komunitas. Periksa koneksi lalu coba lagi."
+                                    ?: AppStringsProvider.get(context).chat.createCommunityNetworkError
                                 Log.e(
                                     TAG_CHAT_SCREEN,
                                     "Gagal menyimpan grup baru room=${newGroup.id}: ${err.message}",
@@ -2681,7 +2713,7 @@ fun ChatScreen(
                     } catch (e: Exception) {
                         isCreatingCommunity = false
                         createCommunityError = e.localizedMessage
-                            ?: "Gagal membuat komunitas. Coba lagi."
+                            ?: AppStringsProvider.get(context).chat.createCommunityGenericError
                         Log.e(TAG_CHAT_SCREEN, "Exception saat menyimpan grup baru: ${e.message}", e)
                     }
                 },
@@ -2733,8 +2765,13 @@ fun ChatScreen(
                             context = context,
                         )
                     }
+                    val feedback = if (isPreview) {
+                        chatStrings.allMarkedReadSnackbar
+                    } else {
+                        AppStringsProvider.get(context).chat.allMarkedReadSnackbar
+                    }
                     coroutineScope.launch {
-                        snackbarHostState.showSnackbar("Semua pesan ditandai telah dibaca")
+                        snackbarHostState.showSnackbar(feedback)
                     }
                 },
                 onBack = onBack,
@@ -2779,7 +2816,7 @@ fun ChatScreen(
             textContentColor = HomeText,
             title = {
                 Text(
-                    text = "Hapus riwayat chat?",
+                    text = chatStrings.deleteDmTitle,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
                     fontSize = 17.sp,
@@ -2787,7 +2824,7 @@ fun ChatScreen(
             },
             text = {
                 Text(
-                    text = "Percakapan dengan ${target.name} hanya akan dihapus dari akunmu. Lawan bicara tetap dapat melihat riwayat chat ini.",
+                    text = chatStrings.deleteDmBody(target.name),
                     fontFamily = Poppins,
                     color = HomeText.copy(alpha = 0.85f),
                     fontSize = 14.sp,
@@ -2800,7 +2837,7 @@ fun ChatScreen(
                     onClick = { deleteDmTarget = null },
                 ) {
                     Text(
-                        text = "Batal",
+                        text = strings.common.cancel,
                         color = ChatMutedText,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Medium,
@@ -2816,7 +2853,11 @@ fun ChatScreen(
                             val wasOpenInDetail = selectedRoomId == target.id
                             deleteDmTarget = null
                             isDeletingDm = false
-                            val feedback = "Riwayat chat dihapus"
+                            val feedback = if (isPreview) {
+                                chatStrings.dmHistoryDeletedFeedback
+                            } else {
+                                AppStringsProvider.get(context).chat.dmHistoryDeletedFeedback
+                            }
                             if (wasOpenInDetail) {
                                 if (shouldReturnDirectlyOnBack) {
                                     if (!isPreview) {
@@ -2857,6 +2898,7 @@ fun ChatScreen(
                                         }
                                     }
                                 },
+                                language = AppLanguageHolder.resolve(context),
                             )
                         }
                     },
@@ -2869,7 +2911,7 @@ fun ChatScreen(
                         )
                     } else {
                         Text(
-                            text = "Hapus",
+                            text = strings.common.delete,
                             color = Color(0xFFF87171),
                             fontFamily = Poppins,
                             fontWeight = FontWeight.SemiBold,
@@ -2888,7 +2930,7 @@ fun ChatScreen(
             textContentColor = HomeText,
             title = {
                 Text(
-                    text = "Pengaturan Pesan",
+                    text = chatStrings.settingsDialogTitle,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
                     fontSize = 17.sp,
@@ -2896,7 +2938,7 @@ fun ChatScreen(
             },
             text = {
                 Text(
-                    text = "Fitur pengaturan pesan masih dalam tahap pengembangan.",
+                    text = chatStrings.settingsDialogBody,
                     fontFamily = Poppins,
                     color = HomeText.copy(alpha = 0.85f),
                     fontSize = 14.sp,
@@ -2906,7 +2948,7 @@ fun ChatScreen(
             confirmButton = {
                 TextButton(onClick = { showSettingsDialog = false }) {
                     Text(
-                        text = "Tutup",
+                        text = strings.common.close,
                         color = HomeOrange,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.SemiBold,
@@ -2922,11 +2964,11 @@ fun ChatScreen(
             containerColor = ChatSearchPillBg,
             titleContentColor = Color.White,
             textContentColor = HomeText,
-            title = { Text("Informasi", fontFamily = Poppins, fontWeight = FontWeight.Bold) },
+            title = { Text(strings.common.information, fontFamily = Poppins, fontWeight = FontWeight.Bold) },
             text = { Text(msg, fontFamily = Poppins) },
             confirmButton = {
                 TextButton(onClick = { notice = null }) {
-                    Text("Mengerti", color = HomeOrange, fontFamily = Poppins, fontWeight = FontWeight.SemiBold)
+                    Text(strings.common.gotIt, color = HomeOrange, fontFamily = Poppins, fontWeight = FontWeight.SemiBold)
                 }
             },
         )
@@ -2943,6 +2985,8 @@ private fun ChatBatchDeleteDialog(
     onConfirmExitOnly: () -> Unit,
     onConfirmExitAndDelete: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
+    val chatStrings = strings.chat
     val deleteRed = Color(0xFFF87171)
     when (summary.mode) {
         InboxBatchDeleteMode.NONE -> Unit
@@ -2950,9 +2994,9 @@ private fun ChatBatchDeleteDialog(
         InboxBatchDeleteMode.ONLY_SELF_DELETABLE -> {
             val singleRoomName = selectedRooms.singleOrNull()?.name?.trim().orEmpty()
             val titleText = if (summary.totalCount == 1 && singleRoomName.isNotEmpty()) {
-                "Hapus \"$singleRoomName\"?"
+                chatStrings.batchDeleteSingleTitle(singleRoomName)
             } else {
-                "Hapus ${summary.totalCount} chat?"
+                chatStrings.batchDeleteMultiChatsTitle(summary.totalCount)
             }
             AlertDialog(
                 onDismissRequest = onDismiss,
@@ -2969,7 +3013,7 @@ private fun ChatBatchDeleteDialog(
                 },
                 text = {
                     Text(
-                        text = "Percakapan terpilih hanya akan dihapus dari daftar chat akunmu. Riwayat pesan di akun pengguna lain tidak akan terhapus.",
+                        text = chatStrings.batchDeleteSelfBody,
                         fontFamily = Poppins,
                         color = HomeText.copy(alpha = 0.85f),
                         fontSize = 14.sp,
@@ -2982,7 +3026,7 @@ private fun ChatBatchDeleteDialog(
                         onClick = onDismiss,
                     ) {
                         Text(
-                            text = "Batal",
+                            text = strings.common.cancel,
                             color = ChatMutedText,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.Medium,
@@ -3002,7 +3046,7 @@ private fun ChatBatchDeleteDialog(
                             )
                         } else {
                             Text(
-                                text = "Hapus",
+                                text = strings.common.delete,
                                 color = deleteRed,
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.SemiBold,
@@ -3016,9 +3060,9 @@ private fun ChatBatchDeleteDialog(
         InboxBatchDeleteMode.ONLY_ACTIVE_COMMUNITIES -> {
             val singleName = selectedRooms.singleOrNull()?.name?.trim().orEmpty()
             val titleText = if (summary.activeCommunityCount == 1 && singleName.isNotEmpty()) {
-                "Keluar dari \"$singleName\"?"
+                chatStrings.batchExitSingleCommunityTitle(singleName)
             } else {
-                "Keluar dari ${summary.activeCommunityCount} komunitas?"
+                chatStrings.batchExitMultiCommunitiesTitle(summary.activeCommunityCount)
             }
             AlertDialog(
                 onDismissRequest = onDismiss,
@@ -3035,7 +3079,7 @@ private fun ChatBatchDeleteDialog(
                 },
                 text = {
                     Text(
-                        text = "Pilih keluar saja agar riwayat pesan sebelumnya tetap tersimpan di chatmu, atau keluar sekaligus menghapusnya dari daftar chat akunmu saja. Komunitas di akun anggota lain tidak akan terhapus.",
+                        text = chatStrings.batchExitCommunitiesBody,
                         fontFamily = Poppins,
                         color = HomeText.copy(alpha = 0.85f),
                         fontSize = 14.sp,
@@ -3059,7 +3103,7 @@ private fun ChatBatchDeleteDialog(
                                 )
                             } else {
                                 Text(
-                                    text = "Keluar dari komunitas",
+                                    text = chatStrings.actionExitCommunity,
                                     color = HomeOrange,
                                     fontFamily = Poppins,
                                     fontWeight = FontWeight.SemiBold,
@@ -3071,7 +3115,7 @@ private fun ChatBatchDeleteDialog(
                             onClick = onConfirmExitAndDelete,
                         ) {
                             Text(
-                                text = "Keluar & hapus dari chat",
+                                text = chatStrings.actionExitAndDeleteFromChat,
                                 color = deleteRed,
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.SemiBold,
@@ -3082,7 +3126,7 @@ private fun ChatBatchDeleteDialog(
                             onClick = onDismiss,
                         ) {
                             Text(
-                                text = "Batal",
+                                text = strings.common.cancel,
                                 color = ChatMutedText,
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.Medium,
@@ -3102,7 +3146,7 @@ private fun ChatBatchDeleteDialog(
                 textContentColor = HomeText,
                 title = {
                     Text(
-                        text = "Hapus ${summary.totalCount} percakapan?",
+                        text = chatStrings.batchMixedTitle(summary.totalCount),
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp,
@@ -3110,7 +3154,7 @@ private fun ChatBatchDeleteDialog(
                 },
                 text = {
                     Text(
-                        text = "$selfDeletableCount chat akan dihapus dari akunmu, dan kamu akan keluar sekaligus menghapus ${summary.activeCommunityCount} komunitas aktif dari daftar chat akunmu saja. Komunitas dan pesan di akun lain tidak akan terhapus.",
+                        text = chatStrings.batchMixedBody(selfDeletableCount, summary.activeCommunityCount),
                         fontFamily = Poppins,
                         color = HomeText.copy(alpha = 0.85f),
                         fontSize = 14.sp,
@@ -3123,7 +3167,7 @@ private fun ChatBatchDeleteDialog(
                         onClick = onDismiss,
                     ) {
                         Text(
-                            text = "Batal",
+                            text = strings.common.cancel,
                             color = ChatMutedText,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.Medium,
@@ -3143,7 +3187,7 @@ private fun ChatBatchDeleteDialog(
                             )
                         } else {
                             Text(
-                                text = "Keluar & hapus dari chat",
+                                text = chatStrings.actionExitAndDeleteFromChat,
                                 color = deleteRed,
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.SemiBold,
@@ -3201,6 +3245,8 @@ private fun ChatListContent(
 ) {
     val isPreview = LocalInspectionMode.current
     val density = LocalDensity.current
+    val strings = LocalAppStrings.current
+    val chatStrings = strings.chat
     var filterMenuExpanded by remember { mutableStateOf(false) }
     var isSearchFocused by remember { mutableStateOf(false) }
     val isSelectionMode = selectedRoomIds.isNotEmpty()
@@ -3346,7 +3392,7 @@ private fun ChatListContent(
                             )
                         } else if (showBackButton) {
                             KuySubScreenTopBar(
-                                title = "Pesan",
+                                title = chatStrings.inboxTitle,
                                 onBackClick = onBack,
                                 containerColor = frostedSurfaceColor,
                                 showDivider = false,
@@ -3364,7 +3410,7 @@ private fun ChatListContent(
                                 onProfileClick = onProfileClick,
                                 centerContent = {
                                     Text(
-                                        text = "Pesan",
+                                        text = chatStrings.inboxTitle,
                                         color = Color.White,
                                         fontFamily = Poppins,
                                         fontSize = 17.sp,
@@ -3386,7 +3432,7 @@ private fun ChatListContent(
                                                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                                             ) {
                                                 Text(
-                                                    text = selectedFilter.label,
+                                                    text = selectedFilter.localizedLabel(strings),
                                                     color = Color.White,
                                                     fontFamily = Poppins,
                                                     fontSize = 12.5.sp,
@@ -3395,7 +3441,7 @@ private fun ChatListContent(
                                                 )
                                                 Icon(
                                                     imageVector = Icons.Rounded.KeyboardArrowDown,
-                                                    contentDescription = "Pilih kategori pesan",
+                                                    contentDescription = chatStrings.selectCategoryDesc,
                                                     tint = Color.White,
                                                     modifier = Modifier.size(18.dp),
                                                 )
@@ -3481,7 +3527,7 @@ private fun ChatListContent(
             ) {
                 Icon(
                     imageVector = Icons.Outlined.AddComment,
-                    contentDescription = "Pesan baru",
+                    contentDescription = chatStrings.newChatTitle,
                     tint = Color.White,
                     modifier = Modifier.size(26.dp),
                 )
@@ -3529,6 +3575,7 @@ private fun ChatSelectionTopBar(
     applyStatusBarsPadding: Boolean = true,
     showBottomDivider: Boolean = true,
 ) {
+    val chatStrings = LocalAppStrings.current.chat
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -3553,13 +3600,13 @@ private fun ChatSelectionTopBar(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "Batalkan pilihan",
+                        contentDescription = chatStrings.cancelSelectionDesc,
                         tint = Color.White,
                         modifier = Modifier.size(22.dp),
                     )
                 }
                 Text(
-                    text = "$selectedCount dipilih",
+                    text = chatStrings.selectedCount(selectedCount),
                     color = Color.White,
                     fontFamily = Poppins,
                     fontSize = 17.sp,
@@ -3573,7 +3620,7 @@ private fun ChatSelectionTopBar(
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Delete,
-                    contentDescription = "Hapus percakapan terpilih",
+                    contentDescription = chatStrings.deleteSelectedDesc,
                     tint = if (deleteEnabled) Color(0xFFF87171) else ChatMutedText.copy(alpha = 0.5f),
                     modifier = Modifier.size(22.dp),
                 )
@@ -3597,6 +3644,8 @@ private fun ChatCategoryDropdownMenu(
     onOpenSettings: () -> Unit,
     onMarkAllRead: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
+    val chatStrings = strings.chat
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
@@ -3604,25 +3653,25 @@ private fun ChatCategoryDropdownMenu(
         shape = RoundedCornerShape(16.dp),
     ) {
         ChatCategoryFilterMenuItem(
-            label = ChatInboxFilter.ALL.label,
+            label = ChatInboxFilter.ALL.localizedLabel(strings),
             icon = Icons.Rounded.ChatBubbleOutline,
             selected = selectedFilter == ChatInboxFilter.ALL,
             onClick = { onSelectFilter(ChatInboxFilter.ALL) },
         )
         ChatCategoryFilterMenuItem(
-            label = ChatInboxFilter.UNREAD.label,
+            label = ChatInboxFilter.UNREAD.localizedLabel(strings),
             icon = Icons.Rounded.MarkChatUnread,
             selected = selectedFilter == ChatInboxFilter.UNREAD,
             onClick = { onSelectFilter(ChatInboxFilter.UNREAD) },
         )
         ChatCategoryFilterMenuItem(
-            label = ChatInboxFilter.DIRECT.label,
+            label = ChatInboxFilter.DIRECT.localizedLabel(strings),
             icon = Icons.Rounded.PersonOutline,
             selected = selectedFilter == ChatInboxFilter.DIRECT,
             onClick = { onSelectFilter(ChatInboxFilter.DIRECT) },
         )
         ChatCategoryFilterMenuItem(
-            label = ChatInboxFilter.GROUPS.label,
+            label = ChatInboxFilter.GROUPS.localizedLabel(strings),
             icon = Icons.Rounded.Groups,
             selected = selectedFilter == ChatInboxFilter.GROUPS,
             onClick = { onSelectFilter(ChatInboxFilter.GROUPS) },
@@ -3635,13 +3684,13 @@ private fun ChatCategoryDropdownMenu(
         )
 
         ChatCategoryFilterMenuItem(
-            label = ChatInboxFilter.REQUESTS.label,
+            label = ChatInboxFilter.REQUESTS.localizedLabel(strings),
             icon = Icons.Rounded.MoveToInbox,
             selected = selectedFilter == ChatInboxFilter.REQUESTS,
             onClick = { onSelectFilter(ChatInboxFilter.REQUESTS) },
         )
         ChatCategoryFilterMenuItem(
-            label = "Pengaturan",
+            label = chatStrings.menuSettings,
             icon = Icons.Rounded.Settings,
             selected = false,
             onClick = onOpenSettings,
@@ -3654,7 +3703,7 @@ private fun ChatCategoryDropdownMenu(
         )
 
         ChatCategoryFilterMenuItem(
-            label = "Tandai semua dibaca",
+            label = chatStrings.menuMarkAllRead,
             icon = Icons.Rounded.DoneAll,
             selected = false,
             onClick = onMarkAllRead,
@@ -3669,6 +3718,7 @@ private fun ChatCategoryFilterMenuItem(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val chatStrings = LocalAppStrings.current.chat
     DropdownMenuItem(
         text = {
             Text(
@@ -3692,7 +3742,7 @@ private fun ChatCategoryFilterMenuItem(
             {
                 Icon(
                     imageVector = Icons.Rounded.Check,
-                    contentDescription = "Aktif",
+                    contentDescription = chatStrings.activeFilterDesc,
                     tint = HomeOrange,
                     modifier = Modifier.size(18.dp),
                 )
@@ -3711,6 +3761,7 @@ private fun ChatSearchPillField(
     modifier: Modifier = Modifier,
     onFocusChanged: (Boolean) -> Unit = {},
 ) {
+    val chatStrings = LocalAppStrings.current.chat
     Row(
         modifier = modifier
             .height(42.dp)
@@ -3747,7 +3798,7 @@ private fun ChatSearchPillField(
                 Box(contentAlignment = Alignment.CenterStart) {
                     if (query.isEmpty()) {
                         Text(
-                            text = "Cari pesan",
+                            text = chatStrings.searchPlaceholder,
                             color = ChatMutedText,
                             fontFamily = Poppins,
                             fontSize = 13.5.sp,
@@ -3766,14 +3817,14 @@ private fun ChatSearchPillField(
                     .clip(CircleShape)
                     .clickable(
                         role = Role.Button,
-                        onClickLabel = "Hapus pencarian",
+                        onClickLabel = chatStrings.clearSearchDesc,
                         onClick = { onQueryChange("") },
                     ),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
-                    contentDescription = "Hapus pencarian",
+                    contentDescription = chatStrings.clearSearchDesc,
                     tint = ChatMutedText,
                     modifier = Modifier.size(16.dp),
                 )
@@ -3789,6 +3840,7 @@ private fun ChatListEmptyState(
     query: String,
     onComposeClick: () -> Unit,
 ) {
+    val chatStrings = LocalAppStrings.current.chat
     val isWelcomeInboxEmpty = selectedFilter == ChatInboxFilter.ALL && !hasQuery
     Column(
         modifier = Modifier
@@ -3807,13 +3859,13 @@ private fun ChatListEmptyState(
         }
         Text(
             text = when {
-                hasQuery -> "Tidak ditemukan"
-                isWelcomeInboxEmpty -> "Selamat datang di kotak masuk!"
-                selectedFilter == ChatInboxFilter.UNREAD -> "Semua pesan sudah dibaca"
-                selectedFilter == ChatInboxFilter.DIRECT -> "Belum ada percakapan personal"
-                selectedFilter == ChatInboxFilter.GROUPS -> "Belum ada komunitas"
-                selectedFilter == ChatInboxFilter.REQUESTS -> "Belum ada permintaan pesan"
-                else -> "Belum ada percakapan"
+                hasQuery -> chatStrings.emptySearchTitle
+                isWelcomeInboxEmpty -> chatStrings.emptyWelcomeTitle
+                selectedFilter == ChatInboxFilter.UNREAD -> chatStrings.emptyUnreadTitle
+                selectedFilter == ChatInboxFilter.DIRECT -> chatStrings.emptyDirectTitle
+                selectedFilter == ChatInboxFilter.GROUPS -> chatStrings.emptyGroupsTitle
+                selectedFilter == ChatInboxFilter.REQUESTS -> chatStrings.emptyRequestsTitle
+                else -> chatStrings.emptyDefaultTitle
             },
             color = Color.White,
             fontFamily = Poppins,
@@ -3823,13 +3875,13 @@ private fun ChatListEmptyState(
         )
         Text(
             text = when {
-                hasQuery -> "Tidak ada obrolan yang cocok dengan \"${query.trim()}\"."
-                isWelcomeInboxEmpty -> "Mulai percakapan, bagikan lokasi olahraga, atau buat komunitas baru dengan temanmu."
-                selectedFilter == ChatInboxFilter.UNREAD -> "Kamu tidak memiliki pesan yang belum dibaca saat ini."
-                selectedFilter == ChatInboxFilter.DIRECT -> "Ketuk tombol pesan baru di kanan bawah untuk mulai chat dengan temanmu."
-                selectedFilter == ChatInboxFilter.GROUPS -> "Buat komunitas baru untuk olahraga bareng temanmu."
-                selectedFilter == ChatInboxFilter.REQUESTS -> "Pesan masuk dari pengguna yang belum kamu ikuti akan tampil di sini."
-                else -> "Mulai percakapan baru dengan teman olahragamu."
+                hasQuery -> chatStrings.emptySearchSubtitle(query.trim())
+                isWelcomeInboxEmpty -> chatStrings.emptyWelcomeSubtitle
+                selectedFilter == ChatInboxFilter.UNREAD -> chatStrings.emptyUnreadSubtitle
+                selectedFilter == ChatInboxFilter.DIRECT -> chatStrings.emptyDirectSubtitle
+                selectedFilter == ChatInboxFilter.GROUPS -> chatStrings.emptyGroupsSubtitle
+                selectedFilter == ChatInboxFilter.REQUESTS -> chatStrings.emptyRequestsSubtitle
+                else -> chatStrings.emptyDefaultSubtitle
             },
             color = ChatMutedText,
             fontFamily = Poppins,
@@ -3849,7 +3901,7 @@ private fun ChatListEmptyState(
                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
             ) {
                 Text(
-                    text = "Tulis pesan",
+                    text = chatStrings.writeMessageButton,
                     fontFamily = Poppins,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
@@ -3867,12 +3919,35 @@ private fun ChatRoomRow(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
 ) {
+    val chatStrings = LocalAppStrings.current.chat
+    val language = LocalAppLanguage.current
     val badgeText = formatBadgeCount(unreadCount)
     val hasUnread = badgeText != null
     val handleText = if (!room.isGroup && room.username.isNotBlank()) {
         formatUsernameHandle(room.username, room.name)
     } else {
         ""
+    }
+    val effectiveDateMillis = if (room.isArchivedMember) room.myRemovedAtMillis else room.updatedAtMillis
+    val displayDateLabel = when {
+        effectiveDateMillis > 0L -> formatCompactPostTime(
+            timestampMillis = effectiveDateMillis,
+            language = language,
+        )
+        room.dateLabel.equals("Hari ini", ignoreCase = true) -> chatStrings.dateToday
+        room.dateLabel.equals("Kemarin", ignoreCase = true) -> chatStrings.dateYesterday
+        room.dateLabel.equals("Baru", ignoreCase = true) ||
+            room.dateLabel.equals("Baru saja", ignoreCase = true) ->
+            formatCompactPostTimeFromRawLabel(rawLabel = room.dateLabel, language = language)
+        else -> room.dateLabel
+    }
+    val displayLastMessage = if (
+        room.isArchivedMember ||
+        room.lastMessage == ARCHIVED_COMMUNITY_INBOX_PREVIEW
+    ) {
+        chatStrings.archivedPreviewText
+    } else {
+        room.lastMessage
     }
     Column(
         modifier = Modifier
@@ -3911,7 +3986,7 @@ private fun ChatRoomRow(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Check,
-                            contentDescription = "Terpilih",
+                            contentDescription = chatStrings.selectedBadgeDesc,
                             tint = Color.White,
                             modifier = Modifier.size(12.dp),
                         )
@@ -3956,9 +4031,9 @@ private fun ChatRoomRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    if (room.dateLabel.isNotBlank()) {
+                    if (displayDateLabel.isNotBlank()) {
                         Text(
-                            text = room.dateLabel,
+                            text = displayDateLabel,
                             color = if (hasUnread) HomeOrange else ChatMutedText,
                             fontFamily = Poppins,
                             fontWeight = if (hasUnread) FontWeight.SemiBold else FontWeight.Normal,
@@ -3973,7 +4048,7 @@ private fun ChatRoomRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = room.lastMessage,
+                        text = displayLastMessage,
                         color = if (hasUnread) Color(0xFFE9EDF5) else ChatMutedText,
                         fontFamily = Poppins,
                         fontWeight = if (hasUnread) FontWeight.Medium else FontWeight.Normal,
@@ -4031,6 +4106,9 @@ private fun ChatDetailContent(
     val refreshRegistry = LocalKuyRefresh.current
     val isPreview = LocalInspectionMode.current
     val density = LocalDensity.current
+    val strings = LocalAppStrings.current
+    val chatStrings = strings.chat
+    val language = LocalAppLanguage.current
     val listState = rememberLazyListState()
 
     var messageInput by rememberSaveable(room.id) { mutableStateOf("") }
@@ -4102,7 +4180,10 @@ private fun ChatDetailContent(
             ttlMillis = PRESENCE_ONLINE_TTL_MS,
         )
     }
-    val dmPresenceLabel = formatDirectChatPresenceLabel(isPeerOnline)
+    val dmPresenceLabel = formatDirectChatPresenceLabel(
+        isOnline = isPeerOnline,
+        language = language,
+    )
 
     if (!isPreview) {
         DisposableEffect(room.id, currentUserId, isReadOnlyArchive) {
@@ -4264,10 +4345,11 @@ private fun ChatDetailContent(
             System.currentTimeMillis()
         }
     }
-    val timelineItems = remember(messages, timelineNowMillis) {
+    val timelineItems = remember(messages, timelineNowMillis, language) {
         buildChatTimelineItems(
             messages = messages,
             nowMillis = timelineNowMillis,
+            language = language,
         )
     }
 
@@ -4362,7 +4444,7 @@ private fun ChatDetailContent(
                 if (!isPreview && room.isGroup && (!isValidChatUserUid(activeSenderId) || activeSenderId !in currentGroupMembers)) {
                     Toast.makeText(
                         context,
-                        "Kamu bukan lagi anggota komunitas ini",
+                        AppStringsProvider.get(context).chat.sendErrorNotMemberToast,
                         Toast.LENGTH_SHORT,
                     ).show()
                 } else {
@@ -4424,10 +4506,11 @@ private fun ChatDetailContent(
                             if (messageInput.isBlank()) {
                                 messageInput = trimmed
                             }
+                            val latestChatStrings = AppStringsProvider.get(context).chat
                             val errorToast = if (room.isGroup && isPermissionDenied) {
-                                "Gagal mengirim pesan: kamu bukan lagi anggota komunitas ini"
+                                latestChatStrings.sendErrorNotMemberDetailToast
                             } else {
-                                "Gagal mengirim pesan. Silakan coba lagi."
+                                latestChatStrings.sendErrorGenericToast
                             }
                             Toast.makeText(context, errorToast, Toast.LENGTH_SHORT).show()
                         }
@@ -4497,12 +4580,16 @@ private fun ChatDetailContent(
     }
 
     val canOpenPeerProfile = !room.isGroup && isValidChatUserUid(otherUid)
-    val groupMemberSubtitle = remember(room.isGroup, room.participantIds, room.statusOrMembers) {
+    val groupMemberSubtitle = remember(room.isGroup, room.participantIds, room.statusOrMembers, language) {
         if (!room.isGroup) {
             ""
         } else {
             val count = sanitizeChatParticipantIds(room.participantIds).size
-            if (count > 0) "$count anggota" else room.statusOrMembers
+            if (count > 0) {
+                formatCommunityMemberCountLabel(count, language = language)
+            } else {
+                room.statusOrMembers
+            }
         }
     }
 
@@ -4526,7 +4613,7 @@ private fun ChatDetailContent(
                 ) {
                     KuyBackIconButton(
                         onClick = onBack,
-                        contentDescription = "Kembali",
+                        contentDescription = strings.common.back,
                     )
                     Row(
                         modifier = Modifier
@@ -4536,12 +4623,12 @@ private fun ChatDetailContent(
                                 when {
                                     room.isGroup -> Modifier.clickable(
                                         role = Role.Button,
-                                        onClickLabel = "Buka Info Komunitas",
+                                        onClickLabel = chatStrings.openCommunityInfoLabel,
                                         onClick = onOpenGroupInfo,
                                     )
                                     canOpenPeerProfile -> Modifier.clickable(
                                         role = Role.Button,
-                                        onClickLabel = "Buka Profil ${room.name}",
+                                        onClickLabel = chatStrings.openProfileLabel(room.name),
                                         onClick = { onUserProfileClick(otherUid, room.name) },
                                     )
                                     else -> Modifier
@@ -4610,7 +4697,7 @@ private fun ChatDetailContent(
                         IconButton(onClick = onOpenGroupInfo) {
                             Icon(
                                 imageVector = Icons.Outlined.Info,
-                                contentDescription = "Info Komunitas",
+                                contentDescription = chatStrings.communityInfoDesc,
                                 tint = Color.White,
                                 modifier = Modifier.size(22.dp),
                             )
@@ -4620,7 +4707,7 @@ private fun ChatDetailContent(
                             IconButton(onClick = { dmMenuExpanded = true }) {
                                 Icon(
                                     imageVector = Icons.Rounded.MoreVert,
-                                    contentDescription = "Opsi chat",
+                                    contentDescription = chatStrings.chatOptionsDesc,
                                     tint = Color.White,
                                     modifier = Modifier.size(22.dp),
                                 )
@@ -4634,7 +4721,7 @@ private fun ChatDetailContent(
                                 DropdownMenuItem(
                                     text = {
                                         Text(
-                                            text = "Hapus riwayat chat",
+                                            text = chatStrings.menuDeleteChatHistory,
                                             color = Color(0xFFF87171),
                                             fontFamily = Poppins,
                                             fontSize = 14.sp,
@@ -4691,7 +4778,7 @@ private fun ChatDetailContent(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Kamu tidak lagi dapat mengirim pesan karena bukan lagi anggota komunitas ini.",
+                            text = chatStrings.archivedReadOnlyBanner,
                             color = ChatMutedText,
                             fontFamily = Poppins,
                             fontSize = 12.5.sp,
@@ -4751,7 +4838,7 @@ private fun ChatDetailContent(
                                     ) {
                                         if (messageInput.isEmpty()) {
                                             Text(
-                                                text = "Tulis pesan...",
+                                                text = chatStrings.messageInputPlaceholder,
                                                 color = ChatMutedText,
                                                 fontFamily = Poppins,
                                                 fontSize = 13.5.sp,
@@ -4772,7 +4859,7 @@ private fun ChatDetailContent(
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.Send,
-                                    contentDescription = "Kirim pesan",
+                                    contentDescription = chatStrings.sendMessageDesc,
                                     tint = if (canSend) Color.White else Color.White.copy(alpha = 0.55f),
                                     modifier = Modifier.size(20.dp),
                                 )
@@ -4866,6 +4953,8 @@ private fun ChatMessageBubbleRow(
     onVenueDetailClick: (String) -> Unit,
     onUserProfileClick: (userId: String, displayName: String) -> Unit = { _, _ -> },
 ) {
+    val chatStrings = LocalAppStrings.current.chat
+    val language = LocalAppLanguage.current
     val senderPalette = listOf(
         Color(0xFF59C39C),
         Color(0xFF6B8FF7),
@@ -4874,9 +4963,17 @@ private fun ChatMessageBubbleRow(
     )
     val liveSender = liveProfiles[message.senderId]
     val resolvedSenderName = liveSender?.displayName?.trim()?.takeIf { it.isNotEmpty() }
-        ?: message.senderName
+        ?: message.senderName.trim().ifEmpty { chatStrings.fallbackFriendName }
     val resolvedSenderPhoto = liveSender?.photoUrl?.trim()?.takeIf { it.isNotEmpty() }
     val canOpenSenderProfile = isGroup && !message.isFromMe && isValidChatUserUid(message.senderId)
+    val displayTimeText = if (
+        message.timeText.equals("Baru", ignoreCase = true) ||
+        message.timeText.equals("Baru saja", ignoreCase = true)
+    ) {
+        formatCompactPostTimeFromRawLabel(rawLabel = message.timeText, language = language)
+    } else {
+        message.timeText
+    }
 
     val senderColor = when {
         resolvedSenderName.contains("Monster", ignoreCase = true) -> Color(0xFF59C39C)
@@ -4893,7 +4990,7 @@ private fun ChatMessageBubbleRow(
             ) {
                 VenueInviteCard(
                     invite = message.venueInvite,
-                    timeText = message.timeText,
+                    timeText = displayTimeText,
                     onClick = { onVenueDetailClick(message.venueInvite.title) },
                 )
             }
@@ -4911,7 +5008,7 @@ private fun ChatMessageBubbleRow(
                                 if (canOpenSenderProfile) {
                                     Modifier.clickable(
                                         role = Role.Button,
-                                        onClickLabel = "Buka profil $resolvedSenderName",
+                                        onClickLabel = chatStrings.openSenderProfileLabel(resolvedSenderName),
                                         onClick = { onUserProfileClick(message.senderId, resolvedSenderName) },
                                     )
                                 } else {
@@ -4943,7 +5040,7 @@ private fun ChatMessageBubbleRow(
                                     if (canOpenSenderProfile) {
                                         Modifier.clickable(
                                             role = Role.Button,
-                                            onClickLabel = "Buka profil $resolvedSenderName",
+                                            onClickLabel = chatStrings.openSenderProfileLabel(resolvedSenderName),
                                             onClick = { onUserProfileClick(message.senderId, resolvedSenderName) },
                                         )
                                     } else {
@@ -4955,7 +5052,7 @@ private fun ChatMessageBubbleRow(
                     }
                     VenueInviteCard(
                         invite = message.venueInvite,
-                        timeText = message.timeText,
+                        timeText = displayTimeText,
                         onClick = { onVenueDetailClick(message.venueInvite.title) },
                     )
                 }
@@ -4996,7 +5093,7 @@ private fun ChatMessageBubbleRow(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = message.timeText,
+                        text = displayTimeText,
                         color = Color.White.copy(alpha = 0.78f),
                         fontFamily = Poppins,
                         fontSize = 10.sp,
@@ -5027,7 +5124,7 @@ private fun ChatMessageBubbleRow(
                                 if (canOpenSenderProfile) {
                                     Modifier.clickable(
                                         role = Role.Button,
-                                        onClickLabel = "Buka profil $resolvedSenderName",
+                                        onClickLabel = chatStrings.openSenderProfileLabel(resolvedSenderName),
                                         onClick = { onUserProfileClick(message.senderId, resolvedSenderName) },
                                     )
                                 } else {
@@ -5074,7 +5171,7 @@ private fun ChatMessageBubbleRow(
                                     if (canOpenSenderProfile) {
                                         Modifier.clickable(
                                             role = Role.Button,
-                                            onClickLabel = "Buka profil $resolvedSenderName",
+                                            onClickLabel = chatStrings.openSenderProfileLabel(resolvedSenderName),
                                             onClick = { onUserProfileClick(message.senderId, resolvedSenderName) },
                                         )
                                     } else {
@@ -5093,7 +5190,7 @@ private fun ChatMessageBubbleRow(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = message.timeText,
+                        text = displayTimeText,
                         color = ChatMutedText,
                         fontFamily = Poppins,
                         fontSize = 10.sp,
@@ -5112,6 +5209,7 @@ private fun VenueInviteCard(
     timeText: String = "",
     onClick: () -> Unit,
 ) {
+    val chatStrings = LocalAppStrings.current.chat
     val badgeIcon = if (invite.sport.contains("basket", ignoreCase = true)) "🏀" else "📍"
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -5186,7 +5284,7 @@ private fun VenueInviteCard(
                         contentColor = HomeText,
                     ),
                 ) {
-                    Text("Lihat", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text(chatStrings.venueInviteViewButton, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
                 if (timeText.isNotBlank()) {
                     Text(
@@ -5200,10 +5298,10 @@ private fun VenueInviteCard(
     }
 }
 
-@Preview(name = "PagePesan", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "PagePesan (ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun PagePesanPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         ChatScreen(
             onBack = {},
             showBottomBar = true,
@@ -5214,10 +5312,50 @@ private fun PagePesanPreview() {
     }
 }
 
-@Preview(name = "PagePesan Empty", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "PagePesan (EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun PagePesanEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        ChatScreen(
+            onBack = {},
+            showBottomBar = true,
+            showBackButton = false,
+            unreadChatCount = 2,
+            userDisplayName = "Budi Siregar",
+        )
+    }
+}
+
+@Preview(name = "PagePesan Empty (ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun PagePesanEmptyPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        ChatListContent(
+            rooms = emptyList(),
+            unreadCountsByRoom = emptyMap(),
+            selectedFilter = ChatInboxFilter.ALL,
+            onFilterChange = {},
+            searchQuery = "",
+            onSearchQueryChange = {},
+            onRoomClick = {},
+            onOpenNewChat = {},
+            onOpenSettings = {},
+            onMarkAllRead = {},
+            onBack = {},
+            onProfileClick = {},
+            userDisplayName = "Budi Siregar",
+            userPhotoUrl = null,
+            snackbarHostState = remember { SnackbarHostState() },
+            showBottomBar = true,
+            showBackButton = false,
+        )
+    }
+}
+
+@Preview(name = "PagePesan Empty (EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun PagePesanEmptyEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
         ChatListContent(
             rooms = emptyList(),
             unreadCountsByRoom = emptyMap(),
@@ -5243,7 +5381,7 @@ private fun PagePesanEmptyPreview() {
 @Preview(name = "PageDetailPesan Monster", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun PageDetailPesanMonsterPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         ChatScreen(
             onBack = {},
             initialSelectedRoomId = "dm_monster",
@@ -5254,7 +5392,7 @@ private fun PageDetailPesanMonsterPreview() {
 @Preview(name = "PageDetailPesan Kenangan", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun PageDetailPesanKenanganPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         ChatScreen(
             onBack = {},
             initialSelectedRoomId = "dm_kenangan",
@@ -5265,7 +5403,7 @@ private fun PageDetailPesanKenanganPreview() {
 @Preview(name = "PageDetailPesan GymClub", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun PageDetailPesanGymClubPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         ChatScreen(
             onBack = {},
             initialSelectedRoomId = "group_gymclub",
@@ -5276,7 +5414,7 @@ private fun PageDetailPesanGymClubPreview() {
 @Preview(name = "PagePesan Multi-Select", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun PagePesanMultiSelectPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         ChatListContent(
             rooms = DefaultChatRooms,
             unreadCountsByRoom = mapOf("dm_monster" to 2),
@@ -5315,7 +5453,7 @@ private fun PageDetailKomunitasArsipPreview() {
         myRemovedAtNanoseconds = 0,
         isArchivedMember = true,
     )
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         ChatDetailContent(
             room = archivedGymRoom,
             currentUserId = "me",
@@ -5328,7 +5466,7 @@ private fun PageDetailKomunitasArsipPreview() {
     }
 }
 
-@Preview(name = "PageDetail DM Ala X", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "PageDetail DM Ala X (ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun PageDetailDmAlaXPreview() {
     val baseDayMillis = 1_733_700_000_000L
@@ -5407,7 +5545,7 @@ private fun PageDetailDmAlaXPreview() {
             createdAtMillis = baseDayMillis + 190_000L,
         ),
     )
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         ChatDetailContent(
             room = dmRoom,
             currentUserId = "uid_me",
@@ -5422,7 +5560,101 @@ private fun PageDetailDmAlaXPreview() {
     }
 }
 
-@Preview(name = "PageDetail Komunitas Ala X", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "PageDetail DM Ala X (EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun PageDetailDmAlaXEnPreview() {
+    val baseDayMillis = 1_733_700_000_000L
+    val yesterdayMillis = baseDayMillis - 24 * 60 * 60_000L
+    val dmRoom = ChatRoomUiModel(
+        id = "dm_preview_x_en",
+        name = "Monster Basket",
+        isGroup = false,
+        statusOrMembers = "",
+        lastMessage = "See you at 5 PM on the court!",
+        dateLabel = "Hari ini",
+        avatarColorHex = 0xFF59C39CL,
+        participantIds = listOf("uid_me", "u_monster"),
+        participantNames = listOf("Budi Siregar", "Monster Basket"),
+        otherUserId = "u_monster",
+        username = "monster_basket",
+    )
+    val previewMessages = listOf(
+        ChatMessageUiModel(
+            id = "dm_x_en_1",
+            senderId = "u_monster",
+            senderName = "Monster Basket",
+            text = "Are we still on for basketball practice tomorrow evening?",
+            timeText = "19:40",
+            isFromMe = false,
+            createdAtMillis = yesterdayMillis,
+        ),
+        ChatMessageUiModel(
+            id = "dm_x_en_2",
+            senderId = "uid_me",
+            senderName = "You",
+            text = "Definitely! I'll bring the new ball too.",
+            timeText = "19:42",
+            isFromMe = true,
+            createdAtMillis = yesterdayMillis + 120_000L,
+        ),
+        ChatMessageUiModel(
+            id = "dm_x_en_3",
+            senderId = "u_monster",
+            senderName = "Monster Basket",
+            text = "Awesome, weather looks great today.",
+            timeText = "10:15",
+            isFromMe = false,
+            createdAtMillis = baseDayMillis,
+        ),
+        ChatMessageUiModel(
+            id = "dm_x_en_4",
+            senderId = "u_monster",
+            senderName = "Monster Basket",
+            text = "See you at 5 PM on the court!",
+            timeText = "10:16",
+            isFromMe = false,
+            createdAtMillis = baseDayMillis + 60_000L,
+        ),
+        ChatMessageUiModel(
+            id = "dm_x_en_5",
+            senderId = "uid_me",
+            senderName = "You",
+            text = "Got it, I pinned the venue below.",
+            timeText = "10:18",
+            isFromMe = true,
+            createdAtMillis = baseDayMillis + 180_000L,
+        ),
+        ChatMessageUiModel(
+            id = "dm_x_en_6",
+            senderId = "uid_me",
+            senderName = "You",
+            text = "",
+            timeText = "10:18",
+            isFromMe = true,
+            venueInvite = VenueInviteUiModel(
+                title = "GOR Cikal USU",
+                sport = "Basketball",
+                description = "Student basketball court\nUniversitas Sumatera Utara",
+            ),
+            createdAtMillis = baseDayMillis + 190_000L,
+        ),
+    )
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        ChatDetailContent(
+            room = dmRoom,
+            currentUserId = "uid_me",
+            currentUserName = "Budi Siregar",
+            onBack = {},
+            onOpenGroupInfo = {},
+            onRequestDeleteDirectChat = {},
+            onVenueDetailClick = {},
+            previewPeerOnline = true,
+            previewMessagesOverride = previewMessages,
+        )
+    }
+}
+
+@Preview(name = "PageDetail Komunitas Ala X (ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun PageDetailKomunitasAlaXPreview() {
     val baseDayMillis = 1_733_700_000_000L
@@ -5478,7 +5710,81 @@ private fun PageDetailKomunitasAlaXPreview() {
             createdAtMillis = baseDayMillis + 300_000L,
         ),
     )
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        ChatDetailContent(
+            room = communityRoom,
+            currentUserId = "uid_me",
+            currentUserName = "Budi Siregar",
+            onBack = {},
+            onOpenGroupInfo = {},
+            onRequestDeleteDirectChat = {},
+            onVenueDetailClick = {},
+            liveProfiles = mapOf(
+                "u_monster" to LiveAuthorProfile(uid = "u_monster", displayName = "Monster Basket", username = "monster_basket"),
+                "u_kenangan" to LiveAuthorProfile(uid = "u_kenangan", displayName = "KenanganTerindah", username = "kenangan.lari"),
+            ),
+            previewMessagesOverride = previewMessages,
+        )
+    }
+}
+
+@Preview(name = "PageDetail Komunitas Ala X (EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun PageDetailKomunitasAlaXEnPreview() {
+    val baseDayMillis = 1_733_700_000_000L
+    val communityRoom = ChatRoomUiModel(
+        id = "group_preview_x_en",
+        name = "Morning GymClub",
+        isGroup = true,
+        statusOrMembers = "4 members",
+        lastMessage = "KenanganTerindah: I'll join the 7 AM warm-up!",
+        dateLabel = "Hari ini",
+        avatarColorHex = 0xFFE05A47L,
+        participantIds = listOf("uid_me", "u_monster", "u_kenangan", "u_raka"),
+        participantNames = listOf("Budi Siregar", "Monster Basket", "KenanganTerindah", "Raka Pratama"),
+        createdBy = "uid_me",
+        ownerId = "uid_me",
+        adminIds = listOf("uid_me", "u_monster"),
+    )
+    val previewMessages = listOf(
+        ChatMessageUiModel(
+            id = "grp_x_en_1",
+            senderId = "u_monster",
+            senderName = "Monster Basket",
+            text = "Morning everyone! Who's joining today's gym session?",
+            timeText = "06:30",
+            isFromMe = false,
+            createdAtMillis = baseDayMillis,
+        ),
+        ChatMessageUiModel(
+            id = "grp_x_en_2",
+            senderId = "u_monster",
+            senderName = "Monster Basket",
+            text = "We'll keep it beginner-friendly as usual.",
+            timeText = "06:31",
+            isFromMe = false,
+            createdAtMillis = baseDayMillis + 60_000L,
+        ),
+        ChatMessageUiModel(
+            id = "grp_x_en_3",
+            senderId = "uid_me",
+            senderName = "You",
+            text = "Heading out in 15 minutes!",
+            timeText = "06:34",
+            isFromMe = true,
+            createdAtMillis = baseDayMillis + 240_000L,
+        ),
+        ChatMessageUiModel(
+            id = "grp_x_en_4",
+            senderId = "u_kenangan",
+            senderName = "KenanganTerindah",
+            text = "I'll join the 7 AM warm-up everyone 🙌",
+            timeText = "06:35",
+            isFromMe = false,
+            createdAtMillis = baseDayMillis + 300_000L,
+        ),
+    )
+    OlahragaKuyTheme(language = AppLanguage.EN) {
         ChatDetailContent(
             room = communityRoom,
             currentUserId = "uid_me",

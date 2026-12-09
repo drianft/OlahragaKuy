@@ -87,6 +87,13 @@ import com.example.olahragakuy.pages.profile.user.LiveAuthorProfile
 import com.example.olahragakuy.pages.profile.user.formatUsernameHandle
 import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.components.KuyUserAvatar
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.chat
+import com.example.olahragakuy.ui.i18n.common
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.HomeText
@@ -224,6 +231,9 @@ fun GroupInfoScreen(
 ) {
     val context = LocalContext.current
     val isPreview = LocalInspectionMode.current
+    val strings = LocalAppStrings.current
+    val chatStrings = strings.chat
+    val language = LocalAppLanguage.current
 
     val cleanCurrentUid = remember(currentUserId) { currentUserId.trim() }
     val cleanParticipantIds = remember(participantIds) { sanitizeChatParticipantIds(participantIds) }
@@ -382,27 +392,31 @@ fun GroupInfoScreen(
             if (selectedUri == null || isUploadingPhoto || isBusy) return@rememberLauncherForActivityResult
             isUploadingPhoto = true
             errorMessage = null
+            val activeLanguage = AppLanguageHolder.resolve(context)
             GroupManagementRepository.uploadCommunityPhoto(
                 context = context,
                 uri = selectedUri,
                 onSuccess = { uploadedUrl ->
+                    val latestLanguage = AppLanguageHolder.resolve(context)
                     GroupManagementRepository.updateCommunityPhoto(
                         roomId = roomId,
                         actorUid = currentUserId,
                         photoUrl = uploadedUrl,
                         onSuccess = {
                             isUploadingPhoto = false
+                            val feedback = AppStringsProvider.get(context).chat.photoUpdatedFeedback
                             Toast.makeText(
                                 context,
-                                "Foto komunitas diperbarui",
+                                feedback,
                                 Toast.LENGTH_SHORT,
                             ).show()
-                            onCommunityMutated("Foto komunitas diperbarui")
+                            onCommunityMutated(feedback)
                         },
                         onError = { err ->
                             isUploadingPhoto = false
                             errorMessage = err
                         },
+                        language = latestLanguage,
                     )
                 },
                 onError = { err ->
@@ -412,10 +426,11 @@ fun GroupInfoScreen(
                 onWaiting = {
                     Toast.makeText(
                         context,
-                        "Menunggu koneksi untuk mengunggah foto...",
+                        AppStringsProvider.get(context).chat.waitingPhotoUploadToast,
                         Toast.LENGTH_SHORT,
                     ).show()
                 },
+                language = activeLanguage,
             )
         }
     }
@@ -460,7 +475,7 @@ fun GroupInfoScreen(
                     if (isBusy) return@AddCommunityMembersOverlay
                     if (isPreview) {
                         showAddMembers = false
-                        onCommunityMutated("${selectedFriends.size} anggota ditambahkan")
+                        onCommunityMutated(chatStrings.membersAddedShortFeedback(selectedFriends.size))
                         return@AddCommunityMembersOverlay
                     }
                     isBusy = true
@@ -473,10 +488,11 @@ fun GroupInfoScreen(
                         onSuccess = {
                             isBusy = false
                             showAddMembers = false
+                            val latestChatStrings = AppStringsProvider.get(context).chat
                             val msg = if (selectedFriends.size == 1) {
-                                "${selectedFriends.first().displayName} ditambahkan ke komunitas"
+                                latestChatStrings.memberAddedSingleFeedback(selectedFriends.first().displayName)
                             } else {
-                                "${selectedFriends.size} anggota ditambahkan ke komunitas"
+                                latestChatStrings.membersAddedCountFeedback(selectedFriends.size)
                             }
                             onCommunityMutated(msg)
                         },
@@ -484,6 +500,7 @@ fun GroupInfoScreen(
                             isBusy = false
                             addMembersError = err
                         },
+                        language = AppLanguageHolder.resolve(context),
                     )
                 },
                 modifier = modifier,
@@ -509,7 +526,7 @@ fun GroupInfoScreen(
                     if (isBusy) return@ManageCommunityAdminsOverlay
                     if (isPreview) {
                         showManageAdmins = false
-                        onCommunityMutated("Daftar Admin diperbarui")
+                        onCommunityMutated(chatStrings.adminsListUpdatedFeedback)
                         return@ManageCommunityAdminsOverlay
                     }
                     isBusy = true
@@ -521,19 +538,20 @@ fun GroupInfoScreen(
                         onSuccess = { plan ->
                             isBusy = false
                             showManageAdmins = false
+                            val latestChatStrings = AppStringsProvider.get(context).chat
                             val feedback = when {
                                 plan.promotedUids.isNotEmpty() && plan.demotedUids.isNotEmpty() ->
-                                    "Peran Admin diperbarui"
+                                    latestChatStrings.adminRolesUpdatedFeedback
                                 plan.promotedUids.size == 1 ->
-                                    "1 anggota diangkat menjadi Admin"
+                                    latestChatStrings.adminPromotedSingleFeedback
                                 plan.promotedUids.size > 1 ->
-                                    "${plan.promotedUids.size} anggota diangkat menjadi Admin"
+                                    latestChatStrings.adminPromotedMultiFeedback(plan.promotedUids.size)
                                 plan.demotedUids.size == 1 ->
-                                    "Peran Admin dicabut dari 1 anggota"
+                                    latestChatStrings.adminDemotedSingleFeedback
                                 plan.demotedUids.size > 1 ->
-                                    "Peran Admin dicabut dari ${plan.demotedUids.size} anggota"
+                                    latestChatStrings.adminDemotedMultiFeedback(plan.demotedUids.size)
                                 else ->
-                                    "Daftar Admin diperbarui"
+                                    latestChatStrings.adminsListUpdatedFeedback
                             }
                             onCommunityMutated(feedback)
                         },
@@ -541,6 +559,7 @@ fun GroupInfoScreen(
                             isBusy = false
                             manageAdminsError = err
                         },
+                        language = AppLanguageHolder.resolve(context),
                     )
                 },
                 modifier = modifier,
@@ -566,13 +585,17 @@ fun GroupInfoScreen(
         }
 
         else -> {
+            val memberCountLabel = formatCommunityMemberCountLabel(
+                memberCount = memberRows.size,
+                language = language,
+            )
             Scaffold(
                 modifier = modifier.imePadding(),
                 containerColor = HomeNavy,
                 contentColor = HomeText,
                 topBar = {
                     KuySubScreenTopBar(
-                        title = "Info Komunitas",
+                        title = chatStrings.communityInfoTitle,
                         onBackClick = onBack,
                         showDivider = true,
                         backEnabled = !isBusy && !isUploadingPhoto,
@@ -601,7 +624,7 @@ fun GroupInfoScreen(
                                         if (canAdminManage && !isBusy && !isUploadingPhoto) {
                                             Modifier.clickable(
                                                 role = Role.Button,
-                                                onClickLabel = "Ubah foto komunitas",
+                                                onClickLabel = chatStrings.changeCommunityPhotoDesc,
                                                 onClick = launchPhotoPicker,
                                             )
                                         } else {
@@ -611,7 +634,7 @@ fun GroupInfoScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 KuyUserAvatar(
-                                    name = communityName.ifBlank { "K" },
+                                    name = communityName.ifBlank { chatStrings.communityFallbackName.take(1) },
                                     size = 92.dp,
                                     fontSize = 34.sp,
                                     photoUrl = communityPhotoUrl.ifBlank { null },
@@ -644,7 +667,7 @@ fun GroupInfoScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.CameraAlt,
-                                            contentDescription = "Ubah foto komunitas",
+                                            contentDescription = chatStrings.changeCommunityPhotoDesc,
                                             tint = Color.White,
                                             modifier = Modifier.size(16.dp),
                                         )
@@ -662,7 +685,11 @@ fun GroupInfoScreen(
                                     border = BorderStroke(0.8.dp, HomeOrange.copy(alpha = 0.4f)),
                                 ) {
                                     Text(
-                                        text = if (isUploadingPhoto) "Mengunggah foto..." else "Ubah foto",
+                                        text = if (isUploadingPhoto) {
+                                            chatStrings.uploadingPhotoLabel
+                                        } else {
+                                            chatStrings.changePhotoButton
+                                        },
                                         color = if (isBusy || isUploadingPhoto) {
                                             GroupInfoMutedText
                                         } else {
@@ -687,7 +714,7 @@ fun GroupInfoScreen(
                                         if (canAdminManage && !isBusy && !isUploadingPhoto) {
                                             Modifier.clickable(
                                                 role = Role.Button,
-                                                onClickLabel = "Ganti nama komunitas",
+                                                onClickLabel = chatStrings.renameCommunityDesc,
                                                 onClick = { showRenameDialog = true },
                                             )
                                         } else {
@@ -697,7 +724,7 @@ fun GroupInfoScreen(
                                     .padding(horizontal = 10.dp, vertical = 4.dp),
                             ) {
                                 Text(
-                                    text = communityName.ifBlank { "Komunitas" },
+                                    text = communityName.ifBlank { chatStrings.communityFallbackName },
                                     color = Color.White,
                                     fontFamily = Poppins,
                                     fontSize = 20.sp,
@@ -710,7 +737,7 @@ fun GroupInfoScreen(
                                 if (canAdminManage) {
                                     Icon(
                                         imageVector = Icons.Outlined.Edit,
-                                        contentDescription = "Ganti nama komunitas",
+                                        contentDescription = chatStrings.renameCommunityDesc,
                                         tint = HomeOrange,
                                         modifier = Modifier.size(18.dp),
                                     )
@@ -719,7 +746,7 @@ fun GroupInfoScreen(
 
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Komunitas · ${memberRows.size} anggota",
+                                text = chatStrings.communityMetaSubtitle(memberCountLabel),
                                 color = GroupInfoMutedText,
                                 fontFamily = Poppins,
                                 fontSize = 13.sp,
@@ -745,7 +772,7 @@ fun GroupInfoScreen(
                                             modifier = Modifier.size(18.dp),
                                         )
                                         Text(
-                                            text = "Kamu bukan lagi anggota komunitas ini",
+                                            text = chatStrings.archivedPreviewText,
                                             color = HomeText.copy(alpha = 0.9f),
                                             fontFamily = Poppins,
                                             fontSize = 12.5.sp,
@@ -775,7 +802,7 @@ fun GroupInfoScreen(
                     // 3. Header Section Anggota
                     item(key = "members_section_header") {
                         Text(
-                            text = "${memberRows.size} anggota",
+                            text = memberCountLabel,
                             color = GroupInfoMutedText,
                             fontFamily = Poppins,
                             fontSize = 13.sp,
@@ -824,7 +851,7 @@ fun GroupInfoScreen(
                                         )
                                     }
                                     Text(
-                                        text = "Tambah anggota",
+                                        text = chatStrings.addMembersSubtitle,
                                         color = Color.White,
                                         fontFamily = Poppins,
                                         fontSize = 15.sp,
@@ -888,7 +915,7 @@ fun GroupInfoScreen(
                                         verticalArrangement = Arrangement.spacedBy(1.dp),
                                     ) {
                                         Text(
-                                            text = "Kelola Admin",
+                                            text = chatStrings.manageAdminsTitle,
                                             color = Color.White,
                                             fontFamily = Poppins,
                                             fontSize = 15.sp,
@@ -897,7 +924,7 @@ fun GroupInfoScreen(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
-                                            text = "Angkat atau cabut admin komunitas",
+                                            text = chatStrings.manageAdminsSubtitle,
                                             color = GroupInfoMutedText,
                                             fontFamily = Poppins,
                                             fontSize = 12.sp,
@@ -951,7 +978,7 @@ fun GroupInfoScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     Text(
-                                        text = "Lihat semua (${memberRows.size} anggota)",
+                                        text = chatStrings.seeAllMembers(memberCountLabel),
                                         color = HomeOrange,
                                         fontFamily = Poppins,
                                         fontSize = 14.sp,
@@ -1007,7 +1034,7 @@ fun GroupInfoScreen(
                                     modifier = Modifier.size(22.dp),
                                 )
                                 Text(
-                                    text = "Keluar dari komunitas",
+                                    text = chatStrings.actionExitCommunity,
                                     color = GroupInfoExitRed,
                                     fontFamily = Poppins,
                                     fontSize = 15.sp,
@@ -1040,7 +1067,7 @@ fun GroupInfoScreen(
                                             modifier = Modifier.size(22.dp),
                                         )
                                         Text(
-                                            text = "Hapus komunitas",
+                                            text = chatStrings.deleteCommunityAction,
                                             color = GroupInfoDeleteRed,
                                             fontFamily = Poppins,
                                             fontSize = 15.sp,
@@ -1072,7 +1099,7 @@ fun GroupInfoScreen(
                                     modifier = Modifier.size(22.dp),
                                 )
                                 Text(
-                                    text = "Hapus komunitas",
+                                    text = chatStrings.deleteCommunityAction,
                                     color = GroupInfoDeleteRed,
                                     fontFamily = Poppins,
                                     fontSize = 15.sp,
@@ -1097,7 +1124,7 @@ fun GroupInfoScreen(
                 if (isBusy) return@RenameCommunityDialog
                 if (isPreview) {
                     showRenameDialog = false
-                    onCommunityMutated("Nama komunitas diperbarui")
+                    onCommunityMutated(chatStrings.communityRenamedFeedback)
                     return@RenameCommunityDialog
                 }
                 isBusy = true
@@ -1109,13 +1136,14 @@ fun GroupInfoScreen(
                     onSuccess = {
                         isBusy = false
                         showRenameDialog = false
-                        onCommunityMutated("Nama komunitas diperbarui")
+                        onCommunityMutated(AppStringsProvider.get(context).chat.communityRenamedFeedback)
                     },
                     onError = { err ->
                         isBusy = false
                         showRenameDialog = false
                         errorMessage = err
                     },
+                    language = AppLanguageHolder.resolve(context),
                 )
             },
         )
@@ -1131,7 +1159,7 @@ fun GroupInfoScreen(
                 textContentColor = HomeText,
                 title = {
                     Text(
-                        text = "Keluarkan ${target.displayName}?",
+                        text = chatStrings.kickMemberDialogTitle(target.displayName),
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp,
@@ -1139,7 +1167,7 @@ fun GroupInfoScreen(
                 },
                 text = {
                     Text(
-                        text = "Anggota ini akan dikeluarkan dari komunitas dan tidak lagi dapat mengirim atau menerima pesan di sini.",
+                        text = chatStrings.kickMemberDialogBody,
                         fontFamily = Poppins,
                         color = HomeText.copy(alpha = 0.85f),
                         fontSize = 14.sp,
@@ -1152,7 +1180,7 @@ fun GroupInfoScreen(
                         onClick = { kickTarget = null },
                     ) {
                         Text(
-                            text = "Batal",
+                            text = strings.common.cancel,
                             color = GroupInfoCancelColor,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.Medium,
@@ -1166,7 +1194,7 @@ fun GroupInfoScreen(
                             if (isBusy) return@TextButton
                             if (isPreview) {
                                 kickTarget = null
-                                onCommunityMutated("${target.displayName} dikeluarkan dari komunitas")
+                                onCommunityMutated(chatStrings.memberKickedFeedback(target.displayName))
                                 return@TextButton
                             }
                             isBusy = true
@@ -1178,13 +1206,16 @@ fun GroupInfoScreen(
                                 onSuccess = {
                                     isBusy = false
                                     kickTarget = null
-                                    onCommunityMutated("${target.displayName} dikeluarkan dari komunitas")
+                                    onCommunityMutated(
+                                        AppStringsProvider.get(context).chat.memberKickedFeedback(target.displayName),
+                                    )
                                 },
                                 onError = { err ->
                                     isBusy = false
                                     kickTarget = null
                                     errorMessage = err
                                 },
+                                language = AppLanguageHolder.resolve(context),
                             )
                         },
                     ) {
@@ -1196,7 +1227,7 @@ fun GroupInfoScreen(
                             )
                         } else {
                             Text(
-                                text = "Keluarkan",
+                                text = chatStrings.kickMemberConfirmButton,
                                 color = GroupInfoDeleteRed,
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.Bold,
@@ -1229,7 +1260,9 @@ fun GroupInfoScreen(
                 if (isBusy) return@CreatorSuccessionExitDialog
                 if (isPreview) {
                     showCreatorSuccessionDialog = false
-                    (onExitedToArchive ?: onExitedOrDeleted).invoke("Peran Creator dipindahkan & kamu keluar dari komunitas")
+                    (onExitedToArchive ?: onExitedOrDeleted).invoke(
+                        chatStrings.creatorTransferredAndExitedPreviewFeedback,
+                    )
                     return@CreatorSuccessionExitDialog
                 }
                 isBusy = true
@@ -1241,12 +1274,13 @@ fun GroupInfoScreen(
                     onSuccess = { plan ->
                         isBusy = false
                         showCreatorSuccessionDialog = false
+                        val latestChatStrings = AppStringsProvider.get(context).chat
                         when (plan) {
                             GroupExitPlan.DeleteGroup ->
-                                onExitedOrDeleted("Komunitas dihapus karena tidak ada anggota tersisa")
+                                onExitedOrDeleted(latestChatStrings.communityDeletedNoMembersFeedback)
                             is GroupExitPlan.UpdateRemaining ->
                                 (onExitedToArchive ?: onExitedOrDeleted).invoke(
-                                    "Peran Creator dipindahkan & berhasil keluar dari komunitas",
+                                    latestChatStrings.creatorTransferredAndExitedFeedback,
                                 )
                         }
                     },
@@ -1255,6 +1289,7 @@ fun GroupInfoScreen(
                         showCreatorSuccessionDialog = false
                         errorMessage = err
                     },
+                    language = AppLanguageHolder.resolve(context),
                 )
             },
         )
@@ -1263,10 +1298,8 @@ fun GroupInfoScreen(
     // Dialog 3b: Konfirmasi Keluar Komunitas (Admin non-Creator, Anggota biasa, atau Anggota Terakhir)
     if (isCurrentUserActiveMember && showExitDialog) {
         val exitMessage = when {
-            memberRows.size <= 1 ->
-                "Kamu adalah satu-satunya anggota tersisa. Keluar akan menghapus komunitas ini secara permanen."
-            else ->
-                "Kamu akan keluar dari komunitas ini. Kamu tetap bisa membaca chat sebelumnya, tetapi tidak lagi menerima atau dapat mengirim pesan baru."
+            memberRows.size <= 1 -> chatStrings.exitCommunityLastMemberBody
+            else -> chatStrings.exitCommunityNormalBody
         }
         AlertDialog(
             onDismissRequest = { if (!isBusy) showExitDialog = false },
@@ -1275,7 +1308,7 @@ fun GroupInfoScreen(
             textContentColor = HomeText,
             title = {
                 Text(
-                    text = "Keluar dari komunitas?",
+                    text = chatStrings.exitCommunityDialogTitle,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
                     fontSize = 17.sp,
@@ -1296,7 +1329,7 @@ fun GroupInfoScreen(
                     onClick = { showExitDialog = false },
                 ) {
                     Text(
-                        text = "Batal",
+                        text = strings.common.cancel,
                         color = GroupInfoCancelColor,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Medium,
@@ -1311,9 +1344,11 @@ fun GroupInfoScreen(
                         if (isPreview) {
                             showExitDialog = false
                             if (memberRows.size <= 1) {
-                                onExitedOrDeleted("Komunitas dihapus karena tidak ada anggota tersisa")
+                                onExitedOrDeleted(chatStrings.communityDeletedNoMembersFeedback)
                             } else {
-                                (onExitedToArchive ?: onExitedOrDeleted).invoke("Berhasil keluar dari komunitas")
+                                (onExitedToArchive ?: onExitedOrDeleted).invoke(
+                                    chatStrings.batchExitedSingleFeedback,
+                                )
                             }
                             return@TextButton
                         }
@@ -1325,11 +1360,14 @@ fun GroupInfoScreen(
                             onSuccess = { plan ->
                                 isBusy = false
                                 showExitDialog = false
+                                val latestChatStrings = AppStringsProvider.get(context).chat
                                 when (plan) {
                                     GroupExitPlan.DeleteGroup ->
-                                        onExitedOrDeleted("Komunitas dihapus karena tidak ada anggota tersisa")
+                                        onExitedOrDeleted(latestChatStrings.communityDeletedNoMembersFeedback)
                                     is GroupExitPlan.UpdateRemaining ->
-                                        (onExitedToArchive ?: onExitedOrDeleted).invoke("Berhasil keluar dari komunitas")
+                                        (onExitedToArchive ?: onExitedOrDeleted).invoke(
+                                            latestChatStrings.batchExitedSingleFeedback,
+                                        )
                                 }
                             },
                             onError = { err ->
@@ -1337,6 +1375,7 @@ fun GroupInfoScreen(
                                 showExitDialog = false
                                 errorMessage = err
                             },
+                            language = AppLanguageHolder.resolve(context),
                         )
                     },
                 ) {
@@ -1348,7 +1387,7 @@ fun GroupInfoScreen(
                         )
                     } else {
                         Text(
-                            text = "Keluar",
+                            text = chatStrings.exitConfirmButton,
                             color = GroupInfoDeleteRed,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.Bold,
@@ -1361,6 +1400,7 @@ fun GroupInfoScreen(
 
     // Dialog 4: Konfirmasi Hapus Komunitas Permanen (Eksklusif Creator)
     if (canDeletePermanently && showDeleteDialog) {
+        val safeCommunityName = communityName.ifBlank { chatStrings.communityFallbackName }
         AlertDialog(
             onDismissRequest = { if (!isBusy) showDeleteDialog = false },
             containerColor = GroupInfoSurfaceBg,
@@ -1368,7 +1408,7 @@ fun GroupInfoScreen(
             textContentColor = HomeText,
             title = {
                 Text(
-                    text = "Hapus komunitas \"${communityName.ifBlank { "Komunitas" }}\"?",
+                    text = chatStrings.deleteCommunityDialogTitle(safeCommunityName),
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
                     fontSize = 17.sp,
@@ -1376,7 +1416,7 @@ fun GroupInfoScreen(
             },
             text = {
                 Text(
-                    text = "Komunitas ini akan dihapus permanen untuk seluruh anggota dan tindakan ini tidak dapat dibatalkan.",
+                    text = chatStrings.deleteCommunityDialogBody,
                     fontFamily = Poppins,
                     color = HomeText.copy(alpha = 0.85f),
                     fontSize = 14.sp,
@@ -1389,7 +1429,7 @@ fun GroupInfoScreen(
                     onClick = { showDeleteDialog = false },
                 ) {
                     Text(
-                        text = "Batal",
+                        text = strings.common.cancel,
                         color = GroupInfoCancelColor,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Medium,
@@ -1403,7 +1443,7 @@ fun GroupInfoScreen(
                         if (isBusy) return@TextButton
                         if (isPreview) {
                             showDeleteDialog = false
-                            onExitedOrDeleted("Komunitas berhasil dihapus")
+                            onExitedOrDeleted(chatStrings.communityDeletedSuccessFeedback)
                             return@TextButton
                         }
                         isBusy = true
@@ -1414,13 +1454,16 @@ fun GroupInfoScreen(
                             onSuccess = {
                                 isBusy = false
                                 showDeleteDialog = false
-                                onExitedOrDeleted("Komunitas berhasil dihapus")
+                                onExitedOrDeleted(
+                                    AppStringsProvider.get(context).chat.communityDeletedSuccessFeedback,
+                                )
                             },
                             onError = { err ->
                                 isBusy = false
                                 showDeleteDialog = false
                                 errorMessage = err
                             },
+                            language = AppLanguageHolder.resolve(context),
                         )
                     },
                 ) {
@@ -1432,7 +1475,7 @@ fun GroupInfoScreen(
                         )
                     } else {
                         Text(
-                            text = "Hapus",
+                            text = strings.common.delete,
                             color = GroupInfoDeleteRed,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.Bold,
@@ -1445,7 +1488,7 @@ fun GroupInfoScreen(
 
     // Dialog 5: Konfirmasi Hapus Komunitas untuk Diri Sendiri (Khusus Mantan Anggota / Arsip)
     if (!isCurrentUserActiveMember && showSelfDeleteArchiveDialog) {
-        val safeCommunityName = communityName.ifBlank { "Komunitas" }
+        val safeCommunityName = communityName.ifBlank { chatStrings.communityFallbackName }
         AlertDialog(
             onDismissRequest = { if (!isBusy) showSelfDeleteArchiveDialog = false },
             containerColor = GroupInfoSurfaceBg,
@@ -1453,7 +1496,7 @@ fun GroupInfoScreen(
             textContentColor = HomeText,
             title = {
                 Text(
-                    text = "Hapus komunitas dari chat?",
+                    text = chatStrings.deleteArchiveDialogTitle,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
                     fontSize = 17.sp,
@@ -1461,7 +1504,7 @@ fun GroupInfoScreen(
             },
             text = {
                 Text(
-                    text = "Komunitas \"$safeCommunityName\" hanya akan dihapus dari daftar chat akunmu. Komunitas dan riwayat pesan di akun anggota lain tidak akan terhapus.",
+                    text = chatStrings.deleteArchiveDialogBody(safeCommunityName),
                     fontFamily = Poppins,
                     color = HomeText.copy(alpha = 0.85f),
                     fontSize = 14.sp,
@@ -1474,7 +1517,7 @@ fun GroupInfoScreen(
                     onClick = { showSelfDeleteArchiveDialog = false },
                 ) {
                     Text(
-                        text = "Batal",
+                        text = strings.common.cancel,
                         color = GroupInfoCancelColor,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Medium,
@@ -1488,7 +1531,7 @@ fun GroupInfoScreen(
                         if (isBusy) return@TextButton
                         if (isPreview) {
                             showSelfDeleteArchiveDialog = false
-                            onExitedOrDeleted("Komunitas dihapus dari daftar chatmu")
+                            onExitedOrDeleted(chatStrings.communityRemovedFromChatFeedback)
                             return@TextButton
                         }
                         isBusy = true
@@ -1499,13 +1542,16 @@ fun GroupInfoScreen(
                             onSuccess = {
                                 isBusy = false
                                 showSelfDeleteArchiveDialog = false
-                                onExitedOrDeleted("Komunitas dihapus dari daftar chatmu")
+                                onExitedOrDeleted(
+                                    AppStringsProvider.get(context).chat.communityRemovedFromChatFeedback,
+                                )
                             },
                             onError = { err ->
                                 isBusy = false
                                 showSelfDeleteArchiveDialog = false
                                 errorMessage = err
                             },
+                            language = AppLanguageHolder.resolve(context),
                         )
                     },
                 ) {
@@ -1517,7 +1563,7 @@ fun GroupInfoScreen(
                         )
                     } else {
                         Text(
-                            text = "Hapus",
+                            text = strings.common.delete,
                             color = GroupInfoDeleteRed,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.Bold,
@@ -1534,6 +1580,7 @@ private fun CommunityRoleBadge(
     role: CommunityMemberRole,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
     when (role) {
         CommunityMemberRole.CREATOR -> {
             Surface(
@@ -1543,7 +1590,7 @@ private fun CommunityRoleBadge(
                 border = BorderStroke(0.9.dp, GroupCreatorBadgeAccent.copy(alpha = 0.7f)),
             ) {
                 Text(
-                    text = "Creator",
+                    text = role.localizedLabel(strings),
                     color = GroupCreatorBadgeAccent,
                     fontFamily = Poppins,
                     fontSize = 11.sp,
@@ -1562,7 +1609,7 @@ private fun CommunityRoleBadge(
                 border = BorderStroke(0.8.dp, GroupAdminBadgeAccent.copy(alpha = 0.45f)),
             ) {
                 Text(
-                    text = "Admin",
+                    text = role.localizedLabel(strings),
                     color = GroupAdminBadgeAccent,
                     fontFamily = Poppins,
                     fontSize = 11.sp,
@@ -1586,8 +1633,9 @@ private fun CommunityMemberRow(
     onProfileClick: (() -> Unit)? = null,
     onKickClick: () -> Unit,
 ) {
+    val chatStrings = LocalAppStrings.current.chat
     val displayTitle = if (member.isCurrentUser) {
-        "${member.displayName} (Anda)"
+        chatStrings.withCurrentUserSuffix(member.displayName)
     } else {
         member.displayName
     }
@@ -1612,7 +1660,7 @@ private fun CommunityMemberRow(
                             Modifier.clickable(
                                 enabled = actionEnabled,
                                 role = Role.Button,
-                                onClickLabel = "Buka profil ${member.displayName}",
+                                onClickLabel = chatStrings.openSenderProfileLabel(member.displayName),
                                 onClick = onProfileClick,
                             )
                         } else {
@@ -1670,7 +1718,7 @@ private fun CommunityMemberRow(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.PersonRemove,
-                            contentDescription = "Keluarkan ${member.displayName}",
+                            contentDescription = chatStrings.kickMemberDesc(member.displayName),
                             tint = if (actionEnabled) {
                                 GroupInfoExitRed
                             } else {
@@ -1701,13 +1749,14 @@ internal fun AllCommunityMembersOverlay(
     onKickClick: (CommunityMemberUiModel) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val chatStrings = LocalAppStrings.current.chat
     Scaffold(
         modifier = modifier.imePadding(),
         containerColor = HomeNavy,
         contentColor = HomeText,
         topBar = {
             KuySubScreenTopBar(
-                title = "Anggota (${memberRows.size})",
+                title = chatStrings.allMembersTitle(memberRows.size),
                 onBackClick = onBack,
                 showDivider = true,
                 backEnabled = actionEnabled,
@@ -1767,6 +1816,8 @@ internal fun ManageCommunityAdminsOverlay(
     onSaveAdmins: (Set<String>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
+    val chatStrings = strings.chat
     val activeMemberUids = remember(memberRows) { memberRows.map { it.uid }.toSet() }
     val normalizedInitialAdmins = remember(initialAdminIds, activeMemberUids, effectiveOwnerId) {
         ((initialAdminIds.filter { it in activeMemberUids }) + effectiveOwnerId)
@@ -1805,7 +1856,7 @@ internal fun ManageCommunityAdminsOverlay(
         contentColor = HomeText,
         topBar = {
             KuySubScreenTopBar(
-                title = "Kelola Admin",
+                title = chatStrings.manageAdminsTitle,
                 onBackClick = onBack,
                 showDivider = true,
                 backEnabled = !isSubmitting,
@@ -1824,7 +1875,7 @@ internal fun ManageCommunityAdminsOverlay(
                             onClick = { onSaveAdmins(effectiveSelectedSet) },
                         ) {
                             Text(
-                                text = "Simpan",
+                                text = strings.common.save,
                                 color = if (canSave) {
                                     HomeOrange
                                 } else {
@@ -1849,7 +1900,7 @@ internal fun ManageCommunityAdminsOverlay(
         ) {
             item(key = "manage_admins_helper_note") {
                 Text(
-                    text = "Pilih anggota yang diberi peran Admin. Creator selalu mempertahankan seluruh wewenang dan tidak dapat dicabut.",
+                    text = chatStrings.manageAdminsHelperNote,
                     color = GroupInfoMutedText,
                     fontFamily = Poppins,
                     fontSize = 12.5.sp,
@@ -1884,7 +1935,7 @@ internal fun ManageCommunityAdminsOverlay(
                     else -> CommunityMemberRole.MEMBER
                 }
                 val displayTitle = if (member.isCurrentUser) {
-                    "${member.displayName} (Anda)"
+                    chatStrings.withCurrentUserSuffix(member.displayName)
                 } else {
                     member.displayName
                 }
@@ -1985,6 +2036,8 @@ private fun CreatorSuccessionExitDialog(
     onDismiss: () -> Unit,
     onConfirmTransferAndExit: (selectedSuccessorUid: String) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
+    val chatStrings = strings.chat
     var selectedUid by rememberSaveable(defaultSuccessorUid) {
         mutableStateOf(defaultSuccessorUid)
     }
@@ -2004,7 +2057,7 @@ private fun CreatorSuccessionExitDialog(
         textContentColor = HomeText,
         title = {
             Text(
-                text = "Pindahkan peran Creator ke:",
+                text = chatStrings.transferCreatorDialogTitle,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.Bold,
                 fontSize = 17.sp,
@@ -2013,7 +2066,7 @@ private fun CreatorSuccessionExitDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Pilih anggota yang akan meneruskan peran Creator sebelum kamu keluar dari komunitas ini.",
+                    text = chatStrings.transferCreatorDialogBody,
                     fontFamily = Poppins,
                     color = HomeText.copy(alpha = 0.85f),
                     fontSize = 13.5.sp,
@@ -2082,7 +2135,7 @@ private fun CreatorSuccessionExitDialog(
                                 )
                                 if (candidate.role == CommunityMemberRole.ADMIN) {
                                     Text(
-                                        text = "Admin",
+                                        text = CommunityMemberRole.ADMIN.localizedLabel(strings),
                                         color = GroupAdminBadgeAccent,
                                         fontFamily = Poppins,
                                         fontSize = 11.sp,
@@ -2102,7 +2155,7 @@ private fun CreatorSuccessionExitDialog(
                 onClick = onDismiss,
             ) {
                 Text(
-                    text = "Batal",
+                    text = strings.common.cancel,
                     color = GroupInfoCancelColor,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Medium,
@@ -2122,7 +2175,7 @@ private fun CreatorSuccessionExitDialog(
                     )
                 } else {
                     Text(
-                        text = "Pindahkan & Keluar",
+                        text = chatStrings.transferAndExitButton,
                         color = if (canConfirm) {
                             GroupInfoDeleteRed
                         } else {
@@ -2143,6 +2196,7 @@ private fun CommunityErrorBanner(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val chatStrings = LocalAppStrings.current.chat
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
@@ -2170,7 +2224,7 @@ private fun CommunityErrorBanner(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
-                    contentDescription = "Tutup pesan error",
+                    contentDescription = chatStrings.dismissErrorDesc,
                     tint = KuyError,
                     modifier = Modifier.size(16.dp),
                 )
@@ -2186,8 +2240,13 @@ private fun RenameCommunityDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
+    val chatStrings = strings.chat
+    val language = LocalAppLanguage.current
     var draftName by rememberSaveable(initialName) { mutableStateOf(initialName) }
-    val validationError = remember(draftName) { validateCommunityRename(draftName) }
+    val validationError = remember(draftName, language) {
+        validateCommunityRename(draftName, language = language)
+    }
     val hasChanged = remember(draftName, initialName) { draftName.trim() != initialName.trim() }
     val canSave = !isSubmitting && validationError == null && hasChanged
 
@@ -2198,7 +2257,7 @@ private fun RenameCommunityDialog(
         textContentColor = HomeText,
         title = {
             Text(
-                text = "Ganti nama komunitas",
+                text = chatStrings.renameCommunityDialogTitle,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.Bold,
                 fontSize = 17.sp,
@@ -2254,7 +2313,7 @@ private fun RenameCommunityDialog(
                             Box(contentAlignment = Alignment.CenterStart) {
                                 if (draftName.isEmpty()) {
                                     Text(
-                                        text = "Nama komunitas",
+                                        text = chatStrings.communityNamePlaceholder,
                                         color = GroupInfoMutedText.copy(alpha = 0.75f),
                                         fontFamily = Poppins,
                                         fontSize = 14.sp,
@@ -2294,7 +2353,7 @@ private fun RenameCommunityDialog(
                 onClick = onDismiss,
             ) {
                 Text(
-                    text = "Batal",
+                    text = strings.common.cancel,
                     color = GroupInfoCancelColor,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Medium,
@@ -2314,7 +2373,7 @@ private fun RenameCommunityDialog(
                     )
                 } else {
                     Text(
-                        text = "Simpan",
+                        text = strings.common.save,
                         color = if (canSave) HomeOrange else GroupInfoMutedText.copy(alpha = 0.45f),
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Bold,
@@ -2342,6 +2401,8 @@ internal fun AddCommunityMembersOverlay(
     initialSelectedIds: List<String> = emptyList(),
     initialSharePreviousHistory: Boolean = false,
 ) {
+    val strings = LocalAppStrings.current
+    val chatStrings = strings.chat
     var memberQuery by rememberSaveable { mutableStateOf("") }
     var selectedIds by rememberSaveable { mutableStateOf(initialSelectedIds) }
     var sharePreviousHistory by rememberSaveable { mutableStateOf(initialSharePreviousHistory) }
@@ -2406,7 +2467,7 @@ internal fun AddCommunityMembersOverlay(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "Batal",
+                    text = strings.common.cancel,
                     color = if (isSubmitting) {
                         GroupInfoMutedText.copy(alpha = 0.45f)
                     } else {
@@ -2426,7 +2487,7 @@ internal fun AddCommunityMembersOverlay(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    text = "Tambah anggota",
+                    text = chatStrings.addMembersSubtitle,
                     color = Color.White,
                     fontFamily = Poppins,
                     fontSize = 16.sp,
@@ -2435,7 +2496,7 @@ internal fun AddCommunityMembersOverlay(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "${selectedMembers.size} dipilih",
+                    text = chatStrings.selectedCount(selectedMembers.size),
                     color = GroupInfoMutedText,
                     fontFamily = Poppins,
                     fontSize = 12.sp,
@@ -2465,7 +2526,7 @@ internal fun AddCommunityMembersOverlay(
                     )
                 } else {
                     Text(
-                        text = "Tambah",
+                        text = chatStrings.addButton,
                         color = if (canSubmit) HomeOrange else GroupInfoMutedText.copy(alpha = 0.45f),
                         fontFamily = Poppins,
                         fontSize = 15.sp,
@@ -2477,7 +2538,7 @@ internal fun AddCommunityMembersOverlay(
         }
         HorizontalDivider(thickness = 0.6.dp, color = GroupInfoHairline)
 
-        // Input pill pencarian gelap "Cari anggota" + toggle "Bagikan riwayat chat sebelumnya"
+        // Input pill pencarian gelap + toggle bagikan riwayat chat sebelumnya
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2518,7 +2579,7 @@ internal fun AddCommunityMembersOverlay(
                         Box(contentAlignment = Alignment.CenterStart) {
                             if (memberQuery.isEmpty()) {
                                 Text(
-                                    text = "Cari anggota",
+                                    text = chatStrings.searchMembersPlaceholder,
                                     color = GroupInfoMutedText.copy(alpha = 0.8f),
                                     fontFamily = Poppins,
                                     fontSize = 13.5.sp,
@@ -2538,14 +2599,14 @@ internal fun AddCommunityMembersOverlay(
                             .clickable(
                                 enabled = !isSubmitting,
                                 role = Role.Button,
-                                onClickLabel = "Hapus pencarian",
+                                onClickLabel = chatStrings.clearSearchDesc,
                                 onClick = { memberQuery = "" },
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "Hapus pencarian",
+                            contentDescription = chatStrings.clearSearchDesc,
                             tint = GroupInfoMutedText,
                             modifier = Modifier.size(16.dp),
                         )
@@ -2577,7 +2638,7 @@ internal fun AddCommunityMembersOverlay(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(
-                            text = "Bagikan riwayat chat sebelumnya",
+                            text = chatStrings.sharePreviousHistoryTitle,
                             color = Color.White,
                             fontFamily = Poppins,
                             fontSize = 13.5.sp,
@@ -2587,9 +2648,9 @@ internal fun AddCommunityMembersOverlay(
                         )
                         Text(
                             text = if (sharePreviousHistory) {
-                                "Anggota baru dapat membaca riwayat pesan sebelumnya"
+                                chatStrings.sharePreviousHistoryOnSubtitle
                             } else {
-                                "Anggota baru hanya melihat pesan mulai sejak bergabung"
+                                chatStrings.sharePreviousHistoryOffSubtitle
                             },
                             color = GroupInfoMutedText,
                             fontFamily = Poppins,
@@ -2677,7 +2738,7 @@ internal fun AddCommunityMembersOverlay(
                             )
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = "Hapus ${member.displayName}",
+                                contentDescription = chatStrings.removeSelectedMemberDesc(member.displayName),
                                 tint = GroupInfoMutedText,
                                 modifier = Modifier.size(14.dp),
                             )
@@ -2712,7 +2773,7 @@ internal fun AddCommunityMembersOverlay(
                             modifier = Modifier.size(40.dp),
                         )
                         Text(
-                            text = "Semua kontak sudah tergabung di komunitas ini.",
+                            text = chatStrings.allContactsAlreadyJoinedMessage,
                             color = Color.White,
                             fontFamily = Poppins,
                             fontSize = 15.sp,
@@ -2737,7 +2798,7 @@ internal fun AddCommunityMembersOverlay(
                             modifier = Modifier.size(38.dp),
                         )
                         Text(
-                            text = "Kontak tidak ditemukan",
+                            text = chatStrings.contactsNotFoundTitle,
                             color = Color.White,
                             fontFamily = Poppins,
                             fontSize = 15.sp,
@@ -2745,7 +2806,7 @@ internal fun AddCommunityMembersOverlay(
                             textAlign = TextAlign.Center,
                         )
                         Text(
-                            text = "Tidak ada pengguna yang cocok dengan \"${memberQuery.trim()}\".",
+                            text = chatStrings.contactsNotFoundSubtitle(memberQuery.trim()),
                             color = GroupInfoMutedText,
                             fontFamily = Poppins,
                             fontSize = 13.sp,
@@ -2753,7 +2814,7 @@ internal fun AddCommunityMembersOverlay(
                         )
                         TextButton(onClick = { memberQuery = "" }) {
                             Text(
-                                text = "Reset pencarian",
+                                text = chatStrings.resetSearchButton,
                                 color = HomeOrange,
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.SemiBold,
@@ -2830,7 +2891,7 @@ internal fun AddCommunityMembersOverlay(
                             if (isSelected) {
                                 Icon(
                                     imageVector = Icons.Rounded.Check,
-                                    contentDescription = "Terpilih",
+                                    contentDescription = chatStrings.selectedBadgeDesc,
                                     tint = Color.White,
                                     modifier = Modifier.size(15.dp),
                                 )
@@ -2884,10 +2945,10 @@ private val PreviewGroupContacts = listOf(
     FollowingFriend(uid = "u_maya", displayName = "Maya Sari", username = "maya_walk"),
 )
 
-@Preview(name = "Info Komunitas (Creator)", showBackground = true, widthDp = 393, heightDp = 1120)
+@Preview(name = "Info Komunitas (Creator — ID)", showBackground = true, widthDp = 393, heightDp = 1120)
 @Composable
 private fun GroupInfoCreatorPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         GroupInfoScreen(
             roomId = "group_lari_pagi",
             communityName = "Lari Pagi Medan",
@@ -2907,10 +2968,33 @@ private fun GroupInfoCreatorPreview() {
     }
 }
 
-@Preview(name = "Info Komunitas (Admin Non-Creator)", showBackground = true, widthDp = 393, heightDp = 1040)
+@Preview(name = "Community Info (Creator — EN)", showBackground = true, widthDp = 393, heightDp = 1120)
+@Composable
+private fun GroupInfoCreatorEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        GroupInfoScreen(
+            roomId = "group_lari_pagi",
+            communityName = "Lari Pagi Medan",
+            communityPhotoUrl = "",
+            participantIds = PreviewGroupParticipants,
+            participantNames = PreviewGroupParticipantNames,
+            adminIds = PreviewGroupAdmins,
+            createdBy = "u_creator",
+            ownerId = "u_creator",
+            currentUserId = "u_creator",
+            liveProfiles = PreviewGroupLiveProfiles,
+            availableContacts = PreviewGroupContacts,
+            onBack = {},
+            onExitedOrDeleted = {},
+            onMemberProfileClick = { _, _ -> },
+        )
+    }
+}
+
+@Preview(name = "Info Komunitas (Admin Non-Creator — ID)", showBackground = true, widthDp = 393, heightDp = 1040)
 @Composable
 private fun GroupInfoAdminPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         GroupInfoScreen(
             roomId = "group_lari_pagi",
             communityName = "Lari Pagi Medan",
@@ -2930,10 +3014,10 @@ private fun GroupInfoAdminPreview() {
     }
 }
 
-@Preview(name = "Info Komunitas (Anggota)", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Info Komunitas (Anggota — ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun GroupInfoMemberPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         GroupInfoScreen(
             roomId = "group_lari_pagi",
             communityName = "Lari Pagi Medan",
@@ -2953,10 +3037,10 @@ private fun GroupInfoMemberPreview() {
     }
 }
 
-@Preview(name = "Info Komunitas (Mantan Anggota)", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Info Komunitas (Mantan Anggota — ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun GroupInfoFormerMemberPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         GroupInfoScreen(
             roomId = "group_lari_pagi",
             communityName = "Lari Pagi Medan",
@@ -2976,10 +3060,49 @@ private fun GroupInfoFormerMemberPreview() {
     }
 }
 
-@Preview(name = "Tambah Anggota Komunitas", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Community Info (Former Member — EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun GroupInfoFormerMemberEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        GroupInfoScreen(
+            roomId = "group_lari_pagi",
+            communityName = "Lari Pagi Medan",
+            communityPhotoUrl = "",
+            participantIds = PreviewGroupParticipants,
+            participantNames = PreviewGroupParticipantNames,
+            adminIds = PreviewGroupAdmins,
+            createdBy = "u_creator",
+            ownerId = "u_creator",
+            currentUserId = "u_mantan_anggota",
+            liveProfiles = PreviewGroupLiveProfiles,
+            availableContacts = PreviewGroupContacts,
+            onBack = {},
+            onExitedOrDeleted = {},
+            onMemberProfileClick = { _, _ -> },
+        )
+    }
+}
+
+@Preview(name = "Tambah Anggota Komunitas (ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun AddCommunityMembersPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        AddCommunityMembersOverlay(
+            availableContacts = PreviewGroupContacts,
+            currentParticipantIds = PreviewGroupParticipants,
+            isSubmitting = false,
+            errorMessage = null,
+            onCancel = {},
+            onConfirmAdd = { _, _ -> },
+            initialSelectedIds = listOf("u_sari", "u_kevin"),
+        )
+    }
+}
+
+@Preview(name = "Add Community Members (EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun AddCommunityMembersEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
         AddCommunityMembersOverlay(
             availableContacts = PreviewGroupContacts,
             currentParticipantIds = PreviewGroupParticipants,

@@ -18,6 +18,12 @@ import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import com.example.olahragakuy.MainActivity
 import com.example.olahragakuy.R
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.DrinkReminderStringsEn
+import com.example.olahragakuy.ui.i18n.DrinkReminderStringsId
+import com.example.olahragakuy.ui.i18n.drinkReminder
 import java.time.LocalDateTime
 
 /**
@@ -35,12 +41,69 @@ object DrinkReminderScheduler {
     const val ACTION_LOG_DRINK_FROM_NOTIFICATION =
         "com.example.olahragakuy.action.LOG_DRINK_FROM_NOTIFICATION"
 
+    private const val CHANNEL_ID_PREFIX = "drink_reminder_"
+    private const val CHANNEL_VIBRATE_ON_SUFFIX = "_vib_on"
+    private const val CHANNEL_VIBRATE_OFF_SUFFIX = "_vib_off"
+    private const val LANGUAGE_LISTENER_KEY = "drink_reminder_scheduler"
+
     private const val NOTIFICATION_ID_BASE = 41_000
     private const val ACTION_REQUEST_CODE_BASE = 51_000
     private const val OPEN_APP_REQUEST_CODE = 61_000
     private const val ID_MODULO = 10_000
 
     private val VIBRATION_PATTERN = longArrayOf(0L, 250L, 150L, 250L)
+
+    fun ensureLanguageListenerRegistered() {
+        AppLanguageHolder.registerLanguageChangeListener(LANGUAGE_LISTENER_KEY) { appContext, _ ->
+            refreshNotificationChannels(appContext)
+        }
+    }
+
+    fun refreshNotificationChannels(context: Context) {
+        val appContext = context.applicationContext
+        val language = AppLanguageHolder.resolve(appContext)
+        val strings = AppStringsProvider.get(language).drinkReminder
+        val notificationManager = appContext.getSystemService(NotificationManager::class.java)
+            ?: return
+
+        val alarmsByChannelId = DrinkReminderStorage.loadAlarms(appContext).associateBy { alarm ->
+            val normalizedSoundUri = alarm.ringtoneUri?.trim()?.takeIf { it.isNotEmpty() }
+            channelIdFor(normalizedSoundUri, alarm.vibrate)
+        }
+
+        notificationManager.notificationChannels.orEmpty().forEach { existingChannel ->
+            val channelId = existingChannel.id ?: return@forEach
+            if (!channelId.startsWith(CHANNEL_ID_PREFIX)) return@forEach
+
+            val vibrate = when {
+                channelId.endsWith(CHANNEL_VIBRATE_OFF_SUFFIX) -> false
+                channelId.endsWith(CHANNEL_VIBRATE_ON_SUFFIX) -> true
+                else -> existingChannel.shouldVibrate()
+            }
+
+            val matchedAlarm = alarmsByChannelId[channelId]
+            val ringtoneTitle = resolveChannelRingtoneTitle(
+                channelId = channelId,
+                existingName = existingChannel.name?.toString(),
+                matchedAlarm = matchedAlarm,
+                language = language,
+            )
+
+            val updatedName = strings.formatChannelName(
+                ringtoneTitle = ringtoneTitle,
+                vibrate = vibrate,
+            )
+            val updatedDescription = strings.channelDescription
+            if (
+                existingChannel.name?.toString() != updatedName ||
+                existingChannel.description != updatedDescription
+            ) {
+                existingChannel.name = updatedName
+                existingChannel.description = updatedDescription
+                notificationManager.createNotificationChannel(existingChannel)
+            }
+        }
+    }
 
     fun hasPostNotificationsPermission(context: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -68,6 +131,7 @@ object DrinkReminderScheduler {
         alarm: DrinkAlarm,
         now: LocalDateTime = LocalDateTime.now(),
     ): Long? {
+        ensureLanguageListenerRegistered()
         val appContext = context.applicationContext
         if (!alarm.isEnabled) {
             cancelAlarm(appContext, alarm.id)
@@ -135,6 +199,7 @@ object DrinkReminderScheduler {
         context: Context,
         now: LocalDateTime = LocalDateTime.now(),
     ) {
+        ensureLanguageListenerRegistered()
         val appContext = context.applicationContext
         val alarms = DrinkReminderStorage.loadAlarms(appContext)
         alarms.forEach { alarm ->
@@ -147,10 +212,13 @@ object DrinkReminderScheduler {
     }
 
     fun showDrinkNotification(context: Context, alarm: DrinkAlarm) {
+        ensureLanguageListenerRegistered()
         val appContext = context.applicationContext
         if (!hasPostNotificationsPermission(appContext)) return
 
-        val channelId = ensureNotificationChannel(appContext, alarm)
+        val language = AppLanguageHolder.resolve(appContext)
+        val strings = AppStringsProvider.get(language).drinkReminder
+        val channelId = ensureNotificationChannel(appContext, alarm, language)
         val notificationId = notificationIdForAlarm(alarm.id)
         val progress = DrinkReminderStorage.loadHydrationProgress(appContext)
 
@@ -177,24 +245,27 @@ object DrinkReminderScheduler {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val title = alarm.label.ifBlank { DEFAULT_ALARM_LABEL }
-        val body = "Progres hari ini: ${formatHydrationProgressText(progress.consumedMl, progress.targetMl)}"
+        val title = resolveDisplayAlarmLabel(alarm.label, language)
+        val progressText = formatHydrationProgressText(
+            consumedMl = progress.consumedMl,
+            targetMl = progress.targetMl,
+            language = language,
+        )
+        val body = strings.formatNotificationProgressBody(progressText)
+        val bigText = strings.formatNotificationBigText(progressText)
 
         val notification = NotificationCompat.Builder(appContext, channelId)
             .setSmallIcon(R.drawable.ic_mingcute_notification_fill)
             .setContentTitle(title)
             .setContentText(body)
-            .setStyle(
-                NotificationCompat.BigTextStyle()
-                    .bigText("$body\nYuk luangkan sejenak untuk minum segelas air."),
-            )
+            .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
             .setContentIntent(contentPendingIntent)
             .addAction(
                 0,
-                "Sudah Minum (+$DEFAULT_DRINK_STEP_ML ml)",
+                strings.formatNotificationLogDrinkAction(DEFAULT_DRINK_STEP_ML),
                 logDrinkPendingIntent,
             )
             .build()
@@ -221,28 +292,37 @@ object DrinkReminderScheduler {
         NotificationManagerCompat.from(context.applicationContext).cancel(notificationId)
     }
 
-    private fun ensureNotificationChannel(context: Context, alarm: DrinkAlarm): String {
+    private fun ensureNotificationChannel(
+        context: Context,
+        alarm: DrinkAlarm,
+        language: AppLanguage,
+    ): String {
         val normalizedSoundUri = alarm.ringtoneUri?.trim()?.takeIf { it.isNotEmpty() }
-        val soundKey = normalizedSoundUri?.hashCode()?.toUInt()?.toString(16) ?: "default"
-        val vibrateKey = if (alarm.vibrate) "vib_on" else "vib_off"
-        val channelId = "drink_reminder_${soundKey}_${vibrateKey}"
+        val channelId = channelIdFor(normalizedSoundUri, alarm.vibrate)
 
         val notificationManager = context.getSystemService(NotificationManager::class.java)
             ?: return channelId
 
-        if (notificationManager.getNotificationChannel(channelId) != null) {
-            return channelId
+        val strings = AppStringsProvider.get(language).drinkReminder
+        val localizedRingtoneTitle = normalizedSoundUri?.let {
+            resolveDisplayRingtoneTitle(alarm.ringtoneTitle, language)
         }
+        val channelName = strings.formatChannelName(
+            ringtoneTitle = localizedRingtoneTitle,
+            vibrate = alarm.vibrate,
+        )
 
-        val channelName = buildString {
-            append("Pengingat Minum")
-            if (normalizedSoundUri != null) {
-                append(" • ")
-                append(alarm.ringtoneTitle.ifBlank { DEFAULT_RINGTONE_TITLE }.take(24))
+        val existingChannel = notificationManager.getNotificationChannel(channelId)
+        if (existingChannel != null) {
+            if (
+                existingChannel.name?.toString() != channelName ||
+                existingChannel.description != strings.channelDescription
+            ) {
+                existingChannel.name = channelName
+                existingChannel.description = strings.channelDescription
+                notificationManager.createNotificationChannel(existingChannel)
             }
-            if (!alarm.vibrate) {
-                append(" (Tanpa Getar)")
-            }
+            return channelId
         }
 
         val soundUri: Uri? = normalizedSoundUri?.let { raw ->
@@ -259,7 +339,7 @@ object DrinkReminderScheduler {
             channelName,
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            description = "Notifikasi jadwal pengingat minum air OlahragaKuy"
+            description = strings.channelDescription
             setSound(soundUri, audioAttributes)
             enableVibration(alarm.vibrate)
             if (alarm.vibrate) {
@@ -269,6 +349,40 @@ object DrinkReminderScheduler {
 
         notificationManager.createNotificationChannel(channel)
         return channelId
+    }
+
+    private fun channelIdFor(normalizedSoundUri: String?, vibrate: Boolean): String {
+        val soundKey = normalizedSoundUri?.hashCode()?.toUInt()?.toString(16) ?: "default"
+        val vibrateKey = if (vibrate) "vib_on" else "vib_off"
+        return "$CHANNEL_ID_PREFIX${soundKey}_${vibrateKey}"
+    }
+
+    private fun resolveChannelRingtoneTitle(
+        channelId: String,
+        existingName: String?,
+        matchedAlarm: DrinkAlarm?,
+        language: AppLanguage,
+    ): String? {
+        if (matchedAlarm != null) {
+            val hasCustomSound = !matchedAlarm.ringtoneUri.isNullOrBlank()
+            return if (hasCustomSound) {
+                resolveDisplayRingtoneTitle(matchedAlarm.ringtoneTitle, language)
+            } else {
+                null
+            }
+        }
+
+        if (channelId.startsWith("${CHANNEL_ID_PREFIX}default_")) return null
+
+        val rawSegment = existingName
+            ?.substringAfter(" • ", missingDelimiterValue = "")
+            ?.removeSuffix(DrinkReminderStringsId.channelNoVibrationSuffix)
+            ?.removeSuffix(DrinkReminderStringsEn.channelNoVibrationSuffix)
+            ?.trim()
+            .orEmpty()
+        return rawSegment
+            .takeIf { it.isNotEmpty() }
+            ?.let { resolveDisplayRingtoneTitle(it, language) }
     }
 
     private fun buildAlarmPendingIntent(

@@ -14,6 +14,11 @@ import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.GetCredentialInterruptedException
 import androidx.credentials.exceptions.NoCredentialException
 import com.example.olahragakuy.pages.profile.user.ensureUserProfile
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.auth
+import com.example.olahragakuy.ui.i18n.common
 import com.google.android.gms.tasks.Task
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -53,35 +58,33 @@ internal fun resolveGoogleWebClientId(context: Context): String? {
     return context.getString(resId).trim().takeIf { it.isNotEmpty() }
 }
 
-internal fun mapGoogleAuthError(exception: Throwable?): String = when (exception) {
-    is NoCredentialException ->
-        "Tidak ada akun Google yang tersedia di perangkat ini. Masuk ke akun Google di Pengaturan perangkat terlebih dahulu."
-    is GetCredentialInterruptedException ->
-        "Proses masuk dengan Google terganggu. Silakan coba lagi."
-    is GetCredentialException ->
-        "Gagal membuka pilihan akun Google. Pastikan Google Play Services aktif dan koneksi internet lancar."
-    is GoogleIdTokenParsingException ->
-        "Token akun Google tidak valid. Silakan coba lagi."
-    is FirebaseAuthInvalidUserException ->
-        if (exception.errorCode == "ERROR_USER_DISABLED") {
-            "Akun dengan email ini telah dinonaktifkan."
-        } else {
-            "Gagal masuk dengan Google. Silakan coba lagi."
-        }
-    is FirebaseAuthUserCollisionException ->
-        "Email ini sudah terdaftar dengan metode masuk lain."
-    is FirebaseNetworkException ->
-        "Koneksi internet bermasalah. Periksa jaringan Anda."
-    is FirebaseTooManyRequestsException ->
-        "Terlalu banyak percobaan masuk. Coba lagi nanti."
-    else ->
-        "Gagal masuk dengan Google. Silakan coba lagi."
+internal fun mapGoogleAuthError(
+    exception: Throwable?,
+    language: AppLanguage = AppLanguage.ID,
+): String {
+    val strings = AppStringsProvider.get(language)
+    return when (exception) {
+        is NoCredentialException -> strings.auth.googleErrorNoCredential
+        is GetCredentialInterruptedException -> strings.auth.googleErrorInterrupted
+        is GetCredentialException -> strings.auth.googleErrorPickerFailed
+        is GoogleIdTokenParsingException -> strings.auth.googleErrorInvalidToken
+        is FirebaseAuthInvalidUserException ->
+            if (exception.errorCode == "ERROR_USER_DISABLED") {
+                strings.auth.errorAccountDisabled
+            } else {
+                strings.auth.googleAuthFailedGeneric
+            }
+        is FirebaseAuthUserCollisionException -> strings.auth.googleErrorEmailCollision
+        is FirebaseNetworkException -> strings.common.networkError
+        is FirebaseTooManyRequestsException -> strings.auth.errorTooManyLoginAttempts
+        else -> strings.auth.googleAuthFailedGeneric
+    }
 }
 
 internal suspend fun signInWithGoogle(context: Context): GoogleSignInResult {
     val webClientId = resolveGoogleWebClientId(context)
         ?: return GoogleSignInResult.Error(
-            "Konfigurasi Google Sign-In belum lengkap. Pastikan google-services.json sudah diperbarui.",
+            AppStringsProvider.get(context).auth.googleErrorMissingConfig,
         )
 
     val credentialContext = context.findActivity() ?: context
@@ -104,7 +107,9 @@ internal suspend fun signInWithGoogle(context: Context): GoogleSignInResult {
         ) {
             GoogleIdTokenCredential.createFrom(credential.data).idToken
         } else {
-            return GoogleSignInResult.Error("Jenis kredensial Google tidak dikenali. Silakan coba lagi.")
+            return GoogleSignInResult.Error(
+                AppStringsProvider.get(context).auth.googleErrorUnrecognizedCredential,
+            )
         }
     } catch (_: GetCredentialCancellationException) {
         return GoogleSignInResult.Cancelled
@@ -112,7 +117,9 @@ internal suspend fun signInWithGoogle(context: Context): GoogleSignInResult {
         throw e
     } catch (e: Exception) {
         Log.w(TAG, "Google Credential Manager failed", e)
-        return GoogleSignInResult.Error(mapGoogleAuthError(e))
+        return GoogleSignInResult.Error(
+            mapGoogleAuthError(e, AppLanguageHolder.resolve(context)),
+        )
     }
 
     val auth = FirebaseAuth.getInstance()
@@ -123,11 +130,15 @@ internal suspend fun signInWithGoogle(context: Context): GoogleSignInResult {
         throw e
     } catch (e: Exception) {
         Log.w(TAG, "Firebase Google signInWithCredential failed", e)
-        return GoogleSignInResult.Error(mapGoogleAuthError(e))
+        return GoogleSignInResult.Error(
+            mapGoogleAuthError(e, AppLanguageHolder.resolve(context)),
+        )
     }
 
     val user = authResult.user
-        ?: return GoogleSignInResult.Error("Gagal masuk dengan Google. Silakan coba lagi.")
+        ?: return GoogleSignInResult.Error(
+            AppStringsProvider.get(context).auth.googleAuthFailedGeneric,
+        )
     val isNewUser = authResult.additionalUserInfo?.isNewUser == true
 
     return try {
@@ -154,7 +165,7 @@ internal suspend fun signInWithGoogle(context: Context): GoogleSignInResult {
             auth.signOut()
         }
         GoogleSignInResult.Error(
-            "Akun Google berhasil diautentikasi, tetapi profil Firestore belum dapat disiapkan. Periksa koneksi dan izin database, lalu coba masuk lagi.",
+            AppStringsProvider.get(context).auth.googleErrorProfileSetupFailed,
         )
     }
 }

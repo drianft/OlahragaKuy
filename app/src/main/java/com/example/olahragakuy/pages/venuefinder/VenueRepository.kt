@@ -16,6 +16,10 @@ import com.example.olahragakuy.pages.posts.isValidChatUserUid
 import com.example.olahragakuy.pages.posts.loadFirebaseFriends
 import com.example.olahragakuy.pages.posts.resolveChatRoomDisplayName
 import com.example.olahragakuy.pages.posts.sanitizeChatParticipantIds
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.venue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
@@ -43,6 +47,8 @@ private val RecipientAvatarPalette = listOf(
  */
 fun observeActiveVenues(
     refreshRegistry: RefreshRegistry? = null,
+    @Suppress("UNUSED_PARAMETER")
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
     onResult: (venues: List<VenueUiModel>, isFallback: Boolean) -> Unit,
 ): ListenerRegistration? {
     return try {
@@ -122,9 +128,11 @@ fun loadVenueShareRecipients(
     currentUserId: String?,
     currentUserName: String,
     onResult: (List<ShareRecipient>) -> Unit,
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val venueStrings = AppStringsProvider.get(language).venue
     val safeUid = currentUserId?.trim().orEmpty()
-    val safeName = currentUserName.trim().ifEmpty { "Anda" }
+    val safeName = currentUserName.trim().ifEmpty { venueStrings.defaultUserYouFormal }
     var loadedUsers: List<FollowingFriend> = emptyList()
     var loadedFriends: List<FollowingFriend> = emptyList()
     var loadedRooms: List<ChatRoomUiModel> = filterLocalChatRoomsForUser(
@@ -142,6 +150,7 @@ fun loadVenueShareRecipients(
                 currentUserId = safeUid,
                 currentUserName = safeName,
                 canonicalUsers = loadedUsers,
+                language = language,
             ),
         )
     }
@@ -292,9 +301,11 @@ fun mergeShareRecipients(
     currentUserId: String,
     currentUserName: String,
     canonicalUsers: List<FollowingFriend> = emptyList(),
+    language: AppLanguage = AppLanguage.ID,
 ): List<ShareRecipient> {
+    val venueStrings = AppStringsProvider.get(language).venue
     val cleanCurrentUid = currentUserId.trim()
-    val cleanCurrentName = currentUserName.trim().ifEmpty { "Anda" }
+    val cleanCurrentName = currentUserName.trim().ifEmpty { venueStrings.defaultUserYouFormal }
 
     // Bangun peta pengguna valid berdasarkan nama (prioritaskan koleksi kanonis `users`).
     val validUsersOrdered = (canonicalUsers + friends)
@@ -391,7 +402,11 @@ fun mergeShareRecipients(
             room.participantNames + listOf(cleanCurrentName, cleanRoomName)
             )
             .map { it.trim() }
-            .filter { it.isNotEmpty() && !it.equals("Anda", ignoreCase = true) }
+            .filter {
+                it.isNotEmpty() &&
+                    !it.equals("Anda", ignoreCase = true) &&
+                    !it.equals(venueStrings.defaultUserYouFormal, ignoreCase = true)
+            }
             .distinct()
 
         result.add(
@@ -433,7 +448,11 @@ fun mergeShareRecipients(
                 participantIds = sanitizeChatParticipantIds(listOf(cleanCurrentUid, user.uid)),
                 participantNames = listOf(cleanCurrentName, cleanName)
                     .map { it.trim() }
-                    .filter { it.isNotEmpty() && !it.equals("Anda", ignoreCase = true) }
+                    .filter {
+                        it.isNotEmpty() &&
+                            !it.equals("Anda", ignoreCase = true) &&
+                            !it.equals(venueStrings.defaultUserYouFormal, ignoreCase = true)
+                    }
                     .distinct(),
             ),
         )

@@ -25,6 +25,9 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.olahragakuy.MainActivity
 import com.example.olahragakuy.R
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.stepTracker
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
@@ -110,6 +113,8 @@ class StepTrackerService : Service(), SensorEventListener {
 
     override fun onCreate() {
         super.onCreate()
+        AppLanguageHolder.ensureInitialized(applicationContext)
+        ensureLanguageListenerRegistered()
         sensorManager = getSystemService(SENSOR_SERVICE) as? SensorManager
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
     }
@@ -461,14 +466,27 @@ class StepTrackerService : Service(), SensorEventListener {
 
     private fun ensureNotificationChannel() {
         val manager = getSystemService(NotificationManager::class.java) ?: return
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+        val language = AppLanguageHolder.resolve(this)
+        val strings = AppStringsProvider.get(language).stepTracker
+        val existing = manager.getNotificationChannel(CHANNEL_ID)
+        if (existing != null) {
+            if (
+                existing.name?.toString() != strings.channelName ||
+                existing.description != strings.channelDescription
+            ) {
+                existing.name = strings.channelName
+                existing.description = strings.channelDescription
+                manager.createNotificationChannel(existing)
+            }
+            return
+        }
 
         val channel = NotificationChannel(
             CHANNEL_ID,
-            CHANNEL_NAME,
+            strings.channelName,
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
-            description = "Menampilkan progres langkah, jarak, dan waktu secara langsung saat sesi aktif."
+            description = strings.channelDescription
             setShowBadge(false)
             enableVibration(false)
             setSound(null, null)
@@ -486,12 +504,18 @@ class StepTrackerService : Service(), SensorEventListener {
     }
 
     private fun buildTrackingNotification(liveState: StepTrackerLiveState): Notification {
+        val language = AppLanguageHolder.resolve(this)
+        val strings = AppStringsProvider.get(language).stepTracker
         val isPaused = liveState.status == StepTrackingStatus.PAUSED
-        val title = if (isPaused) "Pelacak Langkah • Dijeda" else "Menghitung Langkah"
-        val stepsText = formatStepCount(liveState.steps)
-        val distanceText = formatDistance(liveState.distanceMeters)
+        val title = if (isPaused) strings.notificationTitlePaused else strings.statusCountingSteps
+        val stepsText = formatStepCount(liveState.steps, language)
+        val distanceText = formatDistance(liveState.distanceMeters, language)
         val durationText = formatDuration(liveState.durationSeconds)
-        val contentText = "$stepsText langkah • $distanceText • $durationText"
+        val contentText = strings.formatNotificationContent(
+            stepsFormatted = stepsText,
+            distanceText = distanceText,
+            durationText = durationText,
+        )
 
         val openAppIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -505,7 +529,7 @@ class StepTrackerService : Service(), SensorEventListener {
         )
 
         val toggleAction = if (isPaused) ACTION_RESUME else ACTION_PAUSE
-        val toggleLabel = if (isPaused) "Lanjut" else "Jeda"
+        val toggleLabel = if (isPaused) strings.resumeAction else strings.pauseAction
         val toggleIntent = Intent(this, StepTrackerService::class.java).apply {
             action = toggleAction
         }
@@ -538,7 +562,7 @@ class StepTrackerService : Service(), SensorEventListener {
             .setSilent(true)
             .setContentIntent(openAppPendingIntent)
             .addAction(0, toggleLabel, togglePendingIntent)
-            .addAction(0, "Berhenti", stopPendingIntent)
+            .addAction(0, strings.stopAction, stopPendingIntent)
             .build()
     }
 
@@ -551,7 +575,7 @@ class StepTrackerService : Service(), SensorEventListener {
         const val ACTION_STOP = "com.example.olahragakuy.action.STEP_TRACKER_STOP"
 
         private const val CHANNEL_ID = "olahragakuy_step_tracker_live"
-        private const val CHANNEL_NAME = "Pelacak Langkah"
+        private const val LANGUAGE_LISTENER_KEY = "step_tracker_service"
         private const val NOTIFICATION_ID = 42_100
         private const val REQUEST_CODE_OPEN_APP = 62_100
         private const val REQUEST_CODE_TOGGLE_PAUSE = 62_101
@@ -561,6 +585,28 @@ class StepTrackerService : Service(), SensorEventListener {
         private const val LOCATION_INTERVAL_MS = 2_500L
         private const val LOCATION_MIN_INTERVAL_MS = 1_500L
         private const val MIN_NOTIFICATION_UPDATE_MS = 900L
+
+        fun ensureLanguageListenerRegistered() {
+            AppLanguageHolder.registerLanguageChangeListener(LANGUAGE_LISTENER_KEY) { appContext, _ ->
+                refreshNotificationChannel(appContext)
+            }
+        }
+
+        fun refreshNotificationChannel(context: Context) {
+            val appContext = context.applicationContext
+            val manager = appContext.getSystemService(NotificationManager::class.java) ?: return
+            val existing = manager.getNotificationChannel(CHANNEL_ID) ?: return
+            val language = AppLanguageHolder.resolve(appContext)
+            val strings = AppStringsProvider.get(language).stepTracker
+            if (
+                existing.name?.toString() != strings.channelName ||
+                existing.description != strings.channelDescription
+            ) {
+                existing.name = strings.channelName
+                existing.description = strings.channelDescription
+                manager.createNotificationChannel(existing)
+            }
+        }
 
         fun hasLocationPermission(context: Context): Boolean {
             val appContext = context.applicationContext
@@ -609,6 +655,7 @@ class StepTrackerService : Service(), SensorEventListener {
          * Mengembalikan `false` secara aman jika izin lokasi belum diberikan.
          */
         fun startTracking(context: Context): Boolean {
+            ensureLanguageListenerRegistered()
             val appContext = context.applicationContext
             if (!hasLocationPermission(appContext)) return false
             val intent = Intent(appContext, StepTrackerService::class.java).apply {

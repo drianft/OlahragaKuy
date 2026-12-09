@@ -51,6 +51,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import com.example.olahragakuy.ui.components.KuyUserAvatar
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.stepTracker
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -126,7 +129,7 @@ fun StepTrackerMapView(
     followUser: Boolean,
     recenterSignal: Int,
     modifier: Modifier = Modifier,
-    userName: String = "Kamu",
+    userName: String = LocalAppStrings.current.stepTracker.defaultUserNameFallback,
     userPhotoUrl: String? = null,
     onUserPanDetected: () -> Unit = {},
     onUserLocationClick: () -> Unit = {},
@@ -384,10 +387,14 @@ private fun StepUserLocationPin(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current.stepTracker
     Column(
         modifier = modifier
-            .semantics { contentDescription = "Lokasi kamu saat ini" }
-            .clickable(onClickLabel = "Pusatkan ke lokasi kamu", onClick = onClick),
+            .semantics { contentDescription = strings.currentLocationMarkerContentDescription }
+            .clickable(
+                onClickLabel = strings.centerOnCurrentLocationActionLabel,
+                onClick = onClick,
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -735,10 +742,28 @@ private fun Context.findStepMapLifecycleOwner(): LifecycleOwner? {
     return null
 }
 
-@Preview(name = "Peta Pelacak Langkah", widthDp = 360, heightDp = 520)
+@Preview(name = "Peta Pelacak Langkah (ID)", widthDp = 360, heightDp = 520)
 @Composable
 private fun StepTrackerMapViewPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        StepTrackerMapView(
+            userLocation = DefaultStepTrackerCoordinate,
+            routePoints = listOf(
+                StepPoint(3.5618, 98.6558, 1_000L),
+                StepPoint(3.5625, 98.6567, 5_000L),
+            ),
+            followUser = true,
+            recenterSignal = 0,
+            userName = "Andi",
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+@Preview(name = "Step Tracker Map (EN)", widthDp = 360, heightDp = 520)
+@Composable
+private fun StepTrackerMapViewEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
         StepTrackerMapView(
             userLocation = DefaultStepTrackerCoordinate,
             routePoints = listOf(

@@ -4,6 +4,10 @@ import com.example.olahragakuy.pages.posts.formatCompactPostTime
 import com.example.olahragakuy.pages.posts.formatCompactPostTimeFromRawLabel
 import com.example.olahragakuy.pages.posts.taggedFriendNamesFrom
 import com.example.olahragakuy.pages.posts.taggedFriendsFrom
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.profile
 
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
@@ -164,7 +168,9 @@ internal fun initialProfileFields(
     displayName: String?,
     email: String?,
     photoUrl: String?,
+    language: AppLanguage = AppLanguage.ID,
 ): Map<String, Any> {
+    val defaultUserName = AppStringsProvider.get(language).profile.defaultUserName
     val resolvedUsername = resolveSafeUsernameFallback(
         rawUsername = preferredUsername,
         rawDisplayName = displayName,
@@ -177,7 +183,7 @@ internal fun initialProfileFields(
     )
         .firstNotNullOfOrNull { raw -> raw?.let(::normalizeDisplayName)?.takeIf { it.isNotEmpty() } }
         ?.take(DISPLAY_NAME_MAX_LENGTH)
-        ?: "Pengguna"
+        ?: defaultUserName
     return buildMap {
         put("username", resolvedUsername)
         put("usernameLower", resolvedUsername)
@@ -194,10 +200,12 @@ internal fun initialProfileFields(
 internal fun updatedProfileFields(
     username: String,
     bio: String,
-    fallbackUsername: String = "Pengguna",
+    fallbackUsername: String = AppStringsProvider.get(AppLanguage.ID).profile.defaultUserName,
     displayName: String? = null,
     fallbackDisplayName: String = fallbackUsername,
+    language: AppLanguage = AppLanguage.ID,
 ): Map<String, Any> {
+    val defaultUserName = AppStringsProvider.get(language).profile.defaultUserName
     val resolvedUsername = resolveSafeUsernameFallback(
         rawUsername = username,
         rawDisplayName = fallbackUsername,
@@ -210,7 +218,7 @@ internal fun updatedProfileFields(
     )
         .firstNotNullOfOrNull { raw -> raw?.let(::normalizeDisplayName)?.takeIf { it.isNotEmpty() } }
         ?.take(DISPLAY_NAME_MAX_LENGTH)
-        ?: "Pengguna"
+        ?: defaultUserName
     return mapOf(
         "username" to resolvedUsername,
         "usernameLower" to resolvedUsername,
@@ -224,8 +232,10 @@ internal fun updatedProfileFields(
 internal fun parseUserProfileSnapshot(
     data: Map<String, Any?>,
     fallbackName: String,
+    language: AppLanguage = AppLanguage.ID,
 ): UserProfileSummary {
-    val cleanFallback = normalizeDisplayName(fallbackName).ifEmpty { "Pengguna" }
+    val defaultUserName = AppStringsProvider.get(language).profile.defaultUserName
+    val cleanFallback = normalizeDisplayName(fallbackName).ifEmpty { defaultUserName }
     val rawUsername = (data["usernameLower"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
         ?: (data["username"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
     val rawDisplayName = (data["displayName"] as? String)?.let(::normalizeDisplayName)?.takeIf { it.isNotEmpty() }
@@ -262,8 +272,10 @@ internal fun checkUsernameAvailability(
     onAvailable: () -> Unit,
     onTaken: (String) -> Unit,
     onError: (String) -> Unit,
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
-    val validationError = validateUsername(rawUsername)
+    val profileStrings = AppStringsProvider.get(language).profile
+    val validationError = validateUsername(rawUsername, language = language)
     if (validationError != null) {
         onError(validationError)
         return
@@ -281,7 +293,7 @@ internal fun checkUsernameAvailability(
             }
         }
         .addOnFailureListener { err ->
-            onError(err.localizedMessage ?: "Gagal memeriksa ketersediaan username.")
+            onError(err.localizedMessage ?: profileStrings.errorCheckUsernameFailed)
         }
 }
 
@@ -315,7 +327,9 @@ internal fun parseAndSortUserPosts(
         DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(millis)
     },
     nowMillis: Long = System.currentTimeMillis(),
+    language: AppLanguage = AppLanguage.ID,
 ): List<UserPost> {
+    val profileStrings = AppStringsProvider.get(language).profile
     data class TimedPost(val createdAtMillis: Long, val post: UserPost)
     return records
         .map { (docId, data) ->
@@ -324,16 +338,29 @@ internal fun parseAndSortUserPosts(
                 is Number -> raw.toLong()
                 else -> 0L
             }
-            val caption = (data["caption"] as? String)?.takeIf { it.isNotBlank() } ?: "(Tanpa caption)"
+            val caption = (data["caption"] as? String)?.takeIf { it.isNotBlank() }
+                ?: profileStrings.noCaptionFallback
             val imageUrl = (data["imageUrl"] as? String)?.takeIf { it.isNotBlank() }
             val category = (data["category"] as? String)?.trim().orEmpty()
             val taggedNames = taggedFriendNamesFrom(data["taggedFriends"])
             val taggedFriends = taggedFriendsFrom(data["taggedFriends"])
-            val formattedTime = if (createdAtMillis > 0L) formatTime(createdAtMillis) else "Baru saja"
-            val compactTime = if (createdAtMillis > 0L) {
-                formatCompactPostTime(timestampMillis = createdAtMillis, nowMillis = nowMillis)
+            val formattedTime = if (createdAtMillis > 0L) {
+                formatTime(createdAtMillis)
             } else {
-                formatCompactPostTimeFromRawLabel(rawLabel = formattedTime, nowMillis = nowMillis)
+                profileStrings.timeJustNowFallback
+            }
+            val compactTime = if (createdAtMillis > 0L) {
+                formatCompactPostTime(
+                    timestampMillis = createdAtMillis,
+                    nowMillis = nowMillis,
+                    language = language,
+                )
+            } else {
+                formatCompactPostTimeFromRawLabel(
+                    rawLabel = formattedTime,
+                    nowMillis = nowMillis,
+                    language = language,
+                )
             }
             TimedPost(
                 createdAtMillis = createdAtMillis,
@@ -355,8 +382,20 @@ internal fun parseAndSortUserPosts(
         .map { it.post }
 }
 
-internal fun List<DocumentSnapshot>.toSortedUserPosts(): List<UserPost> =
-    parseAndSortUserPosts(map { it.id to it.data.orEmpty() })
+internal fun List<DocumentSnapshot>.toSortedUserPosts(
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
+): List<UserPost> =
+    parseAndSortUserPosts(
+        records = map { it.id to it.data.orEmpty() },
+        formatTime = { millis ->
+            DateFormat.getDateTimeInstance(
+                DateFormat.MEDIUM,
+                DateFormat.SHORT,
+                language.toLocale(),
+            ).format(millis)
+        },
+        language = language,
+    )
 
 private data class EnsureProfileTransactionResult(
     val role: String,
@@ -387,7 +426,9 @@ private fun runEnsureUserProfileAttempt(
     defaults: Map<String, Any>,
     strictPreferredUsername: Boolean,
     attemptIndex: Int,
+    language: AppLanguage,
 ): Task<String> {
+    val profileStrings = AppStringsProvider.get(language).profile
     val userRef = db.collection("users").document(user.uid)
     val txTask: Task<EnsureProfileTransactionResult> = db.runTransaction { transaction ->
         // FASE READ: seluruh transaction.get() wajib dijalankan sebelum penulisan apa pun.
@@ -414,7 +455,7 @@ private fun runEnsureUserProfileAttempt(
 
         val ownerUid = usernameDoc.getString("uid")?.trim().orEmpty()
         if (usernameDoc.exists() && ownerUid != user.uid) {
-            throw UsernameTakenException(targetUsername)
+            throw UsernameTakenException(targetUsername, language = language)
         }
 
         // FASE WRITE: klaim usernames/{targetUsername} dan lengkapi/buat dokumen users/{uid}.
@@ -502,9 +543,10 @@ private fun runEnsureUserProfileAttempt(
                     defaults = defaults,
                     strictPreferredUsername = false,
                     attemptIndex = nextAttempt,
+                    language = language,
                 )
             } else {
-                Tasks.forException(taken ?: err ?: IllegalStateException("Gagal menyiapkan profil pengguna."))
+                Tasks.forException(taken ?: err ?: IllegalStateException(profileStrings.errorSetupProfileFailed))
             }
         }
     }
@@ -524,15 +566,16 @@ internal fun ensureUserProfile(
     preferredUsername: String? = null,
     preferredDisplayName: String? = null,
     strictPreferredUsername: Boolean = false,
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ): Task<String> {
     if (strictPreferredUsername) {
         val rawUsername = preferredUsername.orEmpty()
-        val usernameError = validateUsername(rawUsername)
+        val usernameError = validateUsername(rawUsername, language = language)
         if (usernameError != null) {
             return Tasks.forException(IllegalArgumentException(usernameError))
         }
         val rawDisplayName = preferredDisplayName ?: rawUsername
-        val displayNameError = validateDisplayName(rawDisplayName)
+        val displayNameError = validateDisplayName(rawDisplayName, language = language)
         if (displayNameError != null) {
             return Tasks.forException(IllegalArgumentException(displayNameError))
         }
@@ -546,6 +589,7 @@ internal fun ensureUserProfile(
         displayName = effectiveDisplayName,
         email = user.email,
         photoUrl = user.photoUrl?.toString(),
+        language = language,
     )
     val baseUsername = if (strictPreferredUsername && !preferredUsername.isNullOrBlank()) {
         normalizeUsername(preferredUsername)
@@ -561,6 +605,7 @@ internal fun ensureUserProfile(
         defaults = defaults,
         strictPreferredUsername = strictPreferredUsername,
         attemptIndex = 0,
+        language = language,
     )
 }
 
@@ -576,13 +621,15 @@ internal fun saveUserProfileWithUsernameTransaction(
     bio: String,
     onSuccess: (savedDisplayName: String, savedUsername: String) -> Unit = { _, _ -> },
     onError: (String) -> Unit = {},
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
-    val displayNameError = validateDisplayName(displayName)
+    val profileStrings = AppStringsProvider.get(language).profile
+    val displayNameError = validateDisplayName(displayName, language = language)
     if (displayNameError != null) {
         onError(displayNameError)
         return
     }
-    val usernameError = validateUsername(username)
+    val usernameError = validateUsername(username, language = language)
     if (usernameError != null) {
         onError(usernameError)
         return
@@ -617,7 +664,7 @@ internal fun saveUserProfileWithUsernameTransaction(
         // Validasi keunikan global.
         val existingOwnerUid = newUsernameSnap.getString("uid")?.trim().orEmpty()
         if (newUsernameSnap.exists() && existingOwnerUid != user.uid) {
-            throw UsernameTakenException(normalizedUsername)
+            throw UsernameTakenException(normalizedUsername, language = language)
         }
 
         // FASE WRITE: klaim username baru, hapus klaim lama (jika milik user ini), perbarui users/{uid}.
@@ -644,6 +691,7 @@ internal fun saveUserProfileWithUsernameTransaction(
             fallbackUsername = normalizedUsername,
             displayName = normalizedDisplayName,
             fallbackDisplayName = normalizedDisplayName,
+            language = language,
         ) + ("updatedAt" to FieldValue.serverTimestamp())
         transaction.set(userRef, payload, SetOptions.merge())
 
@@ -674,15 +722,15 @@ internal fun saveUserProfileWithUsernameTransaction(
         .addOnFailureListener { err ->
             val taken = unwrapUsernameTakenException(err)
             if (taken != null) {
-                onError(taken.message ?: "Username @$normalizedUsername sudah digunakan.")
+                onError(taken.message ?: profileStrings.usernameTakenError(normalizedUsername))
                 return@addOnFailureListener
             }
             val isPermissionDenied = err.message?.contains("PERMISSION_DENIED", ignoreCase = true) == true
             onError(
                 if (isPermissionDenied) {
-                    "Perubahan profil ditolak oleh Firestore Rules. Pastikan aturan koleksi users & usernames terbaru sudah dipublikasikan."
+                    profileStrings.errorProfileRulesDenied
                 } else {
-                    err.localizedMessage ?: "Gagal menyimpan perubahan profil ke Firestore."
+                    err.localizedMessage ?: profileStrings.errorSaveProfileFailed
                 },
             )
         }
@@ -734,10 +782,12 @@ internal fun saveUserProfileToFirestore(
     displayName: String? = null,
     onSuccess: () -> Unit = {},
     onError: (String) -> Unit = {},
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val defaultUserName = AppStringsProvider.get(language).profile.defaultUserName
     val fallbackDisplayName = user.displayName?.let(::normalizeDisplayName)?.takeIf { it.isNotEmpty() }
         ?: user.email?.substringBefore("@")?.let(::normalizeDisplayName)?.takeIf { it.isNotEmpty() }
-        ?: "Pengguna"
+        ?: defaultUserName
     val effectiveDisplayName = displayName?.let(::normalizeDisplayName)?.takeIf { it.isNotEmpty() }
         ?: normalizeDisplayName(username).ifEmpty { fallbackDisplayName }
     val effectiveUsername = if (displayName != null) {
@@ -753,6 +803,7 @@ internal fun saveUserProfileToFirestore(
         bio = bio,
         onSuccess = { _, _ -> onSuccess() },
         onError = onError,
+        language = language,
     )
 }
 
@@ -771,9 +822,11 @@ internal fun toggleFollowUser(
     currentlyFollowing: Boolean,
     onSuccess: (isNowFollowing: Boolean) -> Unit = {},
     onError: (String) -> Unit = {},
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val profileStrings = AppStringsProvider.get(language).profile
     if (targetUid.isBlank() || targetUid == currentUser.uid) {
-        onError("Akun ini belum dapat diikuti.")
+        onError(profileStrings.errorCannotFollowAccount)
         return
     }
     val db = FirebaseFirestore.getInstance()
@@ -784,7 +837,7 @@ internal fun toggleFollowUser(
 
     val currentName = currentUser.displayName?.takeIf { it.isNotBlank() }
         ?: currentUser.email?.substringBefore("@")?.takeIf { it.isNotBlank() }
-        ?: "Pengguna"
+        ?: profileStrings.defaultUserName
 
     val followPayload = buildMap<String, Any> {
         put("uid", targetUid)
@@ -872,9 +925,9 @@ internal fun toggleFollowUser(
             val isPermissionDenied = err.message?.contains("PERMISSION_DENIED", ignoreCase = true) == true
             onError(
                 if (isPermissionDenied) {
-                    "Izin update pengikut ditolak oleh Firestore Rules. Publikasikan aturan Firestore terbaru lalu coba lagi."
+                    profileStrings.errorFollowRulesDenied
                 } else {
-                    err.localizedMessage ?: "Gagal memperbarui status mengikuti."
+                    err.localizedMessage ?: profileStrings.errorUpdateFollowFailed
                 },
             )
         }
@@ -893,10 +946,12 @@ internal fun deleteUserPostFromFirestore(
     documentId: String,
     onSuccess: () -> Unit = {},
     onError: (String) -> Unit = {},
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val profileStrings = AppStringsProvider.get(language).profile
     val cleanId = documentId.trim()
     if (cleanId.isEmpty()) {
-        onError("ID postingan tidak valid.")
+        onError(profileStrings.errorInvalidPostId)
         return
     }
     val db = FirebaseFirestore.getInstance()
@@ -921,9 +976,9 @@ internal fun deleteUserPostFromFirestore(
             val isPermissionDenied = err.message?.contains("PERMISSION_DENIED", ignoreCase = true) == true
             onError(
                 if (isPermissionDenied) {
-                    "Hapus postingan ditolak oleh Firestore Rules. Pastikan aturan delete pada koleksi posts sudah dipublikasikan."
+                    profileStrings.errorDeletePostRulesDenied
                 } else {
-                    err.localizedMessage ?: "Gagal menghapus postingan."
+                    err.localizedMessage ?: profileStrings.errorDeletePostFailed
                 },
             )
         }
@@ -935,11 +990,13 @@ internal fun updateUserPostCaptionInFirestore(
     newCaption: String,
     onSuccess: () -> Unit = {},
     onError: (String) -> Unit = {},
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val profileStrings = AppStringsProvider.get(language).profile
     val cleanId = documentId.trim()
     val payload = updatedPostCaptionFields(newCaption)
     if (cleanId.isEmpty() || payload == null) {
-        onError("Caption postingan tidak boleh kosong.")
+        onError(profileStrings.errorPostCaptionEmpty)
         return
     }
     FirebaseFirestore.getInstance()
@@ -951,9 +1008,9 @@ internal fun updateUserPostCaptionInFirestore(
             val isPermissionDenied = err.message?.contains("PERMISSION_DENIED", ignoreCase = true) == true
             onError(
                 if (isPermissionDenied) {
-                    "Edit postingan ditolak oleh Firestore Rules. Pastikan aturan update pada koleksi posts sudah dipublikasikan."
+                    profileStrings.errorEditPostRulesDenied
                 } else {
-                    err.localizedMessage ?: "Gagal memperbarui caption postingan."
+                    err.localizedMessage ?: profileStrings.errorUpdatePostCaptionFailed
                 },
             )
         }

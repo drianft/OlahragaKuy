@@ -5,6 +5,11 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.ChatStrings
+import com.example.olahragakuy.ui.i18n.chat
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
@@ -48,11 +53,13 @@ object GroupManagementRepository {
         currentUserId: String,
         onSuccess: () -> Unit,
         onError: (String) -> Unit,
+        language: AppLanguage = AppLanguageHolder.currentLanguage,
     ) {
+        val chatStrings = AppStringsProvider.get(language).chat
         val cleanRoomId = roomId.trim()
         val cleanUid = currentUserId.trim()
         if (cleanRoomId.isEmpty() || !isValidChatUserUid(cleanUid)) {
-            runOnMainThread { onError("Data ruang obrolan atau akun tidak valid.") }
+            runOnMainThread { onError(chatStrings.errorInvalidRoomOrAccount) }
             return
         }
 
@@ -67,13 +74,13 @@ object GroupManagementRepository {
                 }
                 val isGroup = snap.getBoolean("isGroup") ?: false
                 if (isGroup) {
-                    throw GroupMutationException("Fitur hapus riwayat chat hanya tersedia untuk obrolan personal.")
+                    throw GroupMutationException(chatStrings.errorDirectHistoryOnlyPersonal)
                 }
                 val participantIds = extractStringList(snap, "participantIds")
                 val isParticipant = cleanUid in participantIds ||
                     isLegacyDirectRoomOwnedByUser(cleanRoomId, cleanUid)
                 if (!isParticipant) {
-                    throw GroupMutationException("Anda tidak memiliki akses ke percakapan ini.")
+                    throw GroupMutationException(chatStrings.errorNoConversationAccess)
                 }
 
                 transaction.update(
@@ -93,7 +100,13 @@ object GroupManagementRepository {
                         error,
                     )
                     runOnMainThread {
-                        onError(friendlyRepositoryError(error, "Gagal menghapus riwayat percakapan. Coba lagi."))
+                        onError(
+                            friendlyRepositoryError(
+                                error = error,
+                                fallback = chatStrings.errorDeleteDirectHistoryFailed,
+                                chatStrings = chatStrings,
+                            ),
+                        )
                     }
                 }
         } catch (error: Exception) {
@@ -103,7 +116,13 @@ object GroupManagementRepository {
                 error,
             )
             runOnMainThread {
-                onError(friendlyRepositoryError(error, "Gagal menghapus riwayat percakapan. Coba lagi."))
+                onError(
+                    friendlyRepositoryError(
+                        error = error,
+                        fallback = chatStrings.errorDeleteDirectHistoryFailed,
+                        chatStrings = chatStrings,
+                    ),
+                )
             }
         }
     }
@@ -118,7 +137,9 @@ object GroupManagementRepository {
         onSuccess: (String) -> Unit,
         onError: (String) -> Unit,
         onWaiting: () -> Unit = {},
+        language: AppLanguage = AppLanguageHolder.currentLanguage,
     ) {
+        val chatStrings = AppStringsProvider.get(language).chat
         PostPhotoUploader.upload(
             context = context.applicationContext,
             uri = uri,
@@ -128,7 +149,7 @@ object GroupManagementRepository {
             onError = { message ->
                 Log.e(TAG_GROUP_MANAGEMENT_REPO, "Gagal mengunggah foto komunitas ke Cloudinary: $message")
                 runOnMainThread {
-                    onError(message.ifBlank { "Gagal mengunggah foto komunitas. Coba lagi." })
+                    onError(message.ifBlank { chatStrings.errorUploadCommunityPhotoFailed })
                 }
             },
             onWaiting = {
@@ -148,14 +169,16 @@ object GroupManagementRepository {
         newName: String,
         onSuccess: (String) -> Unit,
         onError: (String) -> Unit,
+        language: AppLanguage = AppLanguageHolder.currentLanguage,
     ) {
+        val chatStrings = AppStringsProvider.get(language).chat
         val cleanRoomId = roomId.trim()
         val cleanActor = actorUid.trim()
         if (cleanRoomId.isEmpty() || !isValidChatUserUid(cleanActor)) {
-            runOnMainThread { onError("Data komunitas atau akun tidak valid.") }
+            runOnMainThread { onError(chatStrings.errorInvalidCommunityOrAccount) }
             return
         }
-        val validationError = validateCommunityRename(newName)
+        val validationError = validateCommunityRename(newName, language = language)
         if (validationError != null) {
             runOnMainThread { onError(validationError) }
             return
@@ -168,17 +191,17 @@ object GroupManagementRepository {
             db.runTransaction { transaction ->
                 val snap = transaction.get(roomRef)
                 if (!snap.exists()) {
-                    throw GroupMutationException("Komunitas tidak ditemukan atau sudah dihapus.")
+                    throw GroupMutationException(chatStrings.errorCommunityNotFoundOrDeleted)
                 }
                 if (snap.getBoolean("isGroup") != true) {
-                    throw GroupMutationException("Ruang obrolan ini bukan komunitas.")
+                    throw GroupMutationException(chatStrings.errorRoomNotCommunity)
                 }
                 val participants = extractStringList(snap, "participantIds")
                 val admins = extractStringList(snap, "adminIds")
                 val createdBy = snap.getString("createdBy")?.trim().orEmpty()
                 val currentOwnerId = snap.getString("ownerId")?.trim().orEmpty()
                 if (!canAdminManageGroup(cleanActor, participants, admins, createdBy, currentOwnerId)) {
-                    throw GroupMutationException("Hanya admin komunitas yang dapat mengganti nama.")
+                    throw GroupMutationException(chatStrings.errorOnlyAdminRename)
                 }
                 val actorIsCreator = isUserGroupCreator(
                     userId = cleanActor,
@@ -198,7 +221,7 @@ object GroupManagementRepository {
                             ownerId = currentOwnerId,
                         )
                         if (effectiveAdmins.isEmpty()) {
-                            throw GroupMutationException("Daftar admin komunitas tidak valid.")
+                            throw GroupMutationException(chatStrings.errorInvalidAdminList)
                         }
                         add(FieldPath.of("adminIds") to effectiveAdmins)
                         if (currentOwnerId.isBlank()) {
@@ -220,7 +243,13 @@ object GroupManagementRepository {
                         error,
                     )
                     runOnMainThread {
-                        onError(friendlyRepositoryError(error, "Gagal mengganti nama komunitas. Coba lagi."))
+                        onError(
+                            friendlyRepositoryError(
+                                error = error,
+                                fallback = chatStrings.errorRenameCommunityFailed,
+                                chatStrings = chatStrings,
+                            ),
+                        )
                     }
                 }
         } catch (error: Exception) {
@@ -230,7 +259,13 @@ object GroupManagementRepository {
                 error,
             )
             runOnMainThread {
-                onError(friendlyRepositoryError(error, "Gagal mengganti nama komunitas. Coba lagi."))
+                onError(
+                    friendlyRepositoryError(
+                        error = error,
+                        fallback = chatStrings.errorRenameCommunityFailed,
+                        chatStrings = chatStrings,
+                    ),
+                )
             }
         }
     }
@@ -246,17 +281,19 @@ object GroupManagementRepository {
         photoUrl: String,
         onSuccess: (String) -> Unit,
         onError: (String) -> Unit,
+        language: AppLanguage = AppLanguageHolder.currentLanguage,
     ) {
+        val chatStrings = AppStringsProvider.get(language).chat
         val cleanRoomId = roomId.trim()
         val cleanActor = actorUid.trim()
         val trimmedUrl = photoUrl.trim()
         if (cleanRoomId.isEmpty() || !isValidChatUserUid(cleanActor)) {
-            runOnMainThread { onError("Data komunitas atau akun tidak valid.") }
+            runOnMainThread { onError(chatStrings.errorInvalidCommunityOrAccount) }
             return
         }
         if (!validateCommunityPhotoUrl(trimmedUrl)) {
             runOnMainThread {
-                onError("URL foto komunitas melebihi batas $GROUP_PHOTO_URL_MAX_LENGTH karakter.")
+                onError(chatStrings.errorPhotoUrlTooLong(GROUP_PHOTO_URL_MAX_LENGTH))
             }
             return
         }
@@ -267,17 +304,17 @@ object GroupManagementRepository {
             db.runTransaction { transaction ->
                 val snap = transaction.get(roomRef)
                 if (!snap.exists()) {
-                    throw GroupMutationException("Komunitas tidak ditemukan atau sudah dihapus.")
+                    throw GroupMutationException(chatStrings.errorCommunityNotFoundOrDeleted)
                 }
                 if (snap.getBoolean("isGroup") != true) {
-                    throw GroupMutationException("Ruang obrolan ini bukan komunitas.")
+                    throw GroupMutationException(chatStrings.errorRoomNotCommunity)
                 }
                 val participants = extractStringList(snap, "participantIds")
                 val admins = extractStringList(snap, "adminIds")
                 val createdBy = snap.getString("createdBy")?.trim().orEmpty()
                 val currentOwnerId = snap.getString("ownerId")?.trim().orEmpty()
                 if (!canAdminManageGroup(cleanActor, participants, admins, createdBy, currentOwnerId)) {
-                    throw GroupMutationException("Hanya admin komunitas yang dapat mengganti foto.")
+                    throw GroupMutationException(chatStrings.errorOnlyAdminUpdatePhoto)
                 }
                 val actorIsCreator = isUserGroupCreator(
                     userId = cleanActor,
@@ -297,7 +334,7 @@ object GroupManagementRepository {
                             ownerId = currentOwnerId,
                         )
                         if (effectiveAdmins.isEmpty()) {
-                            throw GroupMutationException("Daftar admin komunitas tidak valid.")
+                            throw GroupMutationException(chatStrings.errorInvalidAdminList)
                         }
                         add(FieldPath.of("adminIds") to effectiveAdmins)
                         if (currentOwnerId.isBlank()) {
@@ -319,7 +356,13 @@ object GroupManagementRepository {
                         error,
                     )
                     runOnMainThread {
-                        onError(friendlyRepositoryError(error, "Gagal menyimpan foto komunitas. Coba lagi."))
+                        onError(
+                            friendlyRepositoryError(
+                                error = error,
+                                fallback = chatStrings.errorSaveCommunityPhotoFailed,
+                                chatStrings = chatStrings,
+                            ),
+                        )
                     }
                 }
         } catch (error: Exception) {
@@ -329,7 +372,13 @@ object GroupManagementRepository {
                 error,
             )
             runOnMainThread {
-                onError(friendlyRepositoryError(error, "Gagal menyimpan foto komunitas. Coba lagi."))
+                onError(
+                    friendlyRepositoryError(
+                        error = error,
+                        fallback = chatStrings.errorSaveCommunityPhotoFailed,
+                        chatStrings = chatStrings,
+                    ),
+                )
             }
         }
     }
@@ -351,15 +400,17 @@ object GroupManagementRepository {
         sharePreviousHistory: Boolean = false,
         onSuccess: (GroupMemberMutationPlan) -> Unit,
         onError: (String) -> Unit,
+        language: AppLanguage = AppLanguageHolder.currentLanguage,
     ) {
+        val chatStrings = AppStringsProvider.get(language).chat
         val cleanRoomId = roomId.trim()
         val cleanActor = actorUid.trim()
         if (cleanRoomId.isEmpty() || !isValidChatUserUid(cleanActor)) {
-            runOnMainThread { onError("Data komunitas atau akun tidak valid.") }
+            runOnMainThread { onError(chatStrings.errorInvalidCommunityOrAccount) }
             return
         }
         if (membersToAdd.isEmpty()) {
-            runOnMainThread { onError("Pilih minimal satu anggota untuk ditambahkan.") }
+            runOnMainThread { onError(chatStrings.errorSelectMinOneMember) }
             return
         }
 
@@ -369,10 +420,10 @@ object GroupManagementRepository {
             db.runTransaction { transaction ->
                 val snap = transaction.get(roomRef)
                 if (!snap.exists()) {
-                    throw GroupMutationException("Komunitas tidak ditemukan atau sudah dihapus.")
+                    throw GroupMutationException(chatStrings.errorCommunityNotFoundOrDeleted)
                 }
                 if (snap.getBoolean("isGroup") != true) {
-                    throw GroupMutationException("Ruang obrolan ini bukan komunitas.")
+                    throw GroupMutationException(chatStrings.errorRoomNotCommunity)
                 }
                 val currentParticipants = extractStringList(snap, "participantIds")
                 val currentNames = extractStringList(snap, "participantNames")
@@ -388,8 +439,9 @@ object GroupManagementRepository {
                     createdBy = createdBy,
                     membersToAdd = membersToAdd,
                     ownerId = currentOwnerId,
+                    language = language,
                 ).getOrElse { err ->
-                    throw GroupMutationException(err.message ?: "Gagal menambahkan anggota komunitas.")
+                    throw GroupMutationException(err.message ?: chatStrings.errorAddMembersFailed)
                 }
 
                 val existingRemovedKeys = extractTimestampMapKeys(snap, "removedAtByUser")
@@ -430,7 +482,13 @@ object GroupManagementRepository {
                         error,
                     )
                     runOnMainThread {
-                        onError(friendlyRepositoryError(error, "Gagal menambahkan anggota. Coba lagi."))
+                        onError(
+                            friendlyRepositoryError(
+                                error = error,
+                                fallback = chatStrings.errorAddMembersRetry,
+                                chatStrings = chatStrings,
+                            ),
+                        )
                     }
                 }
         } catch (error: Exception) {
@@ -440,7 +498,13 @@ object GroupManagementRepository {
                 error,
             )
             runOnMainThread {
-                onError(friendlyRepositoryError(error, "Gagal menambahkan anggota. Coba lagi."))
+                onError(
+                    friendlyRepositoryError(
+                        error = error,
+                        fallback = chatStrings.errorAddMembersRetry,
+                        chatStrings = chatStrings,
+                    ),
+                )
             }
         }
     }
@@ -456,12 +520,14 @@ object GroupManagementRepository {
         targetUid: String,
         onSuccess: (GroupMemberMutationPlan) -> Unit,
         onError: (String) -> Unit,
+        language: AppLanguage = AppLanguageHolder.currentLanguage,
     ) {
+        val chatStrings = AppStringsProvider.get(language).chat
         val cleanRoomId = roomId.trim()
         val cleanActor = actorUid.trim()
         val cleanTarget = targetUid.trim()
         if (cleanRoomId.isEmpty() || !isValidChatUserUid(cleanActor) || !isValidChatUserUid(cleanTarget)) {
-            runOnMainThread { onError("Data komunitas atau anggota tidak valid.") }
+            runOnMainThread { onError(chatStrings.errorInvalidCommunityOrMember) }
             return
         }
 
@@ -471,10 +537,10 @@ object GroupManagementRepository {
             db.runTransaction { transaction ->
                 val snap = transaction.get(roomRef)
                 if (!snap.exists()) {
-                    throw GroupMutationException("Komunitas tidak ditemukan atau sudah dihapus.")
+                    throw GroupMutationException(chatStrings.errorCommunityNotFoundOrDeleted)
                 }
                 if (snap.getBoolean("isGroup") != true) {
-                    throw GroupMutationException("Ruang obrolan ini bukan komunitas.")
+                    throw GroupMutationException(chatStrings.errorRoomNotCommunity)
                 }
                 val currentParticipants = extractStringList(snap, "participantIds")
                 val currentNames = extractStringList(snap, "participantNames")
@@ -490,8 +556,9 @@ object GroupManagementRepository {
                     currentAdminIds = currentAdmins,
                     createdBy = createdBy,
                     ownerId = currentOwnerId,
+                    language = language,
                 ).getOrElse { err ->
-                    throw GroupMutationException(err.message ?: "Gagal mengeluarkan anggota komunitas.")
+                    throw GroupMutationException(err.message ?: chatStrings.errorKickMemberFailed)
                 }
 
                 val updates = buildList<Pair<FieldPath, Any>> {
@@ -520,7 +587,13 @@ object GroupManagementRepository {
                         error,
                     )
                     runOnMainThread {
-                        onError(friendlyRepositoryError(error, "Gagal mengeluarkan anggota. Coba lagi."))
+                        onError(
+                            friendlyRepositoryError(
+                                error = error,
+                                fallback = chatStrings.errorKickMemberRetry,
+                                chatStrings = chatStrings,
+                            ),
+                        )
                     }
                 }
         } catch (error: Exception) {
@@ -530,7 +603,13 @@ object GroupManagementRepository {
                 error,
             )
             runOnMainThread {
-                onError(friendlyRepositoryError(error, "Gagal mengeluarkan anggota. Coba lagi."))
+                onError(
+                    friendlyRepositoryError(
+                        error = error,
+                        fallback = chatStrings.errorKickMemberRetry,
+                        chatStrings = chatStrings,
+                    ),
+                )
             }
         }
     }
@@ -545,11 +624,13 @@ object GroupManagementRepository {
         desiredAdminIds: Set<String>,
         onSuccess: (GroupAdminUpdatePlan) -> Unit,
         onError: (String) -> Unit,
+        language: AppLanguage = AppLanguageHolder.currentLanguage,
     ) {
+        val chatStrings = AppStringsProvider.get(language).chat
         val cleanRoomId = roomId.trim()
         val cleanActor = actorUid.trim()
         if (cleanRoomId.isEmpty() || !isValidChatUserUid(cleanActor)) {
-            runOnMainThread { onError("Data komunitas atau akun tidak valid.") }
+            runOnMainThread { onError(chatStrings.errorInvalidCommunityOrAccount) }
             return
         }
 
@@ -559,10 +640,10 @@ object GroupManagementRepository {
             db.runTransaction { transaction ->
                 val snap = transaction.get(roomRef)
                 if (!snap.exists()) {
-                    throw GroupMutationException("Komunitas tidak ditemukan atau sudah dihapus.")
+                    throw GroupMutationException(chatStrings.errorCommunityNotFoundOrDeleted)
                 }
                 if (snap.getBoolean("isGroup") != true) {
-                    throw GroupMutationException("Ruang obrolan ini bukan komunitas.")
+                    throw GroupMutationException(chatStrings.errorRoomNotCommunity)
                 }
                 val currentParticipants = extractStringList(snap, "participantIds")
                 val currentAdmins = extractStringList(snap, "adminIds")
@@ -576,8 +657,9 @@ object GroupManagementRepository {
                     desiredAdminIds = desiredAdminIds,
                     ownerId = currentOwnerId,
                     createdBy = createdBy,
+                    language = language,
                 ).getOrElse { err ->
-                    throw GroupMutationException(err.message ?: "Gagal memperbarui daftar Admin komunitas.")
+                    throw GroupMutationException(err.message ?: chatStrings.errorUpdateAdminsFailed)
                 }
 
                 val updates = buildList<Pair<FieldPath, Any>> {
@@ -600,7 +682,13 @@ object GroupManagementRepository {
                         error,
                     )
                     runOnMainThread {
-                        onError(friendlyRepositoryError(error, "Gagal memperbarui daftar Admin. Coba lagi."))
+                        onError(
+                            friendlyRepositoryError(
+                                error = error,
+                                fallback = chatStrings.errorUpdateAdminsRetry,
+                                chatStrings = chatStrings,
+                            ),
+                        )
                     }
                 }
         } catch (error: Exception) {
@@ -610,7 +698,13 @@ object GroupManagementRepository {
                 error,
             )
             runOnMainThread {
-                onError(friendlyRepositoryError(error, "Gagal memperbarui daftar Admin. Coba lagi."))
+                onError(
+                    friendlyRepositoryError(
+                        error = error,
+                        fallback = chatStrings.errorUpdateAdminsRetry,
+                        chatStrings = chatStrings,
+                    ),
+                )
             }
         }
     }
@@ -626,6 +720,7 @@ object GroupManagementRepository {
         requestedSuccessorUid: String? = null,
         onSuccess: (GroupExitPlan) -> Unit,
         onError: (String) -> Unit,
+        language: AppLanguage = AppLanguageHolder.currentLanguage,
     ) {
         exitCommunityInternal(
             roomId = roomId,
@@ -634,6 +729,7 @@ object GroupManagementRepository {
             requestedSuccessorUid = requestedSuccessorUid,
             onSuccess = onSuccess,
             onError = onError,
+            language = language,
         )
     }
 
@@ -647,6 +743,7 @@ object GroupManagementRepository {
         requestedSuccessorUid: String? = null,
         onSuccess: (GroupExitPlan) -> Unit,
         onError: (String) -> Unit,
+        language: AppLanguage = AppLanguageHolder.currentLanguage,
     ) {
         exitCommunityInternal(
             roomId = roomId,
@@ -655,6 +752,7 @@ object GroupManagementRepository {
             requestedSuccessorUid = requestedSuccessorUid,
             onSuccess = onSuccess,
             onError = onError,
+            language = language,
         )
     }
 
@@ -665,11 +763,13 @@ object GroupManagementRepository {
         requestedSuccessorUid: String? = null,
         onSuccess: (GroupExitPlan) -> Unit,
         onError: (String) -> Unit,
+        language: AppLanguage = AppLanguageHolder.currentLanguage,
     ) {
+        val chatStrings = AppStringsProvider.get(language).chat
         val cleanRoomId = roomId.trim()
         val cleanActor = actorUid.trim()
         if (cleanRoomId.isEmpty() || !isValidChatUserUid(cleanActor)) {
-            runOnMainThread { onError("Data komunitas atau akun tidak valid.") }
+            runOnMainThread { onError(chatStrings.errorInvalidCommunityOrAccount) }
             return
         }
 
@@ -679,9 +779,9 @@ object GroupManagementRepository {
             "keluar dari komunitas"
         }
         val fallbackError = if (alsoDeleteForSelf) {
-            "Gagal keluar dan menghapus komunitas dari daftar chat. Coba lagi."
+            chatStrings.errorExitAndDeleteCommunityRetry
         } else {
-            "Gagal keluar dari komunitas. Coba lagi."
+            chatStrings.errorExitCommunityRetry
         }
 
         try {
@@ -693,7 +793,7 @@ object GroupManagementRepository {
                     return@runTransaction GroupExitPlan.DeleteGroup
                 }
                 if (snap.getBoolean("isGroup") != true) {
-                    throw GroupMutationException("Ruang obrolan ini bukan komunitas.")
+                    throw GroupMutationException(chatStrings.errorRoomNotCommunity)
                 }
                 val currentParticipants = extractStringList(snap, "participantIds")
                 val currentNames = extractStringList(snap, "participantNames")
@@ -709,6 +809,7 @@ object GroupManagementRepository {
                     createdBy = createdBy,
                     ownerId = currentOwnerId,
                     requestedSuccessorUid = requestedSuccessorUid,
+                    language = language,
                 ).getOrElse { err ->
                     throw GroupMutationException(err.message ?: fallbackError)
                 }
@@ -751,7 +852,13 @@ object GroupManagementRepository {
                         error,
                     )
                     runOnMainThread {
-                        onError(friendlyRepositoryError(error, fallbackError))
+                        onError(
+                            friendlyRepositoryError(
+                                error = error,
+                                fallback = fallbackError,
+                                chatStrings = chatStrings,
+                            ),
+                        )
                     }
                 }
         } catch (error: Exception) {
@@ -761,7 +868,13 @@ object GroupManagementRepository {
                 error,
             )
             runOnMainThread {
-                onError(friendlyRepositoryError(error, fallbackError))
+                onError(
+                    friendlyRepositoryError(
+                        error = error,
+                        fallback = fallbackError,
+                        chatStrings = chatStrings,
+                    ),
+                )
             }
         }
     }
@@ -776,11 +889,13 @@ object GroupManagementRepository {
         currentUserId: String,
         onSuccess: () -> Unit,
         onError: (String) -> Unit,
+        language: AppLanguage = AppLanguageHolder.currentLanguage,
     ) {
+        val chatStrings = AppStringsProvider.get(language).chat
         val cleanRoomId = roomId.trim()
         val cleanUid = currentUserId.trim()
         if (cleanRoomId.isEmpty() || !isValidChatUserUid(cleanUid)) {
-            runOnMainThread { onError("Data komunitas atau akun tidak valid.") }
+            runOnMainThread { onError(chatStrings.errorInvalidCommunityOrAccount) }
             return
         }
 
@@ -794,17 +909,15 @@ object GroupManagementRepository {
                     return@runTransaction
                 }
                 if (snap.getBoolean("isGroup") != true) {
-                    throw GroupMutationException("Ruang obrolan ini bukan komunitas.")
+                    throw GroupMutationException(chatStrings.errorRoomNotCommunity)
                 }
                 val participantIds = extractStringList(snap, "participantIds")
                 if (cleanUid in participantIds) {
-                    throw GroupMutationException(
-                        "Keluar dari komunitas terlebih dahulu sebelum menghapusnya dari daftar chat.",
-                    )
+                    throw GroupMutationException(chatStrings.errorLeaveBeforeDeleteArchive)
                 }
                 val removedKeys = extractTimestampMapKeys(snap, "removedAtByUser")
                 if (cleanUid !in removedKeys) {
-                    throw GroupMutationException("Anda tidak memiliki akses ke arsip komunitas ini.")
+                    throw GroupMutationException(chatStrings.errorNoArchiveAccess)
                 }
 
                 transaction.update(
@@ -826,8 +939,9 @@ object GroupManagementRepository {
                     runOnMainThread {
                         onError(
                             friendlyRepositoryError(
-                                error,
-                                "Gagal menghapus komunitas dari daftar chat. Coba lagi.",
+                                error = error,
+                                fallback = chatStrings.errorDeleteArchiveRetry,
+                                chatStrings = chatStrings,
                             ),
                         )
                     }
@@ -841,8 +955,9 @@ object GroupManagementRepository {
             runOnMainThread {
                 onError(
                     friendlyRepositoryError(
-                        error,
-                        "Gagal menghapus komunitas dari daftar chat. Coba lagi.",
+                        error = error,
+                        fallback = chatStrings.errorDeleteArchiveRetry,
+                        chatStrings = chatStrings,
                     ),
                 )
             }
@@ -858,11 +973,13 @@ object GroupManagementRepository {
         actorUid: String,
         onSuccess: () -> Unit,
         onError: (String) -> Unit,
+        language: AppLanguage = AppLanguageHolder.currentLanguage,
     ) {
+        val chatStrings = AppStringsProvider.get(language).chat
         val cleanRoomId = roomId.trim()
         val cleanActor = actorUid.trim()
         if (cleanRoomId.isEmpty() || !isValidChatUserUid(cleanActor)) {
-            runOnMainThread { onError("Data komunitas atau akun tidak valid.") }
+            runOnMainThread { onError(chatStrings.errorInvalidCommunityOrAccount) }
             return
         }
 
@@ -875,7 +992,7 @@ object GroupManagementRepository {
                     return@runTransaction
                 }
                 if (snap.getBoolean("isGroup") != true) {
-                    throw GroupMutationException("Ruang obrolan ini bukan komunitas.")
+                    throw GroupMutationException(chatStrings.errorRoomNotCommunity)
                 }
                 val participants = extractStringList(snap, "participantIds")
                 val admins = extractStringList(snap, "adminIds")
@@ -890,7 +1007,7 @@ object GroupManagementRepository {
                         adminIds = admins,
                     )
                 ) {
-                    throw GroupMutationException("Hanya Creator yang dapat menghapus komunitas secara permanen")
+                    throw GroupMutationException(chatStrings.errorOnlyCreatorDeleteCommunity)
                 }
                 transaction.delete(roomRef)
                 Unit
@@ -905,7 +1022,13 @@ object GroupManagementRepository {
                         error,
                     )
                     runOnMainThread {
-                        onError(friendlyRepositoryError(error, "Gagal menghapus komunitas. Coba lagi."))
+                        onError(
+                            friendlyRepositoryError(
+                                error = error,
+                                fallback = chatStrings.errorDeleteCommunityRetry,
+                                chatStrings = chatStrings,
+                            ),
+                        )
                     }
                 }
         } catch (error: Exception) {
@@ -915,7 +1038,13 @@ object GroupManagementRepository {
                 error,
             )
             runOnMainThread {
-                onError(friendlyRepositoryError(error, "Gagal menghapus komunitas. Coba lagi."))
+                onError(
+                    friendlyRepositoryError(
+                        error = error,
+                        fallback = chatStrings.errorDeleteCommunityRetry,
+                        chatStrings = chatStrings,
+                    ),
+                )
             }
         }
     }
@@ -962,7 +1091,11 @@ object GroupManagementRepository {
         return body.startsWith("${cleanUid}_") || body.endsWith("_$cleanUid")
     }
 
-    private fun friendlyRepositoryError(error: Throwable, fallback: String): String {
+    private fun friendlyRepositoryError(
+        error: Throwable,
+        fallback: String,
+        chatStrings: ChatStrings,
+    ): String {
         val root = (error as? GroupMutationException)
             ?: (error.cause as? GroupMutationException)
         if (root != null && !root.message.isNullOrBlank()) {
@@ -972,12 +1105,12 @@ object GroupManagementRepository {
             ?: (error.cause as? FirebaseFirestoreException)
         return when (firestoreError?.code) {
             FirebaseFirestoreException.Code.PERMISSION_DENIED ->
-                "Anda tidak memiliki izin untuk melakukan aksi ini."
+                chatStrings.errorPermissionDenied
             FirebaseFirestoreException.Code.UNAVAILABLE,
             FirebaseFirestoreException.Code.DEADLINE_EXCEEDED ->
-                "Koneksi terganggu. Periksa internet Anda lalu coba lagi."
+                chatStrings.errorConnectionInterrupted
             FirebaseFirestoreException.Code.NOT_FOUND ->
-                "Data percakapan tidak ditemukan atau sudah dihapus."
+                chatStrings.errorConversationNotFound
             else -> fallback
         }
     }

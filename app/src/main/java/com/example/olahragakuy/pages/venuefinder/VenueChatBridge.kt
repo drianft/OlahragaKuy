@@ -17,6 +17,11 @@ import com.example.olahragakuy.pages.posts.isLocalChatRoomEligibleForUser
 import com.example.olahragakuy.pages.posts.isValidChatUserUid
 import com.example.olahragakuy.pages.posts.parseVenueInvitePayload
 import com.example.olahragakuy.pages.posts.sanitizeChatParticipantIds
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.VenueStrings
+import com.example.olahragakuy.ui.i18n.venue
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -24,7 +29,6 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.SetOptions
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 private const val TAG_VENUE_CHAT_BRIDGE = "VenueChatBridge"
 
@@ -84,19 +88,22 @@ object VenueChatBridge {
         currentUserName: String,
         syncToFirestore: Boolean = true,
         nowMillis: Long = System.currentTimeMillis(),
+        language: AppLanguage = AppLanguageHolder.currentLanguage,
     ): VenueChatTarget {
+        val venueStrings = AppStringsProvider.get(language).venue
+        val locale = language.toLocale()
         val activeAuthUid = resolveActiveFirebaseUid()
         val safeUserId: String = when {
             activeAuthUid != null && isValidChatUserUid(activeAuthUid) -> activeAuthUid
             isValidChatUserUid(currentUserId) -> currentUserId.trim()
             else -> currentUserId.trim().ifEmpty { "me" }
         }
-        val safeUserName = currentUserName.trim().ifEmpty { "Anda" }
-        val safeRecipientName = recipient.name.trim().ifEmpty { "Teman" }
+        val safeUserName = currentUserName.trim().ifEmpty { venueStrings.defaultUserYouFormal }
+        val safeRecipientName = recipient.name.trim().ifEmpty { venueStrings.defaultFriendName }
         val resolvedTargetUid = resolveDirectRecipientUid(recipient, safeUserId)
 
-        val timeText = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(nowMillis))
-        val dateLabel = SimpleDateFormat("d/M", Locale.getDefault()).format(Date(nowMillis))
+        val timeText = SimpleDateFormat("HH:mm", locale).format(Date(nowMillis))
+        val dateLabel = SimpleDateFormat("d/M", locale).format(Date(nowMillis))
 
         val shortDesc = buildShortDescription(
             shortDescription = venue.shortDescription,
@@ -107,7 +114,7 @@ object VenueChatBridge {
             sport = venue.sportCategory,
             description = shortDesc,
         )
-        val inviteText = buildVenueInviteFallbackText(venue)
+        val inviteText = buildVenueInviteFallbackText(venue, language = language)
         val messageId = "venue_invite_${nowMillis}_${venue.id.take(12)}"
 
         // Guard ketat keanggotaan Komunitas: jangan sisipkan pesan/room hantu atau menulis ke Firestore bila bukan anggota
@@ -176,12 +183,13 @@ object VenueChatBridge {
             recipientName = safeRecipientName,
             currentUserId = safeUserId,
             currentUserName = safeUserName,
+            venueStrings = venueStrings,
         )
 
         val newMessage = ChatMessageUiModel(
             id = messageId,
             senderId = safeUserId,
-            senderName = if (resolvedRoom.isGroup) "Anda" else safeUserName,
+            senderName = if (resolvedRoom.isGroup) venueStrings.defaultUserYouFormal else safeUserName,
             text = inviteText,
             timeText = timeText,
             isFromMe = true,
@@ -193,9 +201,9 @@ object VenueChatBridge {
         LocalChatMessages[resolvedRoom.id] = (existingMessages + newMessage).distinctBy { it.id }
 
         val previewText = if (resolvedRoom.isGroup) {
-            "$safeUserName mengajak olahraga di ${venue.name}"
+            venueStrings.formatInviteGroupPreview(safeUserName, venue.name)
         } else {
-            "Anda mengirim ajakan olahraga bersama"
+            venueStrings.inviteDirectPreview
         }
 
         val mergedParticipantIds = if (resolvedRoom.isGroup) {
@@ -214,7 +222,12 @@ object VenueChatBridge {
                 listOf(safeUserName, safeRecipientName)
             )
             .map { it.trim() }
-            .filter { it.isNotEmpty() && !it.equals("Anda", ignoreCase = true) }
+            .filter {
+                it.isNotEmpty() &&
+                    !it.equals("Anda", ignoreCase = true) &&
+                    !it.equals("You", ignoreCase = true) &&
+                    !it.equals(venueStrings.defaultUserYouFormal, ignoreCase = true)
+            }
             .distinct()
 
         val updatedRoom = resolvedRoom.copy(
@@ -253,6 +266,7 @@ object VenueChatBridge {
                 timeText = timeText,
                 venue = venue,
                 shortDescription = shortDesc,
+                venueStrings = venueStrings,
                 previousRoomSnapshot = previousRoomSnapshot,
             )
         }
@@ -285,6 +299,7 @@ object VenueChatBridge {
         recipientName: String,
         currentUserId: String,
         currentUserName: String,
+        venueStrings: VenueStrings,
     ): ChatRoomUiModel {
         val roomId = canonicalChatRoomId(
             isGroup = recipient.isGroup,
@@ -310,11 +325,14 @@ object VenueChatBridge {
 
         val statusOrMembers = if (recipient.isGroup) {
             val others = recipient.participantNames.filterNot {
-                it.equals(currentUserName, ignoreCase = true) || it.equals("Anda", ignoreCase = true)
+                it.equals(currentUserName, ignoreCase = true) ||
+                    it.equals("Anda", ignoreCase = true) ||
+                    it.equals("You", ignoreCase = true) ||
+                    it.equals(venueStrings.defaultUserYouFormal, ignoreCase = true)
             }
-            (listOf("Anda") + others).distinct().joinToString(",")
+            (listOf(venueStrings.defaultUserYouFormal) + others).distinct().joinToString(",")
         } else {
-            "Aktif"
+            venueStrings.chatStatusActive
         }
 
         val cleanParticipants = if (recipient.isGroup) {
@@ -344,6 +362,7 @@ object VenueChatBridge {
         timeText: String,
         venue: VenueUiModel,
         shortDescription: String,
+        venueStrings: VenueStrings,
         previousRoomSnapshot: ChatRoomUiModel? = null,
     ) {
         val rollbackOptimisticInvite: (Exception) -> Unit = { error ->
@@ -379,7 +398,7 @@ object VenueChatBridge {
                 TAG_VENUE_CHAT_BRIDGE,
                 "Batal mengirim ajakan venue ke Firestore: user FirebaseAuth belum login atau UID tidak valid.",
             )
-            rollbackOptimisticInvite(IllegalStateException("Pengguna belum login."))
+            rollbackOptimisticInvite(IllegalStateException(venueStrings.errorUserNotLoggedIn))
             return
         }
         if (room.isGroup && authUid !in sanitizeChatParticipantIds(room.participantIds)) {
@@ -387,7 +406,7 @@ object VenueChatBridge {
                 TAG_VENUE_CHAT_BRIDGE,
                 "Batal mengirim ajakan venue ke komunitas room=${room.id}: uid=$authUid bukan anggota.",
             )
-            rollbackOptimisticInvite(IllegalStateException("Bukan anggota komunitas."))
+            rollbackOptimisticInvite(IllegalStateException(venueStrings.errorNotCommunityMember))
             return
         }
 
@@ -461,10 +480,18 @@ object VenueChatBridge {
 /**
  * Membentuk teks ajakan olahraga yang ringkas dan ramah untuk field `text` pesan Firestore.
  */
-fun buildVenueInviteFallbackText(venue: VenueUiModel): String {
-    val category = venue.sportCategory.trim().ifEmpty { "Olahraga" }
+fun buildVenueInviteFallbackText(
+    venue: VenueUiModel,
+    language: AppLanguage = AppLanguage.ID,
+): String {
+    val strings = AppStringsProvider.get(language)
+    val category = localizedVenueCategoryLabel(venue.sportCategory, strings)
     val shareLink = buildVenueShareLink(venue)
-    return "Yuk olahraga bareng di ${venue.name} ($category)! $shareLink"
+    return strings.venue.formatInviteFallbackMessage(
+        venueName = venue.name,
+        sportCategory = category,
+        shareLink = shareLink,
+    )
 }
 
 /**

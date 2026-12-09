@@ -1,5 +1,8 @@
 package com.example.olahragakuy.pages.venuefinder
 
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.venue
 import com.google.firebase.firestore.GeoPoint
 import java.util.Locale
 import kotlin.math.atan2
@@ -37,7 +40,10 @@ fun matchesSportFilter(
     if (sportFilter == VenueSportFilter.ALL) return true
 
     val normalizedCategory = normalizeFilterText(venue.sportCategory)
-    val targetText = if (normalizedCategory.isNotEmpty() && normalizedCategory != "olahraga") {
+    val isGenericCategory = normalizedCategory.isEmpty() ||
+        normalizedCategory == "olahraga" ||
+        normalizedCategory == "sports"
+    val targetText = if (!isGenericCategory) {
         normalizedCategory
     } else {
         normalizeFilterText("${venue.sportCategory} ${venue.name}")
@@ -209,9 +215,13 @@ fun buildFallbackRoute(
 }
 
 /**
- * Memformat jarak ke tampilan ringkas berbahasa Indonesia (misal `"250m"`, `"1,5 km"`, `"2 km"`).
+ * Memformat jarak ke tampilan ringkas sesuai [language] (misal ID: `"250m"`, `"1,5 km"`, `"2 km"`;
+ * EN: `"250m"`, `"1.5 km"`, `"2 km"`).
  */
-fun formatDistance(distanceMeters: Double): String {
+fun formatDistance(
+    distanceMeters: Double,
+    language: AppLanguage = AppLanguage.ID,
+): String {
     val clamped = distanceMeters.coerceAtLeast(0.0)
     if (clamped < 1_000.0) {
         return "${clamped.roundToInt()}m"
@@ -221,26 +231,18 @@ fun formatDistance(distanceMeters: Double): String {
     return if (roundedTenth % 1.0 == 0.0) {
         "${roundedTenth.toInt()} km"
     } else {
-        "${String.format(Locale.US, "%.1f", roundedTenth).replace('.', ',')} km"
+        "${String.format(language.toLocale(), "%.1f", roundedTenth)} km"
     }
 }
 
 /**
- * Memformat durasi menit ke teks yang ramah dibaca (misal `"4 menit"`, `"1 jam 15 menit"`).
+ * Memformat durasi menit ke teks yang ramah dibaca sesuai [language]
+ * (ID: `"4 menit"`, `"1 jam 15 menit"`; EN: `"4 min"`, `"1 hr 15 min"`).
  */
-fun formatDuration(durationMinutes: Int): String {
-    val safeMinutes = durationMinutes.coerceAtLeast(0)
-    if (safeMinutes < 60) {
-        return "$safeMinutes menit"
-    }
-    val hours = safeMinutes / 60
-    val remaining = safeMinutes % 60
-    return if (remaining == 0) {
-        "$hours jam"
-    } else {
-        "$hours jam $remaining menit"
-    }
-}
+fun formatDuration(
+    durationMinutes: Int,
+    language: AppLanguage = AppLanguage.ID,
+): String = AppStringsProvider.get(language).venue.formatDuration(durationMinutes)
 
 /**
  * Membentuk tautan OpenStreetMap yang dapat disalin dan dibagikan untuk lokasi [venue].
@@ -349,9 +351,11 @@ fun formatOperatingHoursRange(
 
 /**
  * Mem-parsing string format `"HH:mm - HH:mm"` yang valid (24-jam, buka != tutup).
- * Mengembalikan `null` jika input merupakan `"24 Jam"` atau tidak memenuhi format yang valid.
+ * Mengembalikan `null` jika input merupakan preset 24 jam (`"24 Jam"` / `"24 Hours"`)
+ * atau tidak memenuhi format yang valid.
  */
 fun parseOperatingHoursRange(raw: String): OperatingHoursRange? {
+    if (is24HoursOperatingHours(raw)) return null
     val match = OperatingHoursRangeRegex.matchEntire(raw.trim()) ?: return null
     val openHour = match.groupValues[1].toIntOrNull() ?: return null
     val openMinute = match.groupValues[2].toIntOrNull() ?: return null

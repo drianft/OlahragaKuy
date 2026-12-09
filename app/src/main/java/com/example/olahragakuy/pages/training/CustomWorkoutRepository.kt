@@ -2,6 +2,10 @@ package com.example.olahragakuy.pages.training
 
 import com.example.olahragakuy.ui.components.RefreshRegistry
 import com.example.olahragakuy.ui.components.addRefreshableSnapshotListener
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.training
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,11 +69,13 @@ fun estimateCustomWorkoutStats(steps: List<GuidedWorkoutStep>): CustomWorkoutEst
  */
 fun groupExercisesByCategory(
     exercises: List<WorkoutExerciseDetail>,
+    language: AppLanguage = AppLanguage.ID,
 ): List<Pair<String, List<WorkoutExerciseDetail>>> {
     if (exercises.isEmpty()) return emptyList()
+    val trainingStrings = AppStringsProvider.get(language).training
     val grouped = linkedMapOf<String, MutableList<WorkoutExerciseDetail>>()
     exercises.sortedBy { it.order }.forEach { exercise ->
-        val categoryLabel = exercise.category.trim().ifBlank { "Latihan Umum" }
+        val categoryLabel = trainingStrings.exerciseCategoryLabel(exercise.category)
         grouped.getOrPut(categoryLabel) { mutableListOf() }.add(exercise)
     }
     return grouped.entries.map { it.key to it.value.toList() }
@@ -229,12 +235,14 @@ fun observeUserCustomWorkouts(
     userId: String,
     firestore: FirebaseFirestore = FirebaseFirestore.getInstance(),
     refreshRegistry: RefreshRegistry? = null,
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ): ListenerRegistration {
     if (userId.isBlank()) {
         CustomWorkoutStore.clear()
         return ListenerRegistration { }
     }
 
+    val trainingStrings = AppStringsProvider.get(language).training
     CustomWorkoutStore.markLoading()
     return try {
         firestore.collection("users")
@@ -243,7 +251,7 @@ fun observeUserCustomWorkouts(
             .addRefreshableSnapshotListener(refreshRegistry) { snapshot, error ->
                 if (error != null) {
                     CustomWorkoutStore.setError(
-                        error.localizedMessage ?: "Gagal memuat kostumisasi latihan dari Firestore.",
+                        error.localizedMessage ?: trainingStrings.errorLoadCustomWorkoutsFailed,
                     )
                     return@addRefreshableSnapshotListener
                 }
@@ -253,7 +261,9 @@ fun observeUserCustomWorkouts(
                 CustomWorkoutStore.setWorkoutsFromFirestore(parsed)
             }
     } catch (e: Exception) {
-        CustomWorkoutStore.setError(e.localizedMessage ?: "Gagal terhubung ke Firestore.")
+        CustomWorkoutStore.setError(
+            e.localizedMessage ?: trainingStrings.errorFirestoreConnectionFailed,
+        )
         ListenerRegistration { }
     }
 }
@@ -264,18 +274,20 @@ fun saveCustomWorkoutToFirestore(
     selectedExercises: List<WorkoutExerciseDetail>,
     firestore: FirebaseFirestore = FirebaseFirestore.getInstance(),
     onResult: (Boolean, String?) -> Unit = { _, _ -> },
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val trainingStrings = AppStringsProvider.get(language).training
     val cleanName = name.trim()
     if (userId.isBlank()) {
-        onResult(false, "Silakan login terlebih dahulu untuk menyimpan latihan.")
+        onResult(false, trainingStrings.errorLoginRequiredToSaveWorkout)
         return
     }
     if (cleanName.isEmpty()) {
-        onResult(false, "Nama latihan tidak boleh kosong.")
+        onResult(false, trainingStrings.errorWorkoutNameEmpty)
         return
     }
     if (selectedExercises.isEmpty()) {
-        onResult(false, "Pilih minimal satu gerakan terlebih dahulu.")
+        onResult(false, trainingStrings.errorSelectAtLeastOneExercise)
         return
     }
     if (CustomWorkoutStore.isSaving) return
@@ -300,11 +312,11 @@ fun saveCustomWorkoutToFirestore(
             }
             .addOnFailureListener { err ->
                 CustomWorkoutStore.markSaving(false)
-                onResult(false, err.localizedMessage ?: "Gagal menyimpan latihan ke Firestore.")
+                onResult(false, err.localizedMessage ?: trainingStrings.errorSaveCustomWorkoutFailed)
             }
     } catch (e: Exception) {
         CustomWorkoutStore.markSaving(false)
-        onResult(false, e.localizedMessage ?: "Gagal menyimpan latihan ke Firestore.")
+        onResult(false, e.localizedMessage ?: trainingStrings.errorSaveCustomWorkoutFailed)
     }
 }
 
@@ -313,9 +325,11 @@ fun deleteCustomWorkoutFromFirestore(
     workoutId: String,
     firestore: FirebaseFirestore = FirebaseFirestore.getInstance(),
     onResult: (Boolean, String?) -> Unit = { _, _ -> },
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val trainingStrings = AppStringsProvider.get(language).training
     if (userId.isBlank() || workoutId.isBlank()) {
-        onResult(false, "Data latihan tidak valid.")
+        onResult(false, trainingStrings.errorInvalidWorkoutData)
         return
     }
     try {
@@ -328,9 +342,9 @@ fun deleteCustomWorkoutFromFirestore(
                 onResult(true, null)
             }
             .addOnFailureListener { err ->
-                onResult(false, err.localizedMessage ?: "Gagal menghapus latihan.")
+                onResult(false, err.localizedMessage ?: trainingStrings.errorDeleteCustomWorkoutFailed)
             }
     } catch (e: Exception) {
-        onResult(false, e.localizedMessage ?: "Gagal menghapus latihan.")
+        onResult(false, e.localizedMessage ?: trainingStrings.errorDeleteCustomWorkoutFailed)
     }
 }

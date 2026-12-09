@@ -92,7 +92,14 @@ import com.example.olahragakuy.ui.components.LocalKuyRefresh
 import com.example.olahragakuy.ui.components.RegisterKuyRefresh
 import com.example.olahragakuy.ui.components.ReportPostDialog
 import com.example.olahragakuy.ui.components.addRefreshableSnapshotListener
+import com.example.olahragakuy.ui.components.localizedLabel
 import com.example.olahragakuy.ui.components.rememberHomeFeedScrollState
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.common
+import com.example.olahragakuy.ui.i18n.feed
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -155,6 +162,9 @@ fun HomeScreen(
     val context = LocalContext.current
     val refreshRegistry = LocalKuyRefresh.current
     val isPreview = LocalInspectionMode.current
+    val strings = LocalAppStrings.current
+    val feedStrings = strings.feed
+    val commonStrings = strings.common
 
     var notice by rememberSaveable { mutableStateOf<String?>(null) }
     var activeCommentPostId by remember { mutableStateOf<String?>(null) }
@@ -172,7 +182,7 @@ fun HomeScreen(
     val currentUser = remember(isPreview) { if (isPreview) null else currentUserOrNull() }
     var currentUserDisplayName by remember(currentUser, isPreview) {
         mutableStateOf(
-            if (isPreview) "Budi Siregar" else currentUser.resolveDisplayName("Pengguna"),
+            if (isPreview) "Budi Siregar" else currentUser.resolveDisplayName(""),
         )
     }
     var currentUserAvatarUrl by remember(currentUser, isPreview) {
@@ -180,6 +190,7 @@ fun HomeScreen(
             if (isPreview) null else currentUser?.photoUrl?.toString(),
         )
     }
+    val effectiveUserDisplayName = currentUserDisplayName.ifBlank { strings.commonDefaultUserName }
 
     val lazyListState = rememberLazyListState()
     val isAtTop by remember(lazyListState) {
@@ -284,7 +295,8 @@ fun HomeScreen(
                     .addRefreshableSnapshotListener(refreshRegistry) { snapshot, error ->
                         loading = false
                         if (error != null) {
-                            feedError = error.localizedMessage ?: "Gagal mengambil postingan."
+                            feedError = error.localizedMessage
+                                ?: AppStringsProvider.get(context).feed.homeFetchPostsError
                         } else {
                             posts = snapshot?.documents?.map { it.toPostUiModel() }.orEmpty()
                             feedError = null
@@ -292,7 +304,8 @@ fun HomeScreen(
                     }
             } catch (error: Exception) {
                 loading = false
-                feedError = error.localizedMessage ?: "Gagal menghubungkan Firebase."
+                feedError = error.localizedMessage
+                    ?: AppStringsProvider.get(context).feed.homeConnectFirebaseError
             }
         }
         onDispose { listener?.remove() }
@@ -321,7 +334,7 @@ fun HomeScreen(
         if (onProfileClick != null) {
             onProfileClick()
         } else {
-            onUserProfileClick(currentUser?.uid.orEmpty(), currentUserDisplayName)
+            onUserProfileClick(currentUser?.uid.orEmpty(), effectiveUserDisplayName)
         }
     }
 
@@ -350,7 +363,7 @@ fun HomeScreen(
                 if (images.preparing) {
                     item(key = "home_preparing_images") {
                         Text(
-                            text = "Menyiapkan foto postingan…",
+                            text = feedStrings.homePreparingPhotos,
                             modifier = Modifier.padding(20.dp),
                             color = HomeText,
                             fontFamily = Poppins,
@@ -362,13 +375,13 @@ fun HomeScreen(
                     item(key = "home_failed_images") {
                         Column(Modifier.padding(20.dp)) {
                             Text(
-                                text = "Beberapa foto belum berhasil dimuat",
+                                text = feedStrings.homePhotosLoadPartialFailed,
                                 color = HomeText,
                                 fontFamily = Poppins,
                                 fontSize = 13.sp,
                             )
                             TextButton(onClick = { imageRetry++ }) {
-                                Text("Coba lagi", color = HomeOrange, fontFamily = Poppins)
+                                Text(commonStrings.retry, color = HomeOrange, fontFamily = Poppins)
                             }
                         }
                     }
@@ -387,18 +400,18 @@ fun HomeScreen(
                     feedError != null -> item(key = "home_error") {
                         Column(Modifier.fillMaxWidth().padding(20.dp)) {
                             Text(
-                                text = "Gagal memuat postingan: $feedError",
+                                text = feedStrings.homeLoadPostsFailed(feedError.orEmpty()),
                                 color = HomeText,
                                 fontFamily = Poppins,
                             )
                             TextButton(onClick = { retry++ }) {
-                                Text("Coba lagi", color = HomeOrange, fontFamily = Poppins)
+                                Text(commonStrings.retry, color = HomeOrange, fontFamily = Poppins)
                             }
                         }
                     }
                     posts.isEmpty() -> item(key = "home_empty") {
                         Text(
-                            text = "Belum ada postingan.",
+                            text = feedStrings.homeEmptyFeed,
                             modifier = Modifier.padding(20.dp),
                             color = HomeText,
                             fontFamily = Poppins,
@@ -417,7 +430,9 @@ fun HomeScreen(
                             onLikeClick = {
                                 togglePostLike(
                                     post = post,
-                                    onAuthRequired = { notice = "Silakan masuk untuk menyukai postingan." },
+                                    onAuthRequired = {
+                                        notice = AppStringsProvider.get(context).feed.homeSignInToLike
+                                    },
                                     onError = { notice = it },
                                 )
                             },
@@ -438,7 +453,11 @@ fun HomeScreen(
                             onCopyClick = {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                 clipboard?.setPrimaryClip(ClipData.newPlainText("Caption", post.caption))
-                                Toast.makeText(context, "Caption disalin", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    context,
+                                    AppStringsProvider.get(context).feed.toastCaptionCopied,
+                                    Toast.LENGTH_SHORT,
+                                ).show()
                             },
                             onShareClick = {
                                 val shareText = buildString {
@@ -452,19 +471,23 @@ fun HomeScreen(
                                     putExtra(Intent.EXTRA_TEXT, shareText)
                                 }
                                 context.startActivity(
-                                    Intent.createChooser(shareIntent, "Bagikan postingan"),
+                                    Intent.createChooser(
+                                        shareIntent,
+                                        AppStringsProvider.get(context).feed.sharePostChooserTitle,
+                                    ),
                                 )
                             },
                             onDeleteClick = {
                                 postPendingDelete = post
                             },
                             onReportClick = {
+                                val currentFeed = AppStringsProvider.get(context).feed
                                 when {
                                     currentUser == null -> {
-                                        notice = "Silakan masuk untuk melaporkan postingan."
+                                        notice = currentFeed.reportErrorSignInRequired
                                     }
                                     alreadyReported -> {
-                                        notice = "Kamu sudah melaporkan postingan ini sebelumnya."
+                                        notice = currentFeed.reportErrorAlreadyReported
                                     }
                                     else -> {
                                         reportError = null
@@ -485,7 +508,7 @@ fun HomeScreen(
         // Lapisan atas: Top Bar Home bergaya X dengan auto-hide 1:1 + dark frosted glass saat melayang
         KuyHomeTopBar(
             userAvatarUrl = currentUserAvatarUrl,
-            userDisplayName = currentUserDisplayName,
+            userDisplayName = effectiveUserDisplayName,
             streakCount = streakDaysCount,
             unreadNotificationCount = unreadNotificationCount,
             isScrolledOverFeed = !isAtTop,
@@ -521,7 +544,7 @@ fun HomeScreen(
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.Rounded.Add,
-                    contentDescription = "Buat Postingan",
+                    contentDescription = feedStrings.createPostFabDesc,
                     tint = Color.White,
                     modifier = Modifier.size(28.dp),
                 )
@@ -554,14 +577,14 @@ fun HomeScreen(
             textContentColor = HomeText,
             title = {
                 Text(
-                    text = "Hapus Postingan?",
+                    text = feedStrings.deletePostDialogTitle,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
                 )
             },
             text = {
                 Text(
-                    text = "Postingan ini akan dihapus secara permanen dan tidak dapat dikembalikan.",
+                    text = feedStrings.deletePostDialogMessage,
                     fontFamily = Poppins,
                     color = HomeText.copy(alpha = 0.85f),
                 )
@@ -572,7 +595,7 @@ fun HomeScreen(
                         val user = currentUser
                         postPendingDelete = null
                         if (user == null) {
-                            notice = "Silakan masuk untuk menghapus postingan."
+                            notice = AppStringsProvider.get(context).feed.homeSignInToDelete
                             return@TextButton
                         }
                         val previousPosts = posts
@@ -588,7 +611,7 @@ fun HomeScreen(
                     },
                 ) {
                     Text(
-                        text = "Hapus",
+                        text = commonStrings.delete,
                         color = deleteRed,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Bold,
@@ -597,7 +620,7 @@ fun HomeScreen(
             },
             dismissButton = {
                 TextButton(onClick = { postPendingDelete = null }) {
-                    Text("Batal", color = HomeText.copy(alpha = 0.8f), fontFamily = Poppins)
+                    Text(commonStrings.cancel, color = HomeText.copy(alpha = 0.8f), fontFamily = Poppins)
                 }
             },
         )
@@ -635,6 +658,7 @@ fun HomeScreen(
                         reportSubmitting = false
                         reportError = err
                     },
+                    language = AppLanguageHolder.resolve(context),
                 )
             },
         )
@@ -651,9 +675,13 @@ fun HomeScreen(
     notice?.let { message ->
         AlertDialog(
             onDismissRequest = { notice = null },
-            title = { Text("Informasi") },
+            title = { Text(commonStrings.information) },
             text = { Text(message) },
-            confirmButton = { TextButton(onClick = { notice = null }) { Text("Mengerti") } },
+            confirmButton = {
+                TextButton(onClick = { notice = null }) {
+                    Text(commonStrings.gotIt)
+                }
+            },
         )
     }
 
@@ -673,6 +701,8 @@ fun InProgressTabScreen(
     @Suppress("UNUSED_PARAMETER") onChatClick: () -> Unit = {},
     unreadChatCount: Int = 0,
 ) {
+    val strings = LocalAppStrings.current
+    val tabLabel = selectedTab.localizedLabel(strings)
     Scaffold(
         containerColor = HomeNavy,
         contentColor = HomeText,
@@ -716,7 +746,7 @@ fun InProgressTabScreen(
                     ) {
                         Icon(
                             painter = painterResource(selectedTab.iconRes),
-                            contentDescription = selectedTab.label,
+                            contentDescription = tabLabel,
                             tint = HomeOrange,
                             modifier = Modifier.size(38.dp),
                         )
@@ -727,7 +757,7 @@ fun InProgressTabScreen(
                         color = KuyButton,
                     ) {
                         Text(
-                            text = "Masih Dalam Proses",
+                            text = strings.feed.inProgressBadge,
                             color = HomeText,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -736,7 +766,7 @@ fun InProgressTabScreen(
                     }
                     Spacer(Modifier.height(14.dp))
                     Text(
-                        text = "Halaman ${selectedTab.label}",
+                        text = strings.feed.inProgressPageTitle(tabLabel),
                         style = MaterialTheme.typography.titleLarge,
                         color = HomeText,
                         fontWeight = FontWeight.Bold,
@@ -744,7 +774,7 @@ fun InProgressTabScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "Fitur ${selectedTab.label} saat ini masih dalam tahap pengembangan dan akan segera hadir.",
+                        text = strings.feed.inProgressFeatureMessage(tabLabel),
                         style = MaterialTheme.typography.bodyMedium,
                         color = HomeText.copy(alpha = 0.78f),
                         textAlign = TextAlign.Center,
@@ -755,10 +785,23 @@ fun InProgressTabScreen(
     }
 }
 
-@Preview(showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Home Screen (ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun HomeScreenPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        HomeScreen(
+            streakDaysCount = 3,
+            unreadNotificationCount = 2,
+            unreadChatCount = 1,
+        )
+    }
+}
+
+/** Preview layar Home dalam Bahasa Inggris untuk verifikasi multi-bahasa. */
+@Preview(name = "Home Screen (EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun HomeScreenEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
         HomeScreen(
             streakDaysCount = 3,
             unreadNotificationCount = 2,

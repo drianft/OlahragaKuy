@@ -78,6 +78,14 @@ import com.example.olahragakuy.ui.components.KuyBottomNavBar
 import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.components.KuyUserAvatar
 import com.example.olahragakuy.ui.components.ReportPostDialog
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.common
+import com.example.olahragakuy.ui.i18n.feed
+import com.example.olahragakuy.ui.i18n.notification
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.HomeText
@@ -269,8 +277,15 @@ fun NotificationScreen(
     var reportFeedback by remember { mutableStateOf<ReportSubmittedFeedback?>(null) }
 
     val context = LocalContext.current
-    val currentUser = remember { currentUserOrNull() }
-    val userDisplayName = remember(currentUser) { currentUser.resolveDisplayName() }
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
+    val notifStrings = strings.notification
+    val feedStrings = strings.feed
+    val commonStrings = strings.common
+    val currentUser = remember(isPreview) { if (isPreview) null else currentUserOrNull() }
+    val userDisplayName = remember(currentUser, strings) {
+        currentUser.resolveDisplayName(strings.commonDefaultUserName)
+    }
     val liveProfiles by LiveUserProfileCache.profiles.collectAsState()
     val selfLiveProfile = currentUser?.uid?.let { liveProfiles[it] }
     val selfNameCandidates = remember(
@@ -330,7 +345,8 @@ fun NotificationScreen(
                         if (postErr != null && remoteNotifications.isEmpty()) {
                             val isDenied = postErr.message?.contains("PERMISSION_DENIED", ignoreCase = true) == true
                             if (!isDenied) {
-                                loadError = postErr.localizedMessage ?: "Gagal memuat notifikasi."
+                                loadError = postErr.localizedMessage
+                                    ?: AppStringsProvider.get(context).notification.loadErrorGeneric
                             }
                             return@addRefreshableSnapshotListener
                         }
@@ -415,7 +431,7 @@ fun NotificationScreen(
                                             }
                                             val cAuthor = cDoc.getString("authorDisplayName")?.trim()?.takeIf { it.isNotEmpty() }
                                                 ?: cDoc.getString("authorName")?.trim()?.takeIf { it.isNotEmpty() }
-                                                ?: "Pengguna"
+                                                ?: AppStringsProvider.get(context).commonDefaultUserName
                                             val cMillis = cDoc.getTimestamp("createdAt")?.toDate()?.time
                                                 ?: postMillis
                                             NotificationUiModel(
@@ -568,10 +584,11 @@ fun NotificationScreen(
     }
 
     val referenceNowMillis = if (isPreview) PREVIEW_NOW_MS else System.currentTimeMillis()
-    val groupedNotifications = remember(allNotifications, isPreview) {
+    val groupedNotifications = remember(allNotifications, isPreview, language) {
         groupNotificationsByPeriod(
             notifications = allNotifications,
             nowMillis = referenceNowMillis,
+            language = language,
         )
     }
 
@@ -582,13 +599,13 @@ fun NotificationScreen(
         topBar = {
             if (selectedPostId == null) {
                 KuySubScreenTopBar(
-                    title = "Notifikasi",
+                    title = notifStrings.title,
                     onBackClick = onBack,
                     showDivider = true,
                 )
             } else {
                 KuySubScreenTopBar(
-                    title = "Detail Postingan",
+                    title = notifStrings.postDetailTitle,
                     onBackClick = { selectedPostId = null },
                     showDivider = true,
                 )
@@ -618,7 +635,7 @@ fun NotificationScreen(
                         CircularProgressIndicator(color = HomeOrange)
                     }
                     selectedPost == null -> Text(
-                        "Postingan tidak ditemukan atau telah dihapus.",
+                        notifStrings.postNotFoundOrDeleted,
                         modifier = Modifier.padding(20.dp),
                         color = HomeText,
                     )
@@ -637,7 +654,7 @@ fun NotificationScreen(
                             onLikeClick = {
                                 togglePostLike(
                                     post = post,
-                                    onAuthRequired = { notice = "Silakan masuk untuk menyukai postingan." },
+                                    onAuthRequired = { notice = feedStrings.homeSignInToLike },
                                     onError = { notice = it },
                                 )
                             },
@@ -658,7 +675,7 @@ fun NotificationScreen(
                             onCopyClick = {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                 clipboard?.setPrimaryClip(ClipData.newPlainText("Caption", post.caption))
-                                Toast.makeText(context, "Caption disalin", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, feedStrings.toastCaptionCopied, Toast.LENGTH_SHORT).show()
                             },
                             onShareClick = {
                                 val shareText = buildString {
@@ -672,7 +689,7 @@ fun NotificationScreen(
                                     putExtra(Intent.EXTRA_TEXT, shareText)
                                 }
                                 context.startActivity(
-                                    Intent.createChooser(shareIntent, "Bagikan postingan"),
+                                    Intent.createChooser(shareIntent, feedStrings.sharePostChooserTitle),
                                 )
                             },
                             onDeleteClick = {
@@ -681,10 +698,10 @@ fun NotificationScreen(
                             onReportClick = {
                                 when {
                                     currentUser == null -> {
-                                        notice = "Silakan masuk untuk melaporkan postingan."
+                                        notice = feedStrings.reportErrorSignInRequired
                                     }
                                     alreadyReported -> {
-                                        notice = "Kamu sudah melaporkan postingan ini sebelumnya."
+                                        notice = feedStrings.reportErrorAlreadyReported
                                     }
                                     else -> {
                                         reportError = null
@@ -727,14 +744,14 @@ fun NotificationScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(
-                                text = "Gagal memuat notifikasi: $loadError",
+                                text = notifStrings.loadError(loadError.orEmpty()),
                                 color = HomeText,
                                 fontFamily = Poppins,
                                 fontSize = 13.sp,
                                 textAlign = TextAlign.Center,
                             )
                             TextButton(onClick = { retry++ }) {
-                                Text("Coba lagi", color = HomeOrange, fontFamily = Poppins)
+                                Text(commonStrings.retry, color = HomeOrange, fontFamily = Poppins)
                             }
                         }
                     }
@@ -753,14 +770,14 @@ fun NotificationScreen(
                                 modifier = Modifier.size(44.dp),
                             )
                             Text(
-                                text = "Belum ada notifikasi",
+                                text = notifStrings.emptyTitle,
                                 color = Color.White,
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 15.sp,
                             )
                             Text(
-                                text = "Suka, komentar, dan tanda dari teman pada postinganmu akan muncul di sini.",
+                                text = notifStrings.emptySubtitle,
                                 color = NotifMutedText,
                                 fontFamily = Poppins,
                                 fontSize = 13.sp,
@@ -813,6 +830,7 @@ fun NotificationScreen(
                                 val compactTime = formatCompactPostTime(
                                     timestampMillis = item.createdAtMillis,
                                     nowMillis = referenceNowMillis,
+                                    language = language,
                                 )
                                 NotificationRow(
                                     item = item,
@@ -856,14 +874,14 @@ fun NotificationScreen(
 
     selectedWarning?.let { infoNotif ->
         val defaultTitle = if (infoNotif.type == NotificationType.REPORT_SENT) {
-            "Laporan Berhasil Dikirim"
+            notifStrings.reportSentTitle
         } else {
-            "Notifikasi Warning"
+            notifStrings.warningDialogTitle
         }
         val defaultDesc = if (infoNotif.type == NotificationType.REPORT_SENT) {
-            "Laporanmu telah diterima dan akan segera ditinjau serta ditindaklanjuti oleh Admin."
+            notifStrings.reportSentDefaultBody
         } else {
-            "Admin mengirimkan peringatan terkait aktivitas akun atau postingan Anda."
+            notifStrings.warningDefaultBody
         }
         AlertDialog(
             onDismissRequest = { selectedWarning = null },
@@ -874,7 +892,7 @@ fun NotificationScreen(
                 Text(infoNotif.description.ifBlank { defaultDesc })
             },
             confirmButton = {
-                TextButton(onClick = { selectedWarning = null }) { Text("Mengerti") }
+                TextButton(onClick = { selectedWarning = null }) { Text(commonStrings.gotIt) }
             },
             dismissButton = if (infoNotif.postId.isNotBlank()) {
                 {
@@ -884,7 +902,7 @@ fun NotificationScreen(
                             selectedWarning = null
                             selectedPostId = targetPostId
                         },
-                    ) { Text("Lihat Postingan") }
+                    ) { Text(notifStrings.viewPostButton) }
                 }
             } else {
                 null
@@ -901,14 +919,14 @@ fun NotificationScreen(
             textContentColor = HomeText,
             title = {
                 Text(
-                    text = "Hapus Postingan?",
+                    text = feedStrings.deletePostDialogTitle,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
                 )
             },
             text = {
                 Text(
-                    text = "Postingan ini akan dihapus secara permanen dan tidak dapat dikembalikan.",
+                    text = feedStrings.deletePostDialogMessage,
                     fontFamily = Poppins,
                     color = HomeText.copy(alpha = 0.85f),
                 )
@@ -919,7 +937,7 @@ fun NotificationScreen(
                         val user = currentUser
                         postPendingDelete = null
                         if (user == null) {
-                            notice = "Silakan masuk untuk menghapus postingan."
+                            notice = feedStrings.homeSignInToDelete
                             return@TextButton
                         }
                         val previousPost = selectedPost
@@ -930,7 +948,8 @@ fun NotificationScreen(
                             user = user,
                             documentId = target.id,
                             onSuccess = {
-                                Toast.makeText(context, "Postingan dihapus", Toast.LENGTH_SHORT).show()
+                                val activeNotif = AppStringsProvider.get(context).notification
+                                Toast.makeText(context, activeNotif.postDeletedToast, Toast.LENGTH_SHORT).show()
                             },
                             onError = { err ->
                                 selectedPost = previousPost
@@ -941,7 +960,7 @@ fun NotificationScreen(
                     },
                 ) {
                     Text(
-                        text = "Hapus",
+                        text = commonStrings.delete,
                         color = deleteRed,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Bold,
@@ -950,7 +969,7 @@ fun NotificationScreen(
             },
             dismissButton = {
                 TextButton(onClick = { postPendingDelete = null }) {
-                    Text("Batal", color = HomeText.copy(alpha = 0.8f), fontFamily = Poppins)
+                    Text(commonStrings.cancel, color = HomeText.copy(alpha = 0.8f), fontFamily = Poppins)
                 }
             },
         )
@@ -971,6 +990,7 @@ fun NotificationScreen(
                 if (reportSubmitting) return@ReportPostDialog
                 reportSubmitting = true
                 reportError = null
+                val activeLanguage = AppLanguageHolder.resolve(context)
                 submitPostReport(
                     post = targetPost,
                     reason = reason,
@@ -979,15 +999,17 @@ fun NotificationScreen(
                         reportSubmitting = false
                         postPendingReport = null
                         reportError = null
+                        val activeStrings = AppStringsProvider.get(context)
                         reportFeedback = ReportSubmittedFeedback(
                             reportedUsername = targetPost.authorName,
-                            reportCategory = reason.label,
+                            reportCategory = reason.localizedLabel(activeStrings),
                         )
                     },
                     onError = { err ->
                         reportSubmitting = false
                         reportError = err
                     },
+                    language = activeLanguage,
                 )
             },
         )
@@ -1004,9 +1026,9 @@ fun NotificationScreen(
     notice?.let { message ->
         AlertDialog(
             onDismissRequest = { notice = null },
-            title = { Text("Informasi") },
+            title = { Text(commonStrings.information) },
             text = { Text(message) },
-            confirmButton = { TextButton(onClick = { notice = null }) { Text("Mengerti") } },
+            confirmButton = { TextButton(onClick = { notice = null }) { Text(commonStrings.gotIt) } },
         )
     }
 
@@ -1030,6 +1052,9 @@ private fun NotificationRow(
     onAvatarClick: () -> Unit,
     onClick: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
+    val notifStrings = strings.notification
+    val feedStrings = strings.feed
     val isSystemNotice = item.type == NotificationType.WARNING ||
         item.type == NotificationType.REPORT_SENT
     val badgeIcon = when (item.type) {
@@ -1071,7 +1096,7 @@ private fun NotificationRow(
                     .size(44.dp)
                     .clickable(
                         role = Role.Button,
-                        onClickLabel = "Buka profil $actorName",
+                        onClickLabel = feedStrings.openProfileClickLabel(actorName),
                         onClick = onAvatarClick,
                     ),
             ) {
@@ -1116,7 +1141,7 @@ private fun NotificationRow(
                                         fontSize = 14.sp,
                                     ),
                                 ) {
-                                    append(item.title.ifBlank { "Peringatan Admin" })
+                                    append(item.title.ifBlank { notifStrings.warningDefaultTitle })
                                 }
                             }
                             NotificationType.REPORT_SENT -> {
@@ -1127,7 +1152,7 @@ private fun NotificationRow(
                                         fontSize = 14.sp,
                                     ),
                                 ) {
-                                    append(item.title.ifBlank { "Laporan Berhasil Dikirim" })
+                                    append(item.title.ifBlank { notifStrings.reportSentTitle })
                                 }
                             }
                             else -> {
@@ -1148,7 +1173,7 @@ private fun NotificationRow(
                                     ),
                                 ) {
                                     append(" ")
-                                    append(item.type.message)
+                                    append(item.type.localizedMessage(strings))
                                 }
                             }
                         }
@@ -1195,14 +1220,14 @@ private fun NotificationRow(
                     if (isPreviewMode) {
                         Icon(
                             imageVector = Icons.Rounded.Image,
-                            contentDescription = "Preview foto postingan",
+                            contentDescription = notifStrings.postPhotoPreviewDesc,
                             tint = NotifMutedText,
                             modifier = Modifier.size(20.dp),
                         )
                     } else {
                         AsyncImage(
                             model = cleanThumbnail,
-                            contentDescription = "Foto postingan",
+                            contentDescription = notifStrings.postPhotoDesc,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
                         )
@@ -1217,18 +1242,26 @@ private fun NotificationRow(
     }
 }
 
-@Preview(showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Notifikasi (ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun NotifikasiPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         NotificationScreen(onBack = {})
     }
 }
 
-@Preview(showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Notifications (EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun NotificationScreenEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        NotificationScreen(onBack = {})
+    }
+}
+
+@Preview(name = "Detail Postingan Ditandai (ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun PostinganDitandaiPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         NotificationScreen(
             onBack = {},
             initialSelectedPostId = "post-tagged",
@@ -1236,10 +1269,10 @@ private fun PostinganDitandaiPreview() {
     }
 }
 
-@Preview(showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Detail Postingan Disukai (ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun PostinganDisukaiPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         NotificationScreen(
             onBack = {},
             initialSelectedPostId = "post-liked",

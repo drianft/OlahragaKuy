@@ -2,13 +2,22 @@ package com.example.olahragakuy.pages.posts
 
 import androidx.compose.runtime.mutableStateMapOf
 import com.example.olahragakuy.pages.profile.admin.recordReportSubmittedNotification
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStrings
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.feed
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 
 const val MAX_POST_REPORT_DETAIL_LENGTH = 300
 
-/** Pilihan alasan pelaporan postingan yang selaras dengan nilai komunitas OlahragaKuy. */
+/**
+ * Pilihan alasan pelaporan postingan yang selaras dengan nilai komunitas OlahragaKuy.
+ * Properti [label] adalah nilai kanonis yang ditulis ke `reports.reportCategory` di Firestore;
+ * gunakan [localizedLabel] untuk merender teks tampilan UI sesuai bahasa aktif.
+ */
 enum class PostReportReason(val label: String) {
     SPAM("Spam atau promosi berlebihan"),
     HARASSMENT("Perundungan, ejekan, atau bahasa kasar"),
@@ -17,6 +26,17 @@ enum class PostReportReason(val label: String) {
     PRIVACY("Membagikan privasi atau lokasi tanpa izin"),
     INAPPROPRIATE("Konten tidak pantas"),
     OTHER("Lainnya"),
+}
+
+/** Mengembalikan label tampilan UI alasan laporan sesuai [strings] tanpa mengubah [PostReportReason.label]. */
+fun PostReportReason.localizedLabel(strings: AppStrings): String = when (this) {
+    PostReportReason.SPAM -> strings.feed.reportReasonSpam
+    PostReportReason.HARASSMENT -> strings.feed.reportReasonHarassment
+    PostReportReason.BODY_SHAMING -> strings.feed.reportReasonBodyShaming
+    PostReportReason.MISINFORMATION -> strings.feed.reportReasonMisinformation
+    PostReportReason.PRIVACY -> strings.feed.reportReasonPrivacy
+    PostReportReason.INAPPROPRIATE -> strings.feed.reportReasonInappropriate
+    PostReportReason.OTHER -> strings.feed.reportReasonOther
 }
 
 /** State lokal sesi aktif untuk menandai postingan yang sudah dilaporkan pengguna. */
@@ -39,18 +59,20 @@ fun validatePostReportInput(
     reporterId: String?,
     reason: PostReportReason?,
     detail: String,
+    language: AppLanguage = AppLanguage.ID,
 ): String? {
+    val feed = AppStringsProvider.get(language).feed
     val uid = reporterId?.trim().orEmpty()
-    if (uid.isEmpty()) return "Silakan masuk untuk melaporkan postingan."
-    if (post.id.trim().isEmpty()) return "Postingan tidak valid untuk dilaporkan."
-    if (isOwnPost(post, uid)) return "Kamu tidak dapat melaporkan postingan milik sendiri."
-    if (reason == null) return "Pilih alasan pelaporan terlebih dahulu."
+    if (uid.isEmpty()) return feed.reportErrorSignInRequired
+    if (post.id.trim().isEmpty()) return feed.reportErrorInvalidPost
+    if (isOwnPost(post, uid)) return feed.reportErrorOwnPost
+    if (reason == null) return feed.reportErrorSelectReason
     val trimmedDetail = detail.trim()
     if (reason == PostReportReason.OTHER && trimmedDetail.isEmpty()) {
-        return "Mohon jelaskan singkat alasan pelaporan."
+        return feed.reportErrorOtherDetailRequired
     }
     if (trimmedDetail.length > MAX_POST_REPORT_DETAIL_LENGTH) {
-        return "Catatan tambahan maksimal $MAX_POST_REPORT_DETAIL_LENGTH karakter."
+        return feed.reportErrorDetailTooLong(MAX_POST_REPORT_DETAIL_LENGTH)
     }
     return null
 }
@@ -113,20 +135,23 @@ fun submitPostReport(
     detail: String,
     onSuccess: (String) -> Unit,
     onError: (String) -> Unit,
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
 ) {
+    val feed = AppStringsProvider.get(language).feed
     val user = currentUserOrNull()
     val validationError = validatePostReportInput(
         post = post,
         reporterId = user?.uid,
         reason = reason,
         detail = detail,
+        language = language,
     )
     if (validationError != null) {
         onError(validationError)
         return
     }
     if (post.id in LocalReportedPostIds) {
-        onError("Kamu sudah melaporkan postingan ini sebelumnya.")
+        onError(feed.reportErrorAlreadyReported)
         return
     }
 
@@ -157,7 +182,7 @@ fun submitPostReport(
                 postId = post.id,
                 reportCategory = reason.label,
             )
-            onSuccess("Laporan berhasil dikirim. Terima kasih telah membantu menjaga komunitas OlahragaKuy tetap positif.")
+            onSuccess(feed.reportSuccessMessage)
         }
         .addOnFailureListener { error ->
             val isPermissionDenied = (error as? FirebaseFirestoreException)?.code ==
@@ -165,9 +190,9 @@ fun submitPostReport(
                 error.message?.contains("PERMISSION_DENIED", ignoreCase = true) == true
             if (isPermissionDenied) {
                 LocalReportedPostIds[post.id] = reason
-                onSuccess("Terima kasih, laporan untuk postingan ini telah dicatat.")
+                onSuccess(feed.reportRecordedFallbackMessage)
             } else {
-                onError(error.localizedMessage ?: "Gagal mengirim laporan. Silakan coba lagi.")
+                onError(error.localizedMessage ?: feed.reportErrorSubmitFailed)
             }
         }
 }

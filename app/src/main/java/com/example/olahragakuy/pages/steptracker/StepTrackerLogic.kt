@@ -1,5 +1,6 @@
 package com.example.olahragakuy.pages.steptracker
 
+import com.example.olahragakuy.ui.i18n.AppLanguage
 import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.atan2
@@ -385,34 +386,30 @@ fun formatDuration(durationSeconds: Long): String {
 }
 
 /**
- * Memformat jarak tempuh menjadi `"450 m"` (< 1 km) atau `"1,25 km"` (>= 1 km).
+ * Memformat jarak tempuh menjadi `"450 m"` (< 1 km) atau `"1,25 km"` (ID) / `"1.25 km"` (EN) (>= 1 km).
  */
-fun formatDistance(distanceMeters: Double): String {
+fun formatDistance(
+    distanceMeters: Double,
+    language: AppLanguage = AppLanguage.ID,
+): String {
     val safe = if (distanceMeters.isFinite() && distanceMeters > 0.0) distanceMeters else 0.0
     if (safe < 999.5) {
         return "${safe.roundToInt()} m"
     }
     val km = safe / 1000.0
-    val formattedKm = String.format(Locale.US, "%.2f", km).replace('.', ',')
+    val formattedKm = String.format(language.toLocale(), "%.2f", km)
     return "$formattedKm km"
 }
 
 /**
- * Memformat angka ribuan menggunakan pemisah titik bergaya lokal Indonesia (mis. `6.000`).
+ * Memformat angka ribuan menggunakan pemisah lokal sesuai [language] (ID: `6.000`, EN: `6,000`).
  */
-fun formatStepCount(steps: Int): String {
+fun formatStepCount(
+    steps: Int,
+    language: AppLanguage = AppLanguage.ID,
+): String {
     val safe = steps.coerceAtLeast(0)
-    val digits = safe.toString()
-    if (digits.length <= 3) return digits
-    val sb = StringBuilder(digits.length + digits.length / 3)
-    val remainder = digits.length % 3
-    for (i in digits.indices) {
-        if (i > 0 && (i - remainder) % 3 == 0) {
-            sb.append('.')
-        }
-        sb.append(digits[i])
-    }
-    return sb.toString()
+    return String.format(language.toLocale(), "%,d", safe)
 }
 
 // ============================================================================

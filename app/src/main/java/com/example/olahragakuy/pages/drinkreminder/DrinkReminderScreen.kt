@@ -66,6 +66,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,6 +91,11 @@ import androidx.compose.ui.unit.sp
 import com.example.olahragakuy.ui.components.KuyPrimaryButton
 import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.components.KuyTextField
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.common
+import com.example.olahragakuy.ui.i18n.drinkReminder
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -128,15 +134,20 @@ fun DrinkReminderScreen(
 ) {
     val isPreview = LocalInspectionMode.current
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
+    val drinkStrings = strings.drinkReminder
+    val latestLanguage by rememberUpdatedState(language)
 
     var uiState by remember {
         mutableStateOf(
             if (isPreview) {
-                previewFilledState()
+                previewFilledState(language)
             } else {
                 buildDrinkReminderUiState(
                     progress = DrinkReminderStorage.loadHydrationProgress(context),
                     alarms = DrinkReminderStorage.loadAlarms(context),
+                    language = language,
                 )
             },
         )
@@ -156,6 +167,7 @@ fun DrinkReminderScreen(
                 progress = DrinkReminderStorage.loadHydrationProgress(context),
                 alarms = DrinkReminderStorage.loadAlarms(context),
                 now = LocalDateTime.now(),
+                language = latestLanguage,
             )
         }
     }
@@ -186,10 +198,16 @@ fun DrinkReminderScreen(
     if (!isPreview) {
         // Sinkronisasi real-time jika progres atau status alarm diubah dari panel notifikasi / receiver.
         DisposableEffect(context) {
+            DrinkReminderScheduler.ensureLanguageListenerRegistered()
             val unregister = DrinkReminderStorage.registerOnChangeListener(context) {
                 refreshState()
             }
             onDispose { unregister() }
+        }
+
+        // Segarkan teks countdown & state segera ketika bahasa aplikasi berubah.
+        LaunchedEffect(language) {
+            refreshState()
         }
 
         // Perbarui hitung mundur alarm terdekat dan deteksi pergantian hari (00:00) secara berkala.
@@ -227,11 +245,16 @@ fun DrinkReminderScreen(
                         uiState = buildDrinkReminderUiState(
                             progress = DrinkReminderStorage.loadHydrationProgress(context),
                             alarms = updatedAlarms,
+                            language = language,
                         )
                         requestNotificationPermissionIfNeeded()
                     } else {
                         val nextAlarms = uiState.alarms.filterNot { it.id == savedAlarm.id } + savedAlarm
-                        uiState = buildDrinkReminderUiState(uiState.progress, nextAlarms)
+                        uiState = buildDrinkReminderUiState(
+                            progress = uiState.progress,
+                            alarms = nextAlarms,
+                            language = language,
+                        )
                     }
                 },
                 onCompleted = {
@@ -249,7 +272,11 @@ fun DrinkReminderScreen(
                 onAddWater = {
                     if (!isPreview) {
                         val updated = DrinkReminderStorage.addWaterIntake(context, DEFAULT_DRINK_STEP_ML)
-                        uiState = buildDrinkReminderUiState(updated, uiState.alarms)
+                        uiState = buildDrinkReminderUiState(
+                            progress = updated,
+                            alarms = uiState.alarms,
+                            language = language,
+                        )
                     } else {
                         val updated = uiState.progress.copy(
                             consumedMl = uiState.progress.consumedMl + DEFAULT_DRINK_STEP_ML,
@@ -260,7 +287,11 @@ fun DrinkReminderScreen(
                 onUndoWater = {
                     if (!isPreview) {
                         val updated = DrinkReminderStorage.addWaterIntake(context, -DEFAULT_DRINK_STEP_ML)
-                        uiState = buildDrinkReminderUiState(updated, uiState.alarms)
+                        uiState = buildDrinkReminderUiState(
+                            progress = updated,
+                            alarms = uiState.alarms,
+                            language = language,
+                        )
                     } else {
                         val updated = uiState.progress.copy(
                             consumedMl = (uiState.progress.consumedMl - DEFAULT_DRINK_STEP_ML).coerceAtLeast(0),
@@ -287,12 +318,17 @@ fun DrinkReminderScreen(
                         uiState = buildDrinkReminderUiState(
                             progress = DrinkReminderStorage.loadHydrationProgress(context),
                             alarms = updatedAlarms,
+                            language = language,
                         )
                     } else {
                         val updatedAlarms = uiState.alarms.map {
                             if (it.id == alarm.id) it.copy(isEnabled = enabled) else it
                         }
-                        uiState = buildDrinkReminderUiState(uiState.progress, updatedAlarms)
+                        uiState = buildDrinkReminderUiState(
+                            progress = uiState.progress,
+                            alarms = updatedAlarms,
+                            language = language,
+                        )
                     }
                 },
                 onDeleteAlarmClick = { alarmPendingDelete = it },
@@ -307,7 +343,11 @@ fun DrinkReminderScreen(
             onSaveTarget = { newTargetMl ->
                 if (!isPreview) {
                     val updated = DrinkReminderStorage.updateDailyTarget(context, newTargetMl)
-                    uiState = buildDrinkReminderUiState(updated, uiState.alarms)
+                    uiState = buildDrinkReminderUiState(
+                        progress = updated,
+                        alarms = uiState.alarms,
+                        language = language,
+                    )
                 } else {
                     uiState = uiState.copy(
                         progress = uiState.progress.copy(targetMl = newTargetMl),
@@ -319,6 +359,8 @@ fun DrinkReminderScreen(
     }
 
     alarmPendingDelete?.let { alarm ->
+        val displayLabel = resolveDisplayAlarmLabel(alarm.label, language)
+        val scheduleSummary = formatAlarmScheduleSummary(alarm, language)
         AlertDialog(
             onDismissRequest = { alarmPendingDelete = null },
             containerColor = CardSurface,
@@ -326,7 +368,7 @@ fun DrinkReminderScreen(
             textContentColor = HomeText,
             title = {
                 Text(
-                    text = "Hapus Alarm?",
+                    text = drinkStrings.deleteAlarmDialogTitle,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
                     fontSize = 17.sp,
@@ -334,7 +376,7 @@ fun DrinkReminderScreen(
             },
             text = {
                 Text(
-                    text = "Pengingat \"${alarm.label}\" (${formatAlarmScheduleSummary(alarm)}) akan dihapus dan tidak lagi berbunyi.",
+                    text = drinkStrings.formatDeleteAlarmDialogMessage(displayLabel, scheduleSummary),
                     fontFamily = Poppins,
                     fontSize = 13.sp,
                     color = HomeText.copy(alpha = 0.85f),
@@ -349,16 +391,21 @@ fun DrinkReminderScreen(
                             uiState = buildDrinkReminderUiState(
                                 progress = DrinkReminderStorage.loadHydrationProgress(context),
                                 alarms = updatedAlarms,
+                                language = language,
                             )
                         } else {
                             val updatedAlarms = uiState.alarms.filterNot { it.id == alarm.id }
-                            uiState = buildDrinkReminderUiState(uiState.progress, updatedAlarms)
+                            uiState = buildDrinkReminderUiState(
+                                progress = uiState.progress,
+                                alarms = updatedAlarms,
+                                language = language,
+                            )
                         }
                         alarmPendingDelete = null
                     },
                 ) {
                     Text(
-                        text = "Hapus",
+                        text = strings.common.delete,
                         color = KuyError,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.SemiBold,
@@ -368,7 +415,7 @@ fun DrinkReminderScreen(
             dismissButton = {
                 TextButton(onClick = { alarmPendingDelete = null }) {
                     Text(
-                        text = "Batal",
+                        text = strings.common.cancel,
                         color = HomeText.copy(alpha = 0.8f),
                         fontFamily = Poppins,
                     )
@@ -393,7 +440,11 @@ private fun DrinkReminderMainContent(
     onDeleteAlarmClick: (DrinkAlarm) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
+    val drinkStrings = strings.drinkReminder
     val activeAlarmCount = uiState.alarms.count { it.isEnabled }
+    val localizedCountdownText = formatCountdownText(uiState.nextAlarmInfo, language)
 
     Scaffold(
         modifier = modifier,
@@ -414,7 +465,7 @@ private fun DrinkReminderMainContent(
                         .padding(horizontal = 20.dp, vertical = 14.dp),
                 ) {
                     KuyPrimaryButton(
-                        text = "+ Tambah Alarm",
+                        text = drinkStrings.addAlarmButton,
                         enabled = true,
                         onClick = onAddAlarmClick,
                     )
@@ -440,7 +491,7 @@ private fun DrinkReminderMainContent(
             item(key = "hydration_card") {
                 HydrationSummaryCard(
                     progress = uiState.progress,
-                    countdownText = uiState.countdownText,
+                    countdownText = localizedCountdownText,
                     hasActiveAlarm = uiState.nextAlarmInfo != null,
                     onAddWater = onAddWater,
                     onUndoWater = onUndoWater,
@@ -457,7 +508,7 @@ private fun DrinkReminderMainContent(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "Alarm minum anda",
+                        text = drinkStrings.yourAlarmsSectionTitle,
                         color = HomeText,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Bold,
@@ -470,7 +521,7 @@ private fun DrinkReminderMainContent(
                             border = BorderStroke(1.dp, CardBorder),
                         ) {
                             Text(
-                                text = "$activeAlarmCount aktif",
+                                text = drinkStrings.formatActiveAlarmsCount(activeAlarmCount),
                                 color = if (activeAlarmCount > 0) WaterLight else HomeText.copy(alpha = 0.6f),
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.Medium,
@@ -512,8 +563,9 @@ private fun DrinkReminderTopBar(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val drinkStrings = LocalAppStrings.current.drinkReminder
     KuySubScreenTopBar(
-        title = "Pengingat Minum",
+        title = drinkStrings.screenTitle,
         onBackClick = onBack,
         modifier = modifier,
         containerColor = HomeNavy,
@@ -526,6 +578,7 @@ private fun NotificationPermissionBanner(
     onAllowClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val drinkStrings = LocalAppStrings.current.drinkReminder
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
@@ -547,14 +600,14 @@ private fun NotificationPermissionBanner(
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Izin notifikasi belum aktif",
+                    text = drinkStrings.notificationPermissionTitle,
                     color = HomeText,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 13.sp,
                 )
                 Text(
-                    text = "Aktifkan agar pengingat minum bisa muncul tepat waktu.",
+                    text = drinkStrings.notificationPermissionMessage,
                     color = HomeText.copy(alpha = 0.72f),
                     fontFamily = Poppins,
                     fontSize = 11.sp,
@@ -563,7 +616,7 @@ private fun NotificationPermissionBanner(
             }
             TextButton(onClick = onAllowClick) {
                 Text(
-                    text = "Izinkan",
+                    text = drinkStrings.allowPermissionButton,
                     color = HomeOrange,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
@@ -584,6 +637,8 @@ private fun HydrationSummaryCard(
     onEditTargetClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val drinkStrings = LocalAppStrings.current.drinkReminder
+    val language = LocalAppLanguage.current
     val fraction = calculateHydrationFraction(progress.consumedMl, progress.targetMl)
     val percent = calculateHydrationPercent(progress.consumedMl, progress.targetMl)
     val animatedFraction by animateFloatAsState(
@@ -613,7 +668,7 @@ private fun HydrationSummaryCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = "Progres Hidrasi Hari Ini",
+                    text = drinkStrings.todayHydrationTitle,
                     color = HomeText,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
@@ -631,7 +686,9 @@ private fun HydrationSummaryCard(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Text(
-                            text = "Target ${formatVolumeMl(progress.targetMl)} ml",
+                            text = drinkStrings.formatTargetBadge(
+                                formatVolumeMl(progress.targetMl, language),
+                            ),
                             color = WaterLight,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.Medium,
@@ -639,7 +696,7 @@ private fun HydrationSummaryCard(
                         )
                         Icon(
                             imageVector = Icons.Rounded.Edit,
-                            contentDescription = "Ubah target harian",
+                            contentDescription = drinkStrings.editDailyTargetContentDescription,
                             tint = WaterLight,
                             modifier = Modifier.size(13.dp),
                         )
@@ -651,7 +708,11 @@ private fun HydrationSummaryCard(
             AnimatedWaterCircle(
                 fillFraction = animatedFraction,
                 percent = percent,
-                progressText = formatHydrationProgressText(progress.consumedMl, progress.targetMl),
+                progressText = formatHydrationProgressText(
+                    consumedMl = progress.consumedMl,
+                    targetMl = progress.targetMl,
+                    language = language,
+                ),
                 modifier = Modifier.size(172.dp),
             )
 
@@ -702,9 +763,14 @@ private fun HydrationSummaryCard(
                 ) {
                     Text(
                         text = if (progress.consumedMl >= progress.targetMl) {
-                            "Target harian tercapai!"
+                            drinkStrings.dailyTargetReachedText
                         } else {
-                            "Sisa ${formatVolumeMl((progress.targetMl - progress.consumedMl).coerceAtLeast(0))} ml lagi"
+                            drinkStrings.formatRemainingVolume(
+                                formatVolumeMl(
+                                    (progress.targetMl - progress.consumedMl).coerceAtLeast(0),
+                                    language,
+                                ),
+                            )
                         },
                         color = HomeText.copy(alpha = 0.76f),
                         fontFamily = Poppins,
@@ -762,12 +828,14 @@ private fun HydrationSummaryCard(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Remove,
-                        contentDescription = "Kurangi $DEFAULT_DRINK_STEP_ML ml",
+                        contentDescription = drinkStrings.formatDecreaseDrinkContentDescription(
+                            DEFAULT_DRINK_STEP_ML,
+                        ),
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        text = "$DEFAULT_DRINK_STEP_ML ml",
+                        text = drinkStrings.formatDrinkStepLabel(DEFAULT_DRINK_STEP_ML),
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Medium,
                         fontSize = 12.sp,
@@ -792,7 +860,7 @@ private fun HydrationSummaryCard(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "Minum (+$DEFAULT_DRINK_STEP_ML ml)",
+                        text = drinkStrings.formatDrinkActionButton(DEFAULT_DRINK_STEP_ML),
                         fontFamily = Poppins,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 13.sp,
@@ -953,11 +1021,11 @@ private fun DrinkAlarmItemCard(
     onDeleteClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
+    val drinkStrings = strings.drinkReminder
     val contentAlpha = if (alarm.isEnabled) 1f else 0.58f
-    val modeBadgeText = when (alarm.scheduleMode) {
-        DrinkScheduleMode.INTERVAL -> "Interval"
-        DrinkScheduleMode.SPECIFIC_TIME -> "Jam Tertentu"
-    }
+    val modeBadgeText = alarm.scheduleMode.localizedLabel(strings)
 
     Surface(
         modifier = modifier
@@ -997,7 +1065,7 @@ private fun DrinkAlarmItemCard(
                 }
 
                 Text(
-                    text = formatAlarmScheduleSummary(alarm),
+                    text = formatAlarmScheduleSummary(alarm, language),
                     color = HomeText.copy(alpha = contentAlpha),
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
@@ -1006,7 +1074,7 @@ private fun DrinkAlarmItemCard(
                 )
 
                 Text(
-                    text = alarm.label.ifBlank { DEFAULT_ALARM_LABEL },
+                    text = resolveDisplayAlarmLabel(alarm.label, language),
                     color = HomeText.copy(alpha = contentAlpha * 0.78f),
                     fontFamily = Poppins,
                     fontSize = 12.sp,
@@ -1036,7 +1104,7 @@ private fun DrinkAlarmItemCard(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = "Hapus alarm",
+                        contentDescription = drinkStrings.deleteAlarmContentDescription,
                         tint = HomeText.copy(alpha = 0.65f),
                         modifier = Modifier.size(20.dp),
                     )
@@ -1048,6 +1116,7 @@ private fun DrinkAlarmItemCard(
 
 @Composable
 private fun EmptyAlarmsCard(modifier: Modifier = Modifier) {
+    val drinkStrings = LocalAppStrings.current.drinkReminder
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -1076,7 +1145,7 @@ private fun EmptyAlarmsCard(modifier: Modifier = Modifier) {
                 )
             }
             Text(
-                text = "Belum ada alarm minum",
+                text = drinkStrings.emptyAlarmsTitle,
                 color = HomeText,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.SemiBold,
@@ -1084,7 +1153,7 @@ private fun EmptyAlarmsCard(modifier: Modifier = Modifier) {
                 textAlign = TextAlign.Center,
             )
             Text(
-                text = "Tambahkan pengingat pertama dengan mode Interval atau Jam Tertentu agar tubuh tetap terhidrasi.",
+                text = drinkStrings.emptyAlarmsDescription,
                 color = HomeText.copy(alpha = 0.7f),
                 fontFamily = Poppins,
                 fontSize = 12.sp,
@@ -1101,14 +1170,21 @@ private fun EditDailyTargetDialog(
     onDismiss: () -> Unit,
     onSaveTarget: (Int) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
+    val drinkStrings = strings.drinkReminder
     var inputText by remember(currentTargetMl) { mutableStateOf(currentTargetMl.toString()) }
     val presets = listOf(1500, 2000, 2500, 3000)
     val parsedValue = inputText.toIntOrNull()
     val errorText = when {
-        inputText.isBlank() -> "Masukkan target minum harian"
-        parsedValue == null -> "Gunakan angka saja"
-        parsedValue < MIN_DAILY_TARGET_ML -> "Minimal ${formatVolumeMl(MIN_DAILY_TARGET_ML)} ml"
-        parsedValue > MAX_DAILY_TARGET_ML -> "Maksimal ${formatVolumeMl(MAX_DAILY_TARGET_ML)} ml"
+        inputText.isBlank() -> drinkStrings.dailyTargetErrorEmpty
+        parsedValue == null -> drinkStrings.dailyTargetErrorDigitsOnly
+        parsedValue < MIN_DAILY_TARGET_ML -> drinkStrings.formatDailyTargetErrorMin(
+            formatVolumeMl(MIN_DAILY_TARGET_ML, language),
+        )
+        parsedValue > MAX_DAILY_TARGET_ML -> drinkStrings.formatDailyTargetErrorMax(
+            formatVolumeMl(MAX_DAILY_TARGET_ML, language),
+        )
         else -> null
     }
 
@@ -1119,7 +1195,7 @@ private fun EditDailyTargetDialog(
         textContentColor = HomeText,
         title = {
             Text(
-                text = "Target Minum Harian",
+                text = drinkStrings.dailyTargetDialogTitle,
                 fontFamily = Poppins,
                 fontWeight = FontWeight.Bold,
                 fontSize = 17.sp,
@@ -1128,7 +1204,7 @@ private fun EditDailyTargetDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Pilih preset cepat atau masukkan target harian anda (ml):",
+                    text = drinkStrings.dailyTargetDialogPrompt,
                     color = HomeText.copy(alpha = 0.78f),
                     fontFamily = Poppins,
                     fontSize = 12.sp,
@@ -1157,7 +1233,7 @@ private fun EditDailyTargetDialog(
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Text(
-                                            text = "${formatVolumeMl(presetMl)} ml",
+                                            text = formatWaterMl(presetMl, language),
                                             color = if (selected) Color.White else HomeText,
                                             fontFamily = Poppins,
                                             fontWeight = FontWeight.SemiBold,
@@ -1175,7 +1251,7 @@ private fun EditDailyTargetDialog(
                     onValueChange = { raw ->
                         inputText = raw.filter { it.isDigit() }.take(5)
                     },
-                    label = "Target custom (ml)",
+                    label = drinkStrings.dailyTargetCustomInputLabel,
                     errorMessage = errorText,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
@@ -1196,7 +1272,7 @@ private fun EditDailyTargetDialog(
                 onClick = { parsedValue?.let(onSaveTarget) },
             ) {
                 Text(
-                    text = "Simpan",
+                    text = strings.common.save,
                     color = if (errorText == null) HomeOrange else HomeText.copy(alpha = 0.4f),
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
@@ -1206,7 +1282,7 @@ private fun EditDailyTargetDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) {
                 Text(
-                    text = "Batal",
+                    text = strings.common.cancel,
                     color = HomeText.copy(alpha = 0.78f),
                     fontFamily = Poppins,
                 )
@@ -1215,11 +1291,11 @@ private fun EditDailyTargetDialog(
     )
 }
 
-private fun previewFilledState(): DrinkReminderUiState {
+private fun previewFilledState(language: AppLanguage = AppLanguage.ID): DrinkReminderUiState {
     val sampleAlarms = listOf(
         DrinkAlarm(
             id = "preview-1",
-            label = "Waktunya Minum Air!",
+            label = DEFAULT_ALARM_LABEL,
             scheduleMode = DrinkScheduleMode.INTERVAL,
             intervalMinutes = 30,
             activeStartHour = 7,
@@ -1231,7 +1307,11 @@ private fun previewFilledState(): DrinkReminderUiState {
         ),
         DrinkAlarm(
             id = "preview-2",
-            label = "Minum setelah latihan pagi",
+            label = if (language == AppLanguage.EN) {
+                "Drink after morning workout"
+            } else {
+                "Minum setelah latihan pagi"
+            },
             scheduleMode = DrinkScheduleMode.SPECIFIC_TIME,
             specificHour = 8,
             specificMinute = 0,
@@ -1240,7 +1320,7 @@ private fun previewFilledState(): DrinkReminderUiState {
         ),
         DrinkAlarm(
             id = "preview-3",
-            label = "Hidrasi sore",
+            label = if (language == AppLanguage.EN) "Afternoon hydration" else "Hidrasi sore",
             scheduleMode = DrinkScheduleMode.SPECIFIC_TIME,
             specificHour = 16,
             specificMinute = 30,
@@ -1249,6 +1329,11 @@ private fun previewFilledState(): DrinkReminderUiState {
             isEnabled = false,
         ),
     )
+    val nextAlarm = NextAlarmInfo(
+        alarm = sampleAlarms.first(),
+        triggerAtMillis = 0L,
+        remainingMinutes = 25L,
+    )
     return DrinkReminderUiState(
         progress = HydrationProgress(
             consumedMl = 1250,
@@ -1256,21 +1341,17 @@ private fun previewFilledState(): DrinkReminderUiState {
             dateKey = "2026-11-23",
         ),
         alarms = sampleAlarms,
-        nextAlarmInfo = NextAlarmInfo(
-            alarm = sampleAlarms.first(),
-            triggerAtMillis = 0L,
-            remainingMinutes = 25L,
-        ),
-        countdownText = "Alarm selanjutnya dalam 00:25",
+        nextAlarmInfo = nextAlarm,
+        countdownText = formatCountdownText(nextAlarm, language),
     )
 }
 
-@Preview(name = "Pengingat Minum (Terisi)", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Pengingat Minum (Terisi - ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun DrinkReminderScreenFilledPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         DrinkReminderMainContent(
-            uiState = previewFilledState(),
+            uiState = previewFilledState(AppLanguage.ID),
             showNotificationPermissionBanner = false,
             onBack = {},
             onRequestNotificationPermission = {},
@@ -1285,16 +1366,61 @@ private fun DrinkReminderScreenFilledPreview() {
     }
 }
 
-@Preview(name = "Pengingat Minum (Kosong)", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Drink Reminder (Filled - EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun DrinkReminderScreenFilledEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        DrinkReminderMainContent(
+            uiState = previewFilledState(AppLanguage.EN),
+            showNotificationPermissionBanner = false,
+            onBack = {},
+            onRequestNotificationPermission = {},
+            onAddWater = {},
+            onUndoWater = {},
+            onEditTargetClick = {},
+            onAddAlarmClick = {},
+            onAlarmClick = {},
+            onToggleAlarm = { _, _ -> },
+            onDeleteAlarmClick = {},
+        )
+    }
+}
+
+@Preview(name = "Pengingat Minum (Kosong - ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun DrinkReminderScreenEmptyPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         DrinkReminderMainContent(
             uiState = DrinkReminderUiState(
                 progress = HydrationProgress(consumedMl = 0, targetMl = 2000, dateKey = "2026-11-23"),
                 alarms = emptyList(),
                 nextAlarmInfo = null,
-                countdownText = NO_ACTIVE_ALARM_TEXT,
+                countdownText = formatCountdownText(null, AppLanguage.ID),
+            ),
+            showNotificationPermissionBanner = true,
+            onBack = {},
+            onRequestNotificationPermission = {},
+            onAddWater = {},
+            onUndoWater = {},
+            onEditTargetClick = {},
+            onAddAlarmClick = {},
+            onAlarmClick = {},
+            onToggleAlarm = { _, _ -> },
+            onDeleteAlarmClick = {},
+        )
+    }
+}
+
+@Preview(name = "Drink Reminder (Empty - EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun DrinkReminderScreenEmptyEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        DrinkReminderMainContent(
+            uiState = DrinkReminderUiState(
+                progress = HydrationProgress(consumedMl = 0, targetMl = 2000, dateKey = "2026-11-23"),
+                alarms = emptyList(),
+                nextAlarmInfo = null,
+                countdownText = formatCountdownText(null, AppLanguage.EN),
             ),
             showNotificationPermissionBanner = true,
             onBack = {},

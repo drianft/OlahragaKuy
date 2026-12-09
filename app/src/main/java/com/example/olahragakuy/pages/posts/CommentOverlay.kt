@@ -60,6 +60,14 @@ import com.example.olahragakuy.pages.profile.user.normalizeUsername
 import com.example.olahragakuy.pages.profile.user.resolveSafeUsernameFallback
 import com.example.olahragakuy.ui.components.KuyBackIconButton
 import com.example.olahragakuy.ui.components.KuyUserAvatar
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.LocalAppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.common
+import com.example.olahragakuy.ui.i18n.feed
+import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -81,6 +89,7 @@ data class CommentData(
         rawDisplayName = name,
     ),
     val authorPhotoUrl: String = "",
+    val createdAtMillis: Long = 0L,
 )
 
 /**
@@ -132,6 +141,9 @@ fun CommentOverlay(
     val isPreview = LocalInspectionMode.current
     val refreshRegistry = LocalKuyRefresh.current
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
+    val feed = strings.feed
+    val common = strings.common
     val inputFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     var replyTarget by remember(postId) { mutableStateOf<CommentData?>(null) }
@@ -139,11 +151,13 @@ fun CommentOverlay(
     var firestoreComments by remember(postId) { mutableStateOf<List<CommentData>>(emptyList()) }
     var sending by remember(postId) { mutableStateOf(false) }
     var loading by remember(postId) { mutableStateOf(!isPreview) }
-    var loadError by remember(postId) { mutableStateOf<String?>(null) }
+    var hasLoadError by remember(postId) { mutableStateOf(false) }
     var sendError by remember(postId) { mutableStateOf<String?>(null) }
     var retry by remember(postId) { mutableIntStateOf(0) }
     val currentUser = remember(isPreview) { if (isPreview) null else currentUserOrNull() }
-    val fallbackUserName = remember(currentUser) { currentUser.resolveDisplayName("Pengguna") }
+    val fallbackUserName = remember(currentUser, strings) {
+        currentUser.resolveDisplayName(strings.commonDefaultUserName)
+    }
     var currentDisplayName by remember(fallbackUserName) { mutableStateOf(fallbackUserName) }
     var currentUsername by remember(currentUser, fallbackUserName) {
         mutableStateOf(
@@ -189,7 +203,7 @@ fun CommentOverlay(
             return@DisposableEffect onDispose {}
         }
         loading = true
-        loadError = null
+        hasLoadError = false
         val listener = FirebaseFirestore.getInstance()
             .collection("posts")
             .document(postId)
@@ -197,15 +211,18 @@ fun CommentOverlay(
             .orderBy("createdAt", Query.Direction.ASCENDING)
             .addRefreshableSnapshotListener(refreshRegistry) { snapshot, error ->
                 loading = false
-                loadError = if (error != null) "Komentar gagal dimuat. Coba lagi." else null
+                hasLoadError = error != null
                 if (snapshot != null && error == null) {
+                    val activeLanguage = AppLanguageHolder.resolve(context)
+                    val activeStrings = AppStringsProvider.get(activeLanguage)
+                    val defaultUser = activeStrings.commonDefaultUserName
                     val list = snapshot.documents.map { doc ->
                         val rawAuthorName = doc.getString("authorName")?.trim()?.takeIf { it.isNotEmpty() }
-                            ?: "Pengguna"
+                            ?: defaultUser
                         val authorDisplayName = doc.getString("authorDisplayName")
                             ?.let(::normalizeDisplayName)
                             ?.takeIf { it.isNotEmpty() }
-                            ?: normalizeDisplayName(rawAuthorName).ifEmpty { "Pengguna" }
+                            ?: normalizeDisplayName(rawAuthorName).ifEmpty { defaultUser }
                         val authorUsername = resolveSafeUsernameFallback(
                             rawUsername = doc.getString("authorUsername"),
                             rawDisplayName = authorDisplayName,
@@ -216,10 +233,11 @@ fun CommentOverlay(
                         val avatarIndex = Math.floorMod(avatarKey.hashCode(), AvatarColors.size)
                         val text = doc.getString("text") ?: ""
                         val timestamp = doc.getTimestamp("createdAt")?.toDate()
+                        val createdAtMillis = timestamp?.time ?: 0L
                         val timeStr = if (timestamp != null) {
-                            formatCompactPostTime(timestamp.time)
+                            formatCompactPostTime(timestamp.time, language = activeLanguage)
                         } else {
-                            "Baru"
+                            activeStrings.feed.timeJustNow
                         }
 
                         CommentData(
@@ -235,6 +253,7 @@ fun CommentOverlay(
                             authorDisplayName = authorDisplayName,
                             authorUsername = authorUsername,
                             authorPhotoUrl = doc.getString("authorPhotoUrl")?.trim().orEmpty(),
+                            createdAtMillis = createdAtMillis,
                         )
                     }
                     firestoreComments = list
@@ -278,13 +297,15 @@ fun CommentOverlay(
 
     val handleSendComment: (String) -> Unit = send@{ commentText ->
         if (isPreview) return@send
+        val activeStrings = AppStringsProvider.get(context)
+        val activeFeed = activeStrings.feed
         val user = FirebaseAuth.getInstance().currentUser
         if (user == null) {
-            sendError = "Silakan masuk kembali untuk mengirim komentar."
+            sendError = activeFeed.commentSignInRequired
             return@send
         }
         if (commentText.length > 2000) {
-            sendError = "Komentar maksimal 2000 karakter."
+            sendError = activeFeed.commentMaxLengthError(2000)
             return@send
         }
         if (commentText.isNotBlank() && !sending) {
@@ -292,7 +313,7 @@ fun CommentOverlay(
             sending = true
             sendError = null
             val safeDisplayName = normalizeDisplayName(currentDisplayName)
-                .ifEmpty { "Pengguna" }
+                .ifEmpty { activeStrings.commonDefaultUserName }
                 .take(DISPLAY_NAME_MAX_LENGTH)
             val safeUsername = normalizeUsername(currentUsername).takeIf(::isValidUsernameFormat)
             val commentMap = hashMapOf<String, Any>(
@@ -345,7 +366,7 @@ fun CommentOverlay(
                 }
                 .addOnFailureListener {
                     sending = false
-                    sendError = "Komentar gagal dikirim. Coba lagi."
+                    sendError = AppStringsProvider.get(context).feed.commentSendFailed
                 }
         }
     }
@@ -407,10 +428,10 @@ fun CommentOverlay(
                     ) {
                         KuyBackIconButton(
                             onClick = onDismiss,
-                            contentDescription = "Kembali",
+                            contentDescription = common.back,
                         )
                         Text(
-                            text = "Komentar",
+                            text = feed.commentTitle,
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
                             fontSize = 18.sp,
@@ -426,14 +447,14 @@ fun CommentOverlay(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         when {
-                            loading -> item { Text("Memuat komentar...", color = Color.White) }
-                            loadError != null -> item {
-                                androidx.compose.material3.TextButton(onClick = { retry++ }) {
-                                    Text("$loadError Ketuk untuk mencoba lagi.", color = Color.White)
+                            loading -> item { Text(feed.commentLoading, color = Color.White) }
+                            hasLoadError -> item {
+                                TextButton(onClick = { retry++ }) {
+                                    Text(feed.commentLoadErrorTapRetry, color = Color.White)
                                 }
                             }
                             displayComments.isEmpty() -> item {
-                                Text("Belum ada komentar. Jadilah yang pertama!", color = Color.White)
+                                Text(feed.commentEmpty, color = Color.White)
                             }
                         }
                         itemsIndexed(displayComments, key = { _, item -> item.first.id }) { _, row ->
@@ -454,12 +475,17 @@ fun CommentOverlay(
                                     val mention = comment.replyToAuthorName?.let { "@$it " }.orEmpty()
                                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, "${comment.name}: $mention${comment.text}\n\nDibagikan dari OlahragaKuy")
+                                        putExtra(
+                                            Intent.EXTRA_TEXT,
+                                            "${comment.name}: $mention${comment.text}\n\n${feed.commentShareFooter}",
+                                        )
                                     }
                                     try {
-                                        context.startActivity(Intent.createChooser(shareIntent, "Bagikan komentar"))
+                                        context.startActivity(
+                                            Intent.createChooser(shareIntent, feed.commentShareChooserTitle),
+                                        )
                                     } catch (_: ActivityNotFoundException) {
-                                        sendError = "Tidak ada aplikasi untuk membagikan komentar."
+                                        sendError = feed.commentNoShareAppError
                                     }
                                 },
                             )
@@ -474,8 +500,8 @@ fun CommentOverlay(
                                     Box(Modifier.width(24.dp).height(1.dp).background(Color(0xFF45484D)))
                                     Spacer(Modifier.width(12.dp))
                                     Text(
-                                        if (rootId in expandedThreads) "Sembunyikan balasan"
-                                        else "Lihat ${replyCounts[rootId]} balasan",
+                                        if (rootId in expandedThreads) feed.commentHideReplies
+                                        else feed.commentViewReplies(replyCounts[rootId] ?: 0),
                                         color = Color(0xFFA3A8B1),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -487,7 +513,7 @@ fun CommentOverlay(
 
                     sendError?.let { Text(it, color = Color.White, modifier = Modifier.padding(16.dp)) }
                     if (sending) {
-                        Text("Mengirim komentar...", color = Color.White, modifier = Modifier.padding(horizontal = 16.dp))
+                        Text(feed.commentSending, color = Color.White, modifier = Modifier.padding(horizontal = 16.dp))
                     }
 
                     replyTarget?.let { target ->
@@ -495,9 +521,13 @@ fun CommentOverlay(
                             Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("Membalas @${target.name}", color = Color(0xFFFFA183), modifier = Modifier.weight(1f))
+                            Text(
+                                text = feed.commentReplyingTo(target.name),
+                                color = Color(0xFFFFA183),
+                                modifier = Modifier.weight(1f),
+                            )
                             TextButton(enabled = !sending, onClick = { replyTarget = null }) {
-                                Text("Batal", color = Color.White)
+                                Text(common.cancel, color = Color.White)
                             }
                         }
                     }
@@ -528,7 +558,7 @@ fun CommentOverlay(
                                 Box(contentAlignment = Alignment.CenterStart) {
                                     if (newCommentText.isEmpty()) {
                                         Text(
-                                            "Apa yang anda pikirkan",
+                                            feed.commentInputPlaceholder,
                                             color = Color.White.copy(alpha = 0.6f),
                                             fontSize = 12.sp,
                                         )
@@ -549,7 +579,7 @@ fun CommentOverlay(
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_send),
-                                contentDescription = "Kirim Komentar",
+                                contentDescription = feed.commentSendDesc,
                                 tint = Color.Unspecified,
                                 modifier = Modifier.size(28.dp),
                             )
@@ -561,6 +591,8 @@ fun CommentOverlay(
     }
 }
 
+private enum class CommentLikeError { LOAD_FAILED, TOGGLE_FAILED }
+
 @Composable
 private fun CommentItem(
     comment: CommentData,
@@ -570,25 +602,31 @@ private fun CommentItem(
     onReply: () -> Unit,
     onShare: () -> Unit,
 ) {
-    val userId = FirebaseAuth.getInstance().currentUser?.uid
+    val isPreview = LocalInspectionMode.current
+    val feed = LocalAppStrings.current.feed
+    val userId = remember(isPreview) { if (isPreview) null else FirebaseAuth.getInstance().currentUser?.uid }
     var liked by remember(postId, comment.id, userId) { mutableStateOf(false) }
     var likeCount by remember(postId, comment.id) { mutableIntStateOf(0) }
     var likesReady by remember(postId, comment.id, userId) { mutableStateOf(false) }
     var liking by remember(postId, comment.id, userId) { mutableStateOf(false) }
-    var likeError by remember(postId, comment.id) { mutableStateOf<String?>(null) }
+    var likeError by remember(postId, comment.id) { mutableStateOf<CommentLikeError?>(null) }
     var retryLikes by remember(postId, comment.id) { mutableIntStateOf(0) }
     val refreshRegistry = LocalKuyRefresh.current
-    val likesRef = remember(postId, comment.id) {
-        FirebaseFirestore.getInstance().collection("posts").document(postId)
+    val likesRef = remember(isPreview, postId, comment.id) {
+        if (isPreview) null
+        else FirebaseFirestore.getInstance().collection("posts").document(postId)
             .collection("comments").document(comment.id).collection("likes")
     }
     DisposableEffect(likesRef, userId, retryLikes) {
+        if (likesRef == null) {
+            return@DisposableEffect onDispose {}
+        }
         likesReady = false
         likeError = null
         val listener = likesRef.addRefreshableSnapshotListener(refreshRegistry) { snapshot, error ->
             if (error != null) {
                 likesReady = false
-                likeError = "Suka gagal dimuat. Ketuk untuk mencoba lagi."
+                likeError = CommentLikeError.LOAD_FAILED
             } else if (snapshot != null) {
                 likeCount = snapshot.size()
                 liked = snapshot.documents.any { it.id == userId }
@@ -598,7 +636,7 @@ private fun CommentItem(
         onDispose { listener.remove() }
     }
     val toggleLike: () -> Unit = {
-        if (userId != null && likesReady && !liking) {
+        if (likesRef != null && userId != null && likesReady && !liking) {
             liking = true
             likeError = null
             val task = if (liked) likesRef.document(userId).delete()
@@ -606,9 +644,14 @@ private fun CommentItem(
             task.addOnSuccessListener { liking = false }
                 .addOnFailureListener {
                     liking = false
-                    likeError = "Gagal mengubah suka. Ketuk untuk mencoba lagi."
+                    likeError = CommentLikeError.TOGGLE_FAILED
                 }
         }
+    }
+    val likeErrorMessage = when (likeError) {
+        CommentLikeError.LOAD_FAILED -> feed.commentLikeLoadFailed
+        CommentLikeError.TOGGLE_FAILED -> feed.commentLikeToggleFailed
+        null -> null
     }
     CommentContent(
         comment = comment,
@@ -621,7 +664,7 @@ private fun CommentItem(
         onLike = toggleLike,
         onReply = onReply,
         onShare = onShare,
-        likeError = likeError,
+        likeError = likeErrorMessage,
         onRetryLikes = { retryLikes++ },
     )
 }
@@ -641,6 +684,24 @@ private fun CommentContent(
     likeError: String? = null,
     onRetryLikes: () -> Unit = {},
 ) {
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
+    val feed = strings.feed
+    val common = strings.common
+    val displayTime = remember(comment.createdAtMillis, comment.time, language) {
+        when {
+            comment.createdAtMillis > 0L -> formatCompactPostTime(
+                timestampMillis = comment.createdAtMillis,
+                language = language,
+            )
+            comment.time.isNotBlank() -> formatCompactPostTimeFromRawLabel(
+                rawLabel = comment.time,
+                language = language,
+            )
+            else -> ""
+        }
+    }
+
     Row(
         modifier = Modifier.fillMaxWidth()
             .padding(start = if (isReply) 48.dp else 0.dp, top = 10.dp, bottom = 4.dp),
@@ -687,9 +748,9 @@ private fun CommentContent(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                if (comment.time.isNotBlank()) {
+                if (displayTime.isNotBlank()) {
                     Text(
-                        text = "· ${comment.time}",
+                        text = "· $displayTime",
                         color = Color(0xFFE87A44),
                         fontSize = 11.sp,
                         maxLines = 1,
@@ -719,9 +780,9 @@ private fun CommentContent(
                 TextButton(
                     enabled = canReply && comment.authorId.isNotBlank(),
                     onClick = onReply, contentPadding = PaddingValues(end = 12.dp),
-                ) { Text("Balas", color = Color(0xFFA3A8B1), fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                ) { Text(feed.commentReplyButton, color = Color(0xFFA3A8B1), fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
                 TextButton(onClick = onShare, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                    Text("Bagikan", color = Color(0xFFA3A8B1), fontSize = 12.sp)
+                    Text(common.share, color = Color(0xFFA3A8B1), fontSize = 12.sp)
                 }
             }
             likeError?.let {
@@ -731,7 +792,7 @@ private fun CommentContent(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             IconButton(enabled = likeEnabled, onClick = onLike, modifier = Modifier.size(48.dp)) {
                 androidx.compose.foundation.Canvas(Modifier.size(20.dp).semantics {
-                    contentDescription = if (liked) "Batal suka" else "Suka komentar"
+                    contentDescription = if (liked) feed.commentUnlikeDesc else feed.commentLikeDesc
                 }) {
                     val path = androidx.compose.ui.graphics.Path().apply {
                         moveTo(size.width * .5f, size.height * .88f)
@@ -770,12 +831,38 @@ internal fun groupCommentThreads(comments: List<CommentData>): List<Pair<Comment
     }
 }
 
-@androidx.compose.ui.tooling.preview.Preview(showBackground = true, backgroundColor = 0xFF1B3B5F, widthDp = 393)
+@androidx.compose.ui.tooling.preview.Preview(
+    name = "Comment Thread (ID)",
+    showBackground = true,
+    backgroundColor = 0xFF1B3B5F,
+    widthDp = 393,
+)
 @Composable
 private fun CommentThreadPreview() {
-    Column(Modifier.background(Color(0xFF1B3B5F)).padding(16.dp)) {
-        CommentContent(CommentData(id = "1", authorId = "user", name = "rarokkaa", time = "1 hari", text = "Aku yang punya barang, beli yh guys", avatarText = "R"))
-        CommentContent(CommentData(id = "2", authorId = "user", replyToAuthorName = "rarokkaa", name = "rarokkaa", time = "1 hari", text = "free tas laptop dan mouse bluetooth ya", avatarText = "R"), isReply = true)
-        Text("—  Sembunyikan balasan", color = Color(0xFFA3A8B1), fontSize = 12.sp, modifier = Modifier.padding(start = 48.dp, top = 4.dp, bottom = 12.dp))
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        val feed = LocalAppStrings.current.feed
+        Column(Modifier.background(Color(0xFF1B3B5F)).padding(16.dp)) {
+            CommentContent(CommentData(id = "1", authorId = "user", name = "rarokkaa", time = "2 jam lalu", text = "Semangat lari paginya guys!", avatarText = "R"))
+            CommentContent(CommentData(id = "2", authorId = "user", replyToAuthorName = "rarokkaa", name = "rarokkaa", time = "Baru", text = "Besok ikut lagi yuk!", avatarText = "R"), isReply = true)
+            Text("—  ${feed.commentHideReplies}", color = Color(0xFFA3A8B1), fontSize = 12.sp, modifier = Modifier.padding(start = 48.dp, top = 4.dp, bottom = 12.dp))
+        }
+    }
+}
+
+@androidx.compose.ui.tooling.preview.Preview(
+    name = "Comment Thread (EN)",
+    showBackground = true,
+    backgroundColor = 0xFF1B3B5F,
+    widthDp = 393,
+)
+@Composable
+private fun CommentThreadEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        val feed = LocalAppStrings.current.feed
+        Column(Modifier.background(Color(0xFF1B3B5F)).padding(16.dp)) {
+            CommentContent(CommentData(id = "1", authorId = "user", name = "rarokkaa", time = "2 jam lalu", text = "Keep up the morning run, everyone!", avatarText = "R"))
+            CommentContent(CommentData(id = "2", authorId = "user", replyToAuthorName = "rarokkaa", name = "rarokkaa", time = "Baru", text = "Let's join again tomorrow!", avatarText = "R"), isReply = true)
+            Text("—  ${feed.commentHideReplies}", color = Color(0xFFA3A8B1), fontSize = 12.sp, modifier = Modifier.padding(start = 48.dp, top = 4.dp, bottom = 12.dp))
+        }
     }
 }

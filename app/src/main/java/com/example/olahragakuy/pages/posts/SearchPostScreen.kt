@@ -68,6 +68,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -98,6 +99,14 @@ import com.example.olahragakuy.ui.components.RegisterKuyRefresh
 import com.example.olahragakuy.ui.components.addRefreshableSnapshotListener
 import com.example.olahragakuy.ui.components.rememberHomeFeedScrollState
 import com.example.olahragakuy.ui.components.rememberKuyFrostedSurfaceColor
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStrings
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.common
+import com.example.olahragakuy.ui.i18n.feed
+import com.example.olahragakuy.ui.i18n.search
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -125,19 +134,27 @@ private val AccountAvatarPalette = listOf(
 private const val ExploreAccountLimit = 3
 private const val ExploreTextPostLimit = 3
 
-private const val LabelSearchPlaceholder = "Cari di OlahragaKuy"
-private const val LabelCancel = "Batal"
-private const val LabelSearchPromptHint = "Coba cari akun, topik, atau kata kunci"
-private const val LabelSectionAccounts = "Siapa yang diikuti"
-private const val LabelSectionTrendingText = "Sedang hangat"
-private const val LabelSectionPhotosForYou = "Postingan untukmu"
-private const val LabelShowMore = "Tampilkan lainnya"
-
 enum class SearchSubTab(val label: String) {
     SEMUA("Semua"),
     TEKS("Teks"),
     FOTO("Foto"),
     AKUN("Akun"),
+}
+
+/** Mengembalikan label tampilan terlokalisasi untuk [SearchSubTab] sesuai bahasa aktif. */
+fun SearchSubTab.localizedLabel(strings: AppStrings): String = when (this) {
+    SearchSubTab.SEMUA -> strings.search.tabAll
+    SearchSubTab.TEKS -> strings.search.tabText
+    SearchSubTab.FOTO -> strings.search.tabPhoto
+    SearchSubTab.AKUN -> strings.search.tabAccounts
+}
+
+private fun canonicalCategoryQueryOrSelf(rawQuery: String, strings: AppStrings): String {
+    val trimmed = rawQuery.trim()
+    if (trimmed.isEmpty()) return trimmed
+    return DefaultPostCategories.firstOrNull { canonical ->
+        localizedPostCategoryLabel(canonical, strings).equals(trimmed, ignoreCase = true)
+    } ?: trimmed
 }
 
 /**
@@ -208,13 +225,14 @@ fun buildSearchExploreAllSections(
 fun parseSearchAccountItem(
     documentId: String,
     data: Map<String, Any?>,
+    language: AppLanguage = AppLanguage.ID,
 ): SearchAccountItem? {
     val uid = (data["uid"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
         ?: documentId.trim().takeIf { it.isNotEmpty() }
         ?: return null
     val displayName = listOf("displayName", "name", "username")
         .firstNotNullOfOrNull { key -> (data[key] as? String)?.trim()?.takeIf { it.isNotEmpty() } }
-        ?: "Pengguna"
+        ?: AppStringsProvider.get(language).commonDefaultUserName
     val rawUsername = listOf("usernameLower", "username")
         .firstNotNullOfOrNull { key -> (data[key] as? String)?.trim()?.takeIf { it.isNotEmpty() } }
     val resolvedUsername = resolveSafeUsernameFallback(
@@ -405,6 +423,11 @@ fun SearchPostScreen(
 ) {
     val refreshRegistry = LocalKuyRefresh.current
     val isPreview = LocalInspectionMode.current
+    val context = LocalContext.current
+    val strings = LocalAppStrings.current
+    val searchStrings = strings.search
+    val feedStrings = strings.feed
+    val commonStrings = strings.common
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
@@ -438,7 +461,8 @@ fun SearchPostScreen(
                     .addRefreshableSnapshotListener(refreshRegistry) { snapshot, error ->
                         postsLoading = false
                         if (error != null) {
-                            postsError = error.localizedMessage ?: "Gagal memuat postingan."
+                            postsError = error.localizedMessage
+                                ?: AppStringsProvider.get(context).feed.homeFetchPostsError
                         } else {
                             posts = snapshot?.documents?.map { it.toPostUiModel() }.orEmpty()
                             postsError = null
@@ -446,7 +470,8 @@ fun SearchPostScreen(
                     }
             } catch (e: Exception) {
                 postsLoading = false
-                postsError = e.localizedMessage ?: "Gagal menghubungkan Firebase."
+                postsError = e.localizedMessage
+                    ?: AppStringsProvider.get(context).feed.homeConnectFirebaseError
             }
         }
         onDispose { listener?.remove() }
@@ -464,10 +489,18 @@ fun SearchPostScreen(
                     .addRefreshableSnapshotListener(refreshRegistry) { snapshot, error ->
                         accountsLoading = false
                         if (error != null) {
-                            accountsError = error.localizedMessage ?: "Gagal memuat daftar akun."
+                            accountsError = error.localizedMessage
+                                ?: AppStringsProvider.get(context).feed.errorLoadAccountsFailed
                         } else {
+                            val activeLanguage = AppLanguageHolder.resolve(context)
                             accounts = snapshot?.documents
-                                ?.mapNotNull { doc -> parseSearchAccountItem(doc.id, doc.data.orEmpty()) }
+                                ?.mapNotNull { doc ->
+                                    parseSearchAccountItem(
+                                        documentId = doc.id,
+                                        data = doc.data.orEmpty(),
+                                        language = activeLanguage,
+                                    )
+                                }
                                 ?.distinctBy { it.uid }
                                 ?.sortedBy { it.displayName.lowercase() }
                                 .orEmpty()
@@ -476,7 +509,8 @@ fun SearchPostScreen(
                     }
             } catch (e: Exception) {
                 accountsLoading = false
-                accountsError = e.localizedMessage ?: "Gagal menghubungkan Firebase."
+                accountsError = e.localizedMessage
+                    ?: AppStringsProvider.get(context).feed.homeConnectFirebaseError
             }
         }
         onDispose { listener?.remove() }
@@ -535,8 +569,13 @@ fun SearchPostScreen(
     val suggestions = remember(effectivePosts) {
         suggestPostQueries(effectivePosts, "")
     }
-    val activeQueryMatchedPosts = remember(effectivePosts, query) {
-        effectivePosts.filter { matchesPostQuery(it, query) }
+    val activeQueryMatchedPosts = remember(effectivePosts, query, strings) {
+        val canonicalQuery = canonicalCategoryQueryOrSelf(query, strings)
+        val trimmedQuery = query.trim()
+        effectivePosts.filter { post ->
+            matchesPostQuery(post, query) ||
+                (canonicalQuery != trimmedQuery && matchesPostQuery(post, canonicalQuery))
+        }
     }
     val activeFilteredPosts = remember(activeQueryMatchedPosts, selectedSubTab) {
         filterSearchPostsByTab(activeQueryMatchedPosts, selectedSubTab)
@@ -621,7 +660,7 @@ fun SearchPostScreen(
             onLikeClick = {
                 togglePostLike(
                     post = post,
-                    onAuthRequired = { notice = "Silakan masuk untuk menyukai postingan." },
+                    onAuthRequired = { notice = feedStrings.homeSignInToLike },
                     onError = { notice = it },
                 )
             },
@@ -672,7 +711,7 @@ fun SearchPostScreen(
                                 }
                                 bothErrored -> item(key = "explore_all_error") {
                                     SearchErrorState(
-                                        message = "Gagal memuat halaman jelajah.",
+                                        message = searchStrings.exploreLoadFailed,
                                         onRetry = {
                                             postsRetry++
                                             accountsRetry++
@@ -681,7 +720,7 @@ fun SearchPostScreen(
                                 }
                                 allEmpty -> item(key = "explore_all_empty") {
                                     SearchEmptyState(
-                                        message = "Belum ada konten untuk dijelajahi.",
+                                        message = searchStrings.exploreEmpty,
                                         showReset = false,
                                         onReset = {},
                                     )
@@ -690,7 +729,7 @@ fun SearchPostScreen(
                                     // Seksi 1 — Akun ("Siapa yang diikuti"), maks. 3 akun
                                     if (exploreSections.accounts.isNotEmpty()) {
                                         item(key = "explore_section_accounts_header") {
-                                            SearchSectionHeader(title = LabelSectionAccounts)
+                                            SearchSectionHeader(title = searchStrings.sectionWhoToFollow)
                                         }
                                         itemsIndexed(
                                             items = exploreSections.accounts,
@@ -731,7 +770,7 @@ fun SearchPostScreen(
                                     // Seksi 2 — Postingan Teks ("Sedang hangat"), maks. 3 text-only
                                     if (exploreSections.textPosts.isNotEmpty()) {
                                         item(key = "explore_section_text_header") {
-                                            SearchSectionHeader(title = LabelSectionTrendingText)
+                                            SearchSectionHeader(title = searchStrings.sectionWhatsHappening)
                                         }
                                         items(
                                             items = exploreSections.textPosts,
@@ -761,7 +800,7 @@ fun SearchPostScreen(
                                     // Seksi 3 — Postingan Foto ("Postingan untukmu"), khusus foto tanpa batas
                                     if (exploreSections.photoPosts.isNotEmpty()) {
                                         item(key = "explore_section_photo_header") {
-                                            SearchSectionHeader(title = LabelSectionPhotosForYou)
+                                            SearchSectionHeader(title = searchStrings.sectionPostsForYou)
                                         }
                                         items(
                                             items = exploreSections.photoPosts,
@@ -781,16 +820,16 @@ fun SearchPostScreen(
                                 }
                                 postsError != null && effectivePosts.isEmpty() -> item(key = "explore_posts_error") {
                                     SearchErrorState(
-                                        message = "Gagal memuat postingan: $postsError",
+                                        message = feedStrings.homeLoadPostsFailed(postsError.orEmpty()),
                                         onRetry = { postsRetry++ },
                                     )
                                 }
                                 explorePostsByTab.isEmpty() -> item(key = "explore_posts_empty") {
                                     SearchEmptyState(
                                         message = if (selectedSubTab == SearchSubTab.TEKS) {
-                                            "Belum ada postingan teks untuk ditampilkan."
+                                            searchStrings.exploreTextEmpty
                                         } else {
-                                            "Belum ada postingan foto untuk ditampilkan."
+                                            searchStrings.explorePhotoEmpty
                                         },
                                         showReset = false,
                                         onReset = {},
@@ -812,13 +851,13 @@ fun SearchPostScreen(
                                 }
                                 accountsError != null && accounts.isEmpty() -> item(key = "explore_accounts_error") {
                                     SearchErrorState(
-                                        message = "Gagal memuat daftar akun: $accountsError",
+                                        message = searchStrings.loadAccountsFailed(accountsError.orEmpty()),
                                         onRetry = { accountsRetry++ },
                                     )
                                 }
                                 accounts.isEmpty() -> item(key = "explore_accounts_empty") {
                                     SearchEmptyState(
-                                        message = "Belum ada akun pengguna yang ditemukan.",
+                                        message = searchStrings.exploreAccountsEmpty,
                                         showReset = false,
                                         onReset = {},
                                     )
@@ -941,7 +980,7 @@ fun SearchPostScreen(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.Add,
-                                contentDescription = "Buat Postingan",
+                                contentDescription = feedStrings.createPostFabDesc,
                                 tint = Color.White,
                                 modifier = Modifier.size(28.dp),
                             )
@@ -993,9 +1032,9 @@ fun SearchPostScreen(
     notice?.let { message ->
         AlertDialog(
             onDismissRequest = { notice = null },
-            title = { Text("Informasi") },
+            title = { Text(commonStrings.information) },
             text = { Text(message) },
-            confirmButton = { TextButton(onClick = { notice = null }) { Text("Mengerti") } },
+            confirmButton = { TextButton(onClick = { notice = null }) { Text(commonStrings.gotIt) } },
         )
     }
 
@@ -1026,6 +1065,9 @@ private fun ActiveSearchOverlayContent(
     renderPostCard: @Composable (PostUiModel) -> Unit,
 ) {
     val isPreview = LocalInspectionMode.current
+    val strings = LocalAppStrings.current
+    val searchStrings = strings.search
+    val feedStrings = strings.feed
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
@@ -1077,7 +1119,7 @@ private fun ActiveSearchOverlayContent(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = LabelCancel,
+                        text = searchStrings.cancelButton,
                         color = Color.White,
                         fontFamily = Poppins,
                         fontSize = 14.sp,
@@ -1104,7 +1146,7 @@ private fun ActiveSearchOverlayContent(
             ) {
                 item(key = "active_search_prompt_hint") {
                     Text(
-                        text = LabelSearchPromptHint,
+                        text = searchStrings.promptHint,
                         color = MutedSearchTextColor,
                         fontFamily = Poppins,
                         fontSize = 13.sp,
@@ -1117,15 +1159,16 @@ private fun ActiveSearchOverlayContent(
                     items = suggestions,
                     key = { "active_suggestion:$it" },
                 ) { suggestion ->
+                    val displaySuggestion = localizedPostCategoryLabel(suggestion, strings)
                     SearchMinimalSuggestionRow(
-                        text = suggestion,
+                        text = displaySuggestion,
                         onRowClick = {
-                            onQueryChange(suggestion)
+                            onQueryChange(displaySuggestion)
                             focusManager.clearFocus()
                             keyboardController?.hide()
                         },
                         onQuickFillClick = {
-                            onQueryChange(suggestion)
+                            onQueryChange(displaySuggestion)
                             if (!isPreview) {
                                 focusRequester.requestFocus()
                                 keyboardController?.show()
@@ -1173,7 +1216,7 @@ private fun ActiveSearchOverlayContent(
                             }
                             bothErrored -> item(key = "active_all_error") {
                                 SearchErrorState(
-                                    message = "Gagal memuat hasil pencarian.",
+                                    message = searchStrings.activeResultsLoadFailed,
                                     onRetry = {
                                         onRetryPosts()
                                         onRetryAccounts()
@@ -1182,7 +1225,7 @@ private fun ActiveSearchOverlayContent(
                             }
                             nothingMatched -> item(key = "active_all_empty") {
                                 SearchEmptyState(
-                                    message = "Tidak ada akun atau postingan yang cocok dengan \"${query.trim()}\".",
+                                    message = searchStrings.activeAllNoMatch(query.trim()),
                                     showReset = true,
                                     onReset = { onQueryChange("") },
                                 )
@@ -1191,7 +1234,7 @@ private fun ActiveSearchOverlayContent(
                                 // Akun cocok maks. 3 + "Tampilkan lainnya" hanya bila > 3
                                 if (topMatchedAccounts.isNotEmpty()) {
                                     item(key = "active_accounts_header") {
-                                        SearchSectionHeader(title = "Akun")
+                                        SearchSectionHeader(title = searchStrings.tabAccounts)
                                     }
                                     itemsIndexed(
                                         items = topMatchedAccounts,
@@ -1248,7 +1291,7 @@ private fun ActiveSearchOverlayContent(
                             }
                             postsError != null && filteredPosts.isEmpty() -> item(key = "active_posts_error") {
                                 SearchErrorState(
-                                    message = "Gagal memuat postingan: $postsError",
+                                    message = feedStrings.homeLoadPostsFailed(postsError),
                                     onRetry = onRetryPosts,
                                 )
                             }
@@ -1256,9 +1299,9 @@ private fun ActiveSearchOverlayContent(
                                 val trimmedQuery = query.trim()
                                 SearchEmptyState(
                                     message = if (selectedSubTab == SearchSubTab.TEKS) {
-                                        "Tidak ada postingan teks yang cocok dengan \"$trimmedQuery\"."
+                                        searchStrings.activeTextNoMatch(trimmedQuery)
                                     } else {
-                                        "Tidak ada postingan foto yang cocok dengan \"$trimmedQuery\"."
+                                        searchStrings.activePhotoNoMatch(trimmedQuery)
                                     },
                                     showReset = true,
                                     onReset = { onQueryChange("") },
@@ -1280,13 +1323,13 @@ private fun ActiveSearchOverlayContent(
                             }
                             accountsError != null && filteredAccounts.isEmpty() -> item(key = "active_accounts_error") {
                                 SearchErrorState(
-                                    message = "Gagal memuat daftar akun: $accountsError",
+                                    message = searchStrings.loadAccountsFailed(accountsError),
                                     onRetry = onRetryAccounts,
                                 )
                             }
                             filteredAccounts.isEmpty() -> item(key = "active_accounts_empty") {
                                 SearchEmptyState(
-                                    message = "Tidak ada akun dengan nama atau username \"${query.trim()}\".",
+                                    message = searchStrings.activeAccountsNoMatch(query.trim()),
                                     showReset = true,
                                     onReset = { onQueryChange("") },
                                 )
@@ -1319,6 +1362,7 @@ private fun SearchExploreTopBarPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val searchStrings = LocalAppStrings.current.search
     Row(
         modifier = modifier
             .height(38.dp)
@@ -1332,12 +1376,12 @@ private fun SearchExploreTopBarPill(
     ) {
         Icon(
             imageVector = Icons.Rounded.Search,
-            contentDescription = "Cari",
+            contentDescription = searchStrings.searchIconDesc,
             tint = MutedSearchTextColor,
             modifier = Modifier.size(18.dp),
         )
         Text(
-            text = LabelSearchPlaceholder,
+            text = searchStrings.placeholder,
             color = MutedSearchTextColor,
             fontFamily = Poppins,
             fontSize = 13.sp,
@@ -1355,6 +1399,7 @@ private fun ActiveSearchPillInput(
     focusRequester: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
+    val searchStrings = LocalAppStrings.current.search
     Row(
         modifier = modifier
             .height(38.dp)
@@ -1367,7 +1412,7 @@ private fun ActiveSearchPillInput(
     ) {
         Icon(
             imageVector = Icons.Rounded.Search,
-            contentDescription = "Cari",
+            contentDescription = searchStrings.searchIconDesc,
             tint = MutedSearchTextColor,
             modifier = Modifier.size(18.dp),
         )
@@ -1390,7 +1435,7 @@ private fun ActiveSearchPillInput(
                 Box(contentAlignment = Alignment.CenterStart) {
                     if (query.isEmpty()) {
                         Text(
-                            text = LabelSearchPlaceholder,
+                            text = searchStrings.placeholder,
                             color = MutedSearchTextColor,
                             fontFamily = Poppins,
                             fontSize = 13.sp,
@@ -1409,14 +1454,14 @@ private fun ActiveSearchPillInput(
                     .clip(CircleShape)
                     .clickable(
                         role = Role.Button,
-                        onClickLabel = "Hapus pencarian",
+                        onClickLabel = searchStrings.clearSearchDesc,
                         onClick = { onQueryChange("") },
                     ),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
-                    contentDescription = "Hapus pencarian",
+                    contentDescription = searchStrings.clearSearchDesc,
                     tint = MutedSearchTextColor,
                     modifier = Modifier.size(16.dp),
                 )
@@ -1432,6 +1477,7 @@ private fun SearchMinimalSuggestionRow(
     onQuickFillClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val searchStrings = LocalAppStrings.current.search
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -1461,14 +1507,14 @@ private fun SearchMinimalSuggestionRow(
                 .clip(CircleShape)
                 .clickable(
                     role = Role.Button,
-                    onClickLabel = "Isi kata kunci $text",
+                    onClickLabel = searchStrings.quickFillSuggestionLabel(text),
                     onClick = onQuickFillClick,
                 ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.Rounded.NorthWest,
-                contentDescription = "Isi kata kunci",
+                contentDescription = searchStrings.quickFillSuggestionDesc,
                 tint = MutedSearchTextColor,
                 modifier = Modifier.size(20.dp),
             )
@@ -1500,6 +1546,7 @@ private fun SearchShowMoreRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val searchStrings = LocalAppStrings.current.search
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -1508,7 +1555,7 @@ private fun SearchShowMoreRow(
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(
-            text = LabelShowMore,
+            text = searchStrings.showMore,
             color = HomeOrange,
             fontFamily = Poppins,
             fontSize = 14.sp,
@@ -1526,6 +1573,7 @@ private fun SearchSubTabRow(
     bottomDividerColor: Color,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -1548,7 +1596,7 @@ private fun SearchSubTabRow(
                     verticalArrangement = Arrangement.Bottom,
                 ) {
                     Text(
-                        text = tab.label,
+                        text = tab.localizedLabel(strings),
                         color = if (selected) Color.White else MutedSearchTextColor,
                         fontFamily = Poppins,
                         fontSize = 13.sp,
@@ -1642,6 +1690,7 @@ private fun SearchErrorState(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val commonStrings = LocalAppStrings.current.common
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -1656,7 +1705,7 @@ private fun SearchErrorState(
             textAlign = TextAlign.Center,
         )
         TextButton(onClick = onRetry) {
-            Text("Coba lagi", color = HomeOrange, fontFamily = Poppins)
+            Text(commonStrings.retry, color = HomeOrange, fontFamily = Poppins)
         }
     }
 }
@@ -1668,6 +1717,7 @@ private fun SearchEmptyState(
     onReset: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val searchStrings = LocalAppStrings.current.search
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -1684,16 +1734,16 @@ private fun SearchEmptyState(
         )
         if (showReset) {
             TextButton(onClick = onReset) {
-                Text("Reset pencarian", color = HomeOrange, fontFamily = Poppins)
+                Text(searchStrings.resetSearchButton, color = HomeOrange, fontFamily = Poppins)
             }
         }
     }
 }
 
-@Preview(name = "Search Explore Ala X - Semua (3 Seksi)", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Search Explore Ala X - Semua (ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun SearchSemuaTabPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         SearchPostScreen(
             onBack = {},
             initialSubTab = SearchSubTab.SEMUA,
@@ -1704,10 +1754,24 @@ private fun SearchSemuaTabPreview() {
     }
 }
 
-@Preview(name = "Search Ala X - Akun", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Search Explore - All 3 Sections (EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun SearchSemuaTabEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        SearchPostScreen(
+            onBack = {},
+            initialSubTab = SearchSubTab.SEMUA,
+            initialSearchActive = false,
+            unreadNotificationCount = 3,
+            unreadChatCount = 2,
+        )
+    }
+}
+
+@Preview(name = "Search Ala X - Akun (ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun SearchAkunTabPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         SearchPostScreen(
             onBack = {},
             initialQuery = "Budi",
@@ -1719,10 +1783,24 @@ private fun SearchAkunTabPreview() {
     }
 }
 
-@Preview(name = "Search Ala X - Layar Pencarian Aktif", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Search Ala X - Layar Pencarian Aktif (ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun SearchActiveOverlayPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        SearchPostScreen(
+            onBack = {},
+            initialQuery = "",
+            initialSearchActive = true,
+            unreadNotificationCount = 2,
+            unreadChatCount = 1,
+        )
+    }
+}
+
+@Preview(name = "Search Active Overlay (EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun SearchActiveOverlayEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
         SearchPostScreen(
             onBack = {},
             initialQuery = "",

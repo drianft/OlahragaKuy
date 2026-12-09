@@ -1,5 +1,8 @@
 package com.example.olahragakuy.pages.training.streak
 
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.training
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -18,8 +21,16 @@ private val WEEKDAY_LABELS_ID = listOf(
     "Min",
 )
 
-fun defaultEmptyWeekStreakDays(): List<StreakDayUiModel> =
-    WEEKDAY_LABELS_ID.map { label -> StreakDayUiModel(label = label, completed = false) }
+fun defaultEmptyWeekStreakDays(
+    language: AppLanguage = AppLanguage.ID,
+): List<StreakDayUiModel> {
+    val labels = if (language == AppLanguage.ID) {
+        WEEKDAY_LABELS_ID
+    } else {
+        AppStringsProvider.get(language).training.weekdayLabels
+    }
+    return labels.map { label -> StreakDayUiModel(label = label, completed = false) }
+}
 
 fun formatStreakDateKey(date: LocalDate): String = date.format(STREAK_DATE_FORMATTER)
 
@@ -146,9 +157,15 @@ fun calculateLongestStreakDays(
 fun buildCurrentWeekStreakDays(
     activitiesByDate: Map<String, DailyStreakActivity>,
     today: LocalDate = LocalDate.now(),
+    language: AppLanguage = AppLanguage.ID,
 ): List<StreakDayUiModel> {
     val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-    return WEEKDAY_LABELS_ID.mapIndexed { offset, label ->
+    val labels = if (language == AppLanguage.ID) {
+        WEEKDAY_LABELS_ID
+    } else {
+        AppStringsProvider.get(language).training.weekdayLabels
+    }
+    return labels.mapIndexed { offset, label ->
         val date = monday.plusDays(offset.toLong())
         val activity = activitiesByDate[formatStreakDateKey(date)]
         StreakDayUiModel(
@@ -161,6 +178,7 @@ fun buildCurrentWeekStreakDays(
 fun computeStreakSummary(
     activitiesByDate: Map<String, DailyStreakActivity>,
     today: LocalDate = LocalDate.now(),
+    language: AppLanguage = AppLanguage.ID,
 ): StreakSummary {
     val todayActivity = activitiesByDate[formatStreakDateKey(today)]
     return StreakSummary(
@@ -169,14 +187,18 @@ fun computeStreakSummary(
         completedToday = todayActivity?.isQualified == true,
         todayWorkoutCompleted = todayActivity?.workoutCompleted == true,
         todayStepDistanceMeters = todayActivity?.sanitizedStepDistanceMeters ?: 0.0,
-        weekDays = buildCurrentWeekStreakDays(activitiesByDate, today),
+        weekDays = buildCurrentWeekStreakDays(activitiesByDate, today, language = language),
     )
 }
 
-fun buildStreakSubtitle(summary: StreakSummary): String {
+fun buildStreakSubtitle(
+    summary: StreakSummary,
+    language: AppLanguage = AppLanguage.ID,
+): String {
+    val trainingStrings = AppStringsProvider.get(language).training
     return when {
-        summary.completedToday -> "Target hari ini tercapai! Pertahankan streak anda."
-        summary.currentStreakDays > 0 -> "Latihan atau jalan minimal 1 km hari ini agar streak berlanjut!"
-        else -> "Selesaikan latihan atau jalan minimal 1 km untuk mulai streak!"
+        summary.completedToday -> trainingStrings.streakSubtitleCompletedToday
+        summary.currentStreakDays > 0 -> trainingStrings.streakSubtitleContinueToday
+        else -> trainingStrings.streakSubtitleStart
     }
 }

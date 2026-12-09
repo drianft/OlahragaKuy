@@ -3,6 +3,9 @@ package com.example.olahragakuy.pages.posts
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.chat
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -44,8 +47,12 @@ fun isUserPresenceOnline(
  * Sengaja hanya menampilkan `"Online"` atau `"Offline"` tanpa informasi jam *last seen*
  * demi menjaga privasi pengguna.
  */
-fun formatDirectChatPresenceLabel(isOnline: Boolean): String {
-    return if (isOnline) "Online" else "Offline"
+fun formatDirectChatPresenceLabel(
+    isOnline: Boolean,
+    language: AppLanguage = AppLanguage.ID,
+): String {
+    val chatStrings = AppStringsProvider.get(language).chat
+    return if (isOnline) chatStrings.presenceOnline else chatStrings.presenceOffline
 }
 
 /**

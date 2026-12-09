@@ -36,6 +36,12 @@ import com.example.olahragakuy.pages.business.isAdminRole
 import com.example.olahragakuy.pages.business.isBusinessRole
 import com.example.olahragakuy.pages.business.observeMyBusinessNameRequests
 import com.example.olahragakuy.ui.components.KuySubScreenTopBar
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.KuyLanguageSettingsCard
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.profile
+import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 import com.google.firebase.auth.FirebaseAuth
 
 @Composable
@@ -52,6 +58,7 @@ fun AccountSettingsScreen(
 ) {
     val context = LocalContext.current
     val isPreview = LocalInspectionMode.current
+    val strings = LocalAppStrings.current
     val isBusiness = isBusinessRole(currentRole)
     val resolvedUid = remember(currentUid, isPreview) {
         when {
@@ -107,10 +114,11 @@ fun AccountSettingsScreen(
             onSwitched = { newRole ->
                 showRoleSwitchDialog = false
                 if (!isPreview) {
+                    val currentProfileStrings = AppStringsProvider.get(context).profile
                     val toastText = if (isBusinessRole(newRole)) {
-                        "Berhasil beralih ke Akun Bisnis"
+                        currentProfileStrings.switchedToBusinessToast
                     } else {
-                        "Berhasil kembali ke Akun Biasa"
+                        currentProfileStrings.switchedToMemberToast
                     }
                     Toast.makeText(context, toastText, Toast.LENGTH_SHORT).show()
                 }
@@ -128,7 +136,7 @@ fun AccountSettingsScreen(
                 if (!isPreview) {
                     Toast.makeText(
                         context,
-                        "Pengajuan ubah nama bisnis dikirim ke Admin",
+                        AppStringsProvider.get(context).profile.businessNameRequestSubmittedToast,
                         Toast.LENGTH_SHORT,
                     ).show()
                 }
@@ -140,7 +148,7 @@ fun AccountSettingsScreen(
         containerColor = NavyDark,
         topBar = {
             KuySubScreenTopBar(
-                title = "Pengaturan Akun",
+                title = strings.profile.accountSettingsTitle,
                 onBackClick = onBack,
                 containerColor = NavyDark,
                 showDivider = true,
@@ -165,16 +173,19 @@ fun AccountSettingsScreen(
                 // Kartu Ganti Email
                 SettingsGradientCard(
                     icon = Icons.Default.Email,
-                    title = "Ganti Email",
+                    title = strings.profile.changeEmailTitle,
                     onClick = onChangeEmail
                 )
 
                 // Kartu Ganti Password
                 SettingsGradientCard(
                     icon = Icons.Default.Lock,
-                    title = "Ganti Password",
+                    title = strings.profile.changePasswordTitle,
                     onClick = onChangePassword
                 )
+
+                // Kartu Pengaturan Bahasa (ID | EN)
+                KuyLanguageSettingsCard()
 
                 if (isBusiness) {
                     BusinessNameChangeSettingsCard(
@@ -204,7 +215,7 @@ fun AccountSettingsScreen(
                 colors = ButtonDefaults.buttonColors(containerColor = RedLogout)
             ) {
                 Text(
-                    text = "Keluar Akun",
+                    text = strings.profile.logoutButton,
                     color = Color.White,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
@@ -256,34 +267,51 @@ private fun SettingsGradientCard(
     }
 }
 
-@Preview(name = "Pengaturan akun", showBackground = true)
+@Preview(name = "Pengaturan akun (ID)", showBackground = true)
 @Composable
 private fun AccountSettingsScreenPreview() {
-    AccountSettingsScreen(
-        onBack = {},
-        onChangeEmail = {},
-        onChangePassword = {},
-        onLogout = {}
-    )
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        AccountSettingsScreen(
+            onBack = {},
+            onChangeEmail = {},
+            onChangePassword = {},
+            onLogout = {},
+        )
+    }
+}
+
+@Preview(name = "Pengaturan akun (EN)", showBackground = true)
+@Composable
+private fun AccountSettingsScreenEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        AccountSettingsScreen(
+            onBack = {},
+            onChangeEmail = {},
+            onChangePassword = {},
+            onLogout = {},
+        )
+    }
 }
 
 @Preview(name = "Pengaturan akun (Bisnis - Pending)", showBackground = true)
 @Composable
 private fun AccountSettingsBusinessPreview() {
-    AccountSettingsScreen(
-        onBack = {},
-        onChangeEmail = {},
-        onChangePassword = {},
-        onLogout = {},
-        currentRole = ACCOUNT_ROLE_BUSINESS,
-        currentBusinessName = "BolaKuy Sport Club",
-        previewLatestNameRequest = BusinessNameChangeRequest(
-            id = "req_preview",
-            userId = "uid_preview",
-            userDisplayName = "Budi Santoso",
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        AccountSettingsScreen(
+            onBack = {},
+            onChangeEmail = {},
+            onChangePassword = {},
+            onLogout = {},
+            currentRole = ACCOUNT_ROLE_BUSINESS,
             currentBusinessName = "BolaKuy Sport Club",
-            requestedBusinessName = "BolaKuy Arena Medan",
-            status = BusinessNameRequestStatus.PENDING,
-        ),
-    )
+            previewLatestNameRequest = BusinessNameChangeRequest(
+                id = "req_preview",
+                userId = "uid_preview",
+                userDisplayName = "Budi Santoso",
+                currentBusinessName = "BolaKuy Sport Club",
+                requestedBusinessName = "BolaKuy Arena Medan",
+                status = BusinessNameRequestStatus.PENDING,
+            ),
+        )
+    }
 }

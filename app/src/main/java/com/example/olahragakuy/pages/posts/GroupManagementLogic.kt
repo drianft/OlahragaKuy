@@ -1,5 +1,10 @@
 package com.example.olahragakuy.pages.posts
 
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppStrings
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.chat
+
 /** Batas maksimal jumlah anggota dalam satu komunitas (selaras dengan `firestore.rules`). */
 const val GROUP_MAX_MEMBERS = 50
 
@@ -17,6 +22,13 @@ enum class CommunityMemberRole {
     CREATOR,
     ADMIN,
     MEMBER,
+}
+
+/** Label peran anggota komunitas sesuai bahasa aktif. */
+fun CommunityMemberRole.localizedLabel(strings: AppStrings): String = when (this) {
+    CommunityMemberRole.CREATOR -> strings.chat.roleCreator
+    CommunityMemberRole.ADMIN -> strings.chat.roleAdmin
+    CommunityMemberRole.MEMBER -> strings.chat.roleMember
 }
 
 /**
@@ -339,14 +351,18 @@ fun sortCommunityMemberIdsForDisplay(
 
 /**
  * Memvalidasi nama komunitas baru saat rename.
- * Mengembalikan pesan error dalam bahasa Indonesia bila tidak valid, atau `null` bila valid.
+ * Mengembalikan pesan error sesuai [language] bila tidak valid, atau `null` bila valid.
  */
-fun validateCommunityRename(rawName: String): String? {
+fun validateCommunityRename(
+    rawName: String,
+    language: AppLanguage = AppLanguage.ID,
+): String? {
+    val chatStrings = AppStringsProvider.get(language).chat
     val trimmed = rawName.trim()
     return when {
-        trimmed.isEmpty() -> "Nama komunitas tidak boleh kosong."
+        trimmed.isEmpty() -> chatStrings.errorCommunityNameEmpty
         trimmed.length > COMMUNITY_NAME_MAX_LENGTH ->
-            "Nama komunitas maksimal $COMMUNITY_NAME_MAX_LENGTH karakter."
+            chatStrings.errorCommunityNameTooLong(COMMUNITY_NAME_MAX_LENGTH)
         else -> null
     }
 }
@@ -388,7 +404,9 @@ fun planUpdateCommunityAdmins(
     desiredAdminIds: Set<String>,
     ownerId: String = "",
     createdBy: String = "",
+    language: AppLanguage = AppLanguage.ID,
 ): Result<GroupAdminUpdatePlan> {
+    val chatStrings = AppStringsProvider.get(language).chat
     val cleanActor = actorUid.trim()
     val cleanParticipants = sanitizeChatParticipantIds(currentParticipantIds)
     if (
@@ -401,7 +419,7 @@ fun planUpdateCommunityAdmins(
         )
     ) {
         return Result.failure(
-            IllegalStateException("Hanya Creator yang dapat mengelola Admin komunitas"),
+            IllegalStateException(chatStrings.errorOnlyCreatorManageAdmins),
         )
     }
 
@@ -486,17 +504,19 @@ fun planAddCommunityMembers(
     createdBy: String,
     membersToAdd: List<FollowingFriend>,
     ownerId: String = "",
+    language: AppLanguage = AppLanguage.ID,
 ): Result<GroupMemberMutationPlan> {
+    val chatStrings = AppStringsProvider.get(language).chat
     val cleanActor = actorUid.trim()
     val cleanParticipants = sanitizeChatParticipantIds(currentParticipantIds)
     if (!canAdminManageGroup(cleanActor, cleanParticipants, currentAdminIds, createdBy, ownerId)) {
         return Result.failure(
-            IllegalStateException("Hanya admin komunitas yang dapat menambahkan anggota."),
+            IllegalStateException(chatStrings.errorOnlyAdminAddMembers),
         )
     }
     if (membersToAdd.isEmpty()) {
         return Result.failure(
-            IllegalArgumentException("Pilih minimal satu anggota untuk ditambahkan."),
+            IllegalArgumentException(chatStrings.errorSelectMinOneMember),
         )
     }
 
@@ -506,7 +526,7 @@ fun planAddCommunityMembers(
     )
     if (validNewMembers.isEmpty()) {
         return Result.failure(
-            IllegalArgumentException("Tidak ada anggota baru yang valid untuk ditambahkan."),
+            IllegalArgumentException(chatStrings.errorNoValidNewMembers),
         )
     }
 
@@ -514,7 +534,7 @@ fun planAddCommunityMembers(
     val nextParticipantIds = cleanParticipants + addedParticipantIds
     if (nextParticipantIds.size > GROUP_MAX_MEMBERS) {
         return Result.failure(
-            IllegalArgumentException("Jumlah anggota komunitas maksimal $GROUP_MAX_MEMBERS orang."),
+            IllegalArgumentException(chatStrings.errorMaxMembersExceeded(GROUP_MAX_MEMBERS)),
         )
     }
 
@@ -539,7 +559,7 @@ fun planAddCommunityMembers(
     )
     val baseNames = cleanStoredParticipantNames(currentParticipantNames)
     val addedNames = validNewMembers.map { member ->
-        member.displayName.trim().ifEmpty { "Pengguna" }
+        member.displayName.trim().ifEmpty { chatStrings.fallbackUserName }
     }
     val nextParticipantNames = (baseNames + addedNames).distinct()
 
@@ -548,7 +568,7 @@ fun planAddCommunityMembers(
             nextParticipantIds = nextParticipantIds,
             nextParticipantNames = nextParticipantNames,
             nextAdminIds = effectiveAdminIds,
-            nextStatusOrMembers = formatCommunityMemberCountLabel(nextParticipantIds.size),
+            nextStatusOrMembers = formatCommunityMemberCountLabel(nextParticipantIds.size, AppLanguage.ID),
             addedParticipantIds = addedParticipantIds,
             nextOwnerId = effectiveOwnerId,
             shouldUpdateOwnerId = actorIsCreator && ownerId.trim().isEmpty() && effectiveOwnerId == cleanActor,
@@ -571,29 +591,31 @@ fun planKickCommunityMember(
     currentAdminIds: List<String>,
     createdBy: String,
     ownerId: String = "",
+    language: AppLanguage = AppLanguage.ID,
 ): Result<GroupMemberMutationPlan> {
+    val chatStrings = AppStringsProvider.get(language).chat
     val cleanActor = actorUid.trim()
     val cleanTarget = targetUid.trim()
     val cleanParticipants = sanitizeChatParticipantIds(currentParticipantIds)
 
     if (!canAdminManageGroup(cleanActor, cleanParticipants, currentAdminIds, createdBy, ownerId)) {
         return Result.failure(
-            IllegalStateException("Hanya admin komunitas yang dapat mengeluarkan anggota."),
+            IllegalStateException(chatStrings.errorOnlyAdminKickMembers),
         )
     }
     if (!isValidChatUserUid(cleanTarget)) {
         return Result.failure(
-            IllegalArgumentException("Anggota yang dipilih tidak valid."),
+            IllegalArgumentException(chatStrings.errorInvalidSelectedMember),
         )
     }
     if (cleanTarget == cleanActor) {
         return Result.failure(
-            IllegalArgumentException("Admin tidak dapat mengeluarkan diri sendiri. Gunakan opsi Keluar dari komunitas."),
+            IllegalArgumentException(chatStrings.errorAdminCannotSelfKick),
         )
     }
     if (cleanTarget !in cleanParticipants) {
         return Result.failure(
-            IllegalArgumentException("Pengguna tersebut bukan anggota komunitas ini."),
+            IllegalArgumentException(chatStrings.errorNotCommunityMemberTarget),
         )
     }
 
@@ -606,7 +628,7 @@ fun planKickCommunityMember(
     )
     if (targetRole == CommunityMemberRole.CREATOR) {
         return Result.failure(
-            IllegalStateException("Creator komunitas tidak dapat dikeluarkan"),
+            IllegalStateException(chatStrings.errorCreatorCannotBeKicked),
         )
     }
     if (
@@ -620,7 +642,7 @@ fun planKickCommunityMember(
         )
     ) {
         return Result.failure(
-            IllegalStateException("Admin tidak dapat mengeluarkan sesama Admin"),
+            IllegalStateException(chatStrings.errorAdminCannotKickPeerAdmin),
         )
     }
 
@@ -659,7 +681,7 @@ fun planKickCommunityMember(
             nextParticipantIds = nextParticipantIds,
             nextParticipantNames = nextParticipantNames,
             nextAdminIds = nextAdminIds,
-            nextStatusOrMembers = formatCommunityMemberCountLabel(nextParticipantIds.size),
+            nextStatusOrMembers = formatCommunityMemberCountLabel(nextParticipantIds.size, AppLanguage.ID),
             nextOwnerId = effectiveOwnerId,
             shouldUpdateOwnerId = actorIsCreator && ownerId.trim().isEmpty() && effectiveOwnerId == cleanActor,
             shouldUpdateAdminIds = actorIsCreator,
@@ -705,12 +727,14 @@ fun planExitCommunity(
     createdBy: String,
     ownerId: String = "",
     requestedSuccessorUid: String? = null,
+    language: AppLanguage = AppLanguage.ID,
 ): Result<GroupExitPlan> {
+    val chatStrings = AppStringsProvider.get(language).chat
     val cleanActor = actorUid.trim()
     val cleanParticipants = sanitizeChatParticipantIds(currentParticipantIds)
     if (!isValidChatUserUid(cleanActor) || cleanActor !in cleanParticipants) {
         return Result.failure(
-            IllegalStateException("Anda bukan anggota komunitas ini."),
+            IllegalStateException(chatStrings.errorNotCommunityMemberSelf),
         )
     }
 
@@ -773,7 +797,7 @@ fun planExitCommunity(
             val chosenSuccessor = if (cleanRequested.isNotEmpty()) {
                 if (!isValidChatUserUid(cleanRequested) || cleanRequested == cleanActor || cleanRequested !in remainingSet) {
                     return Result.failure(
-                        IllegalArgumentException("Penerus Creator harus berasal dari anggota aktif yang tersisa."),
+                        IllegalArgumentException(chatStrings.errorInvalidCreatorSuccessor),
                     )
                 }
                 cleanRequested
@@ -783,7 +807,7 @@ fun planExitCommunity(
                     remainingParticipantIds = remainingParticipantIds,
                     currentAdminIds = effectiveAdminIds,
                 ) ?: return Result.failure(
-                    IllegalStateException("Tidak ditemukan penerus Creator yang valid."),
+                    IllegalStateException(chatStrings.errorNoValidCreatorSuccessor),
                 )
             }
 
@@ -813,7 +837,7 @@ fun planExitCommunity(
                 nextParticipantIds = remainingParticipantIds,
                 nextParticipantNames = nextParticipantNames,
                 nextAdminIds = nextAdminIds,
-                nextStatusOrMembers = formatCommunityMemberCountLabel(remainingParticipantIds.size),
+                nextStatusOrMembers = formatCommunityMemberCountLabel(remainingParticipantIds.size, AppLanguage.ID),
                 nextOwnerId = nextOwnerId,
                 shouldUpdateOwnerId = shouldUpdateOwnerId,
                 shouldUpdateAdminIds = shouldUpdateAdminIds,
@@ -1034,8 +1058,12 @@ fun classifyInboxSelection(
     )
 }
 
-private fun formatCommunityMemberCountLabel(memberCount: Int): String {
-    return "${memberCount.coerceAtLeast(0)} anggota"
+/** Memformat label jumlah anggota komunitas sesuai [language] (default kanonis ID). */
+fun formatCommunityMemberCountLabel(
+    memberCount: Int,
+    language: AppLanguage = AppLanguage.ID,
+): String {
+    return AppStringsProvider.get(language).chat.memberCountLabel(memberCount)
 }
 
 private fun cleanStoredParticipantNames(names: List<String>): List<String> {

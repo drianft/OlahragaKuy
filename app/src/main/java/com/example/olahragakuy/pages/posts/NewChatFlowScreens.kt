@@ -65,6 +65,10 @@ import com.example.olahragakuy.pages.profile.user.LiveAuthorProfile
 import com.example.olahragakuy.pages.profile.user.formatUsernameHandle
 import com.example.olahragakuy.pages.profile.user.normalizeUsername
 import com.example.olahragakuy.ui.components.KuyUserAvatar
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.chat
+import com.example.olahragakuy.ui.i18n.common
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.HomeText
@@ -186,6 +190,8 @@ fun NewChatScreen(
     onSelectContact: (FollowingFriend) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current
+    val chatStrings = strings.chat
     var query by rememberSaveable { mutableStateOf("") }
     val filteredContacts = remember(contacts, query) {
         filterChatContacts(contacts, query)
@@ -216,7 +222,7 @@ fun NewChatScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "Batal",
+                    text = strings.common.cancel,
                     color = NewChatCancelColor,
                     fontFamily = Poppins,
                     fontSize = 15.sp,
@@ -226,7 +232,7 @@ fun NewChatScreen(
             }
 
             Text(
-                text = "Pesan baru",
+                text = chatStrings.newChatTitle,
                 color = Color.White,
                 fontFamily = Poppins,
                 fontSize = 17.sp,
@@ -251,7 +257,7 @@ fun NewChatScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = "Kepada:",
+                text = chatStrings.newChatToLabel,
                 color = NewChatMutedColor,
                 fontFamily = Poppins,
                 fontSize = 13.5.sp,
@@ -274,7 +280,7 @@ fun NewChatScreen(
                     Box(contentAlignment = Alignment.CenterStart) {
                         if (query.isEmpty()) {
                             Text(
-                                text = "Nama atau @username",
+                                text = chatStrings.newChatSearchPlaceholder,
                                 color = NewChatMutedColor.copy(alpha = 0.75f),
                                 fontFamily = Poppins,
                                 fontSize = 13.5.sp,
@@ -293,14 +299,14 @@ fun NewChatScreen(
                         .clip(CircleShape)
                         .clickable(
                             role = Role.Button,
-                            onClickLabel = "Hapus pencarian",
+                            onClickLabel = chatStrings.clearSearchDesc,
                             onClick = { query = "" },
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "Hapus pencarian",
+                        contentDescription = chatStrings.clearSearchDesc,
                         tint = NewChatMutedColor,
                         modifier = Modifier.size(16.dp),
                     )
@@ -337,7 +343,7 @@ fun NewChatScreen(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    text = "Buat komunitas",
+                    text = chatStrings.createCommunityTitle,
                     color = Color.White,
                     fontFamily = Poppins,
                     fontSize = 15.sp,
@@ -346,7 +352,7 @@ fun NewChatScreen(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "Mulai obrolan grup dengan teman",
+                    text = chatStrings.createCommunityRowSubtitle,
                     color = NewChatMutedColor,
                     fontFamily = Poppins,
                     fontSize = 12.sp,
@@ -390,8 +396,8 @@ fun NewChatScreen(
                     NewChatEmptyState(
                         hasQuery = query.isNotBlank(),
                         query = query,
-                        emptyTitle = "Belum ada kontak tersedia",
-                        emptySubtitle = "Ikuti pengguna lain agar bisa langsung memulai percakapan.",
+                        emptyTitle = chatStrings.contactsEmptyTitle,
+                        emptySubtitle = chatStrings.contactsEmptySubtitle,
                         onResetQuery = { query = "" },
                     )
                 }
@@ -450,6 +456,8 @@ private fun CreateCommunityScreenContent(
     initialCommunityName: String = "",
     initialSelectedIds: List<String> = emptyList(),
 ) {
+    val strings = LocalAppStrings.current
+    val chatStrings = strings.chat
     var communityName by rememberSaveable { mutableStateOf(initialCommunityName) }
     var memberQuery by rememberSaveable { mutableStateOf("") }
     var selectedIds by rememberSaveable { mutableStateOf(initialSelectedIds) }
@@ -504,7 +512,7 @@ private fun CreateCommunityScreenContent(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "Batal",
+                    text = strings.common.cancel,
                     color = if (isSubmitting) NewChatMutedColor.copy(alpha = 0.45f) else NewChatCancelColor,
                     fontFamily = Poppins,
                     fontSize = 15.sp,
@@ -520,7 +528,7 @@ private fun CreateCommunityScreenContent(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    text = "Buat komunitas",
+                    text = chatStrings.createCommunityTitle,
                     color = Color.White,
                     fontFamily = Poppins,
                     fontSize = 16.sp,
@@ -530,9 +538,9 @@ private fun CreateCommunityScreenContent(
                 )
                 Text(
                     text = if (selectedMembers.isNotEmpty()) {
-                        "Tambah anggota · ${selectedMembers.size} dipilih"
+                        chatStrings.addMembersSelectedSubtitle(selectedMembers.size)
                     } else {
-                        "Tambah anggota"
+                        chatStrings.addMembersSubtitle
                     },
                     color = NewChatMutedColor,
                     fontFamily = Poppins,
@@ -566,7 +574,7 @@ private fun CreateCommunityScreenContent(
                     )
                 } else {
                     Text(
-                        text = "Selesai",
+                        text = strings.common.done,
                         color = if (canSubmit) HomeOrange else NewChatMutedColor.copy(alpha = 0.45f),
                         fontFamily = Poppins,
                         fontSize = 15.sp,
@@ -594,7 +602,7 @@ private fun CreateCommunityScreenContent(
                         next.take(COMMUNITY_NAME_MAX_LENGTH)
                     }
                 },
-                placeholder = "Nama komunitas",
+                placeholder = chatStrings.communityNamePlaceholder,
                 leadingIcon = Icons.Rounded.Groups,
                 imeAction = ImeAction.Next,
                 enabled = !isSubmitting,
@@ -609,7 +617,7 @@ private fun CreateCommunityScreenContent(
             CommunityPillInputField(
                 value = memberQuery,
                 onValueChange = { memberQuery = it },
-                placeholder = "Cari anggota",
+                placeholder = chatStrings.searchMembersPlaceholder,
                 leadingIcon = Icons.Rounded.Search,
                 imeAction = ImeAction.Search,
                 enabled = !isSubmitting,
@@ -673,7 +681,7 @@ private fun CreateCommunityScreenContent(
                             )
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = "Hapus ${member.displayName}",
+                                contentDescription = chatStrings.removeSelectedMemberDesc(member.displayName),
                                 tint = NewChatMutedColor,
                                 modifier = Modifier.size(14.dp),
                             )
@@ -712,8 +720,8 @@ private fun CreateCommunityScreenContent(
                     NewChatEmptyState(
                         hasQuery = memberQuery.isNotBlank(),
                         query = memberQuery,
-                        emptyTitle = "Belum ada anggota tersedia",
-                        emptySubtitle = "Daftar teman akan muncul di sini untuk ditambahkan ke komunitas.",
+                        emptyTitle = chatStrings.membersEmptyTitle,
+                        emptySubtitle = chatStrings.membersEmptySubtitle,
                         onResetQuery = { memberQuery = "" },
                     )
                 }
@@ -750,6 +758,7 @@ private fun CommunityPillInputField(
     showClearButton: Boolean = false,
     onClear: () -> Unit = {},
 ) {
+    val chatStrings = LocalAppStrings.current.chat
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -813,14 +822,14 @@ private fun CommunityPillInputField(
                     .clickable(
                         enabled = enabled,
                         role = Role.Button,
-                        onClickLabel = "Hapus teks",
+                        onClickLabel = chatStrings.clearTextDesc,
                         onClick = onClear,
                     ),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
-                    contentDescription = "Hapus teks",
+                    contentDescription = chatStrings.clearTextDesc,
                     tint = NewChatMutedColor,
                     modifier = Modifier.size(16.dp),
                 )
@@ -891,6 +900,7 @@ private fun CommunitySelectionIndicator(
     selected: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val chatStrings = LocalAppStrings.current.chat
     Box(
         modifier = modifier
             .size(24.dp)
@@ -906,7 +916,7 @@ private fun CommunitySelectionIndicator(
         if (selected) {
             Icon(
                 imageVector = Icons.Rounded.Check,
-                contentDescription = "Terpilih",
+                contentDescription = chatStrings.selectedBadgeDesc,
                 tint = Color.White,
                 modifier = Modifier.size(15.dp),
             )
@@ -923,6 +933,7 @@ private fun NewChatEmptyState(
     onResetQuery: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val chatStrings = LocalAppStrings.current.chat
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -937,7 +948,7 @@ private fun NewChatEmptyState(
             modifier = Modifier.size(38.dp),
         )
         Text(
-            text = if (hasQuery) "Kontak tidak ditemukan" else emptyTitle,
+            text = if (hasQuery) chatStrings.contactsNotFoundTitle else emptyTitle,
             color = Color.White,
             fontFamily = Poppins,
             fontSize = 15.sp,
@@ -946,7 +957,7 @@ private fun NewChatEmptyState(
         )
         Text(
             text = if (hasQuery) {
-                "Tidak ada pengguna yang cocok dengan \"${query.trim()}\"."
+                chatStrings.contactsNotFoundSubtitle(query.trim())
             } else {
                 emptySubtitle
             },
@@ -960,7 +971,7 @@ private fun NewChatEmptyState(
             Spacer(modifier = Modifier.height(2.dp))
             TextButton(onClick = onResetQuery) {
                 Text(
-                    text = "Reset pencarian",
+                    text = chatStrings.resetSearchButton,
                     color = HomeOrange,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
@@ -993,10 +1004,10 @@ private val PreviewNewChatContacts = listOf(
     ),
 )
 
-@Preview(name = "Pesan Baru Ala X", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Pesan Baru Ala X (ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun NewChatScreenPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         NewChatScreen(
             contacts = PreviewNewChatContacts,
             onCancel = {},
@@ -1006,10 +1017,23 @@ private fun NewChatScreenPreview() {
     }
 }
 
-@Preview(name = "Buat Komunitas Ala X", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "Pesan Baru Ala X (EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun NewChatScreenEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        NewChatScreen(
+            contacts = PreviewNewChatContacts,
+            onCancel = {},
+            onOpenCreateCommunity = {},
+            onSelectContact = {},
+        )
+    }
+}
+
+@Preview(name = "Buat Komunitas Ala X (ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun CreateCommunityScreenPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         CreateCommunityScreenContent(
             contacts = PreviewNewChatContacts,
             isLoadingContacts = false,
@@ -1018,6 +1042,23 @@ private fun CreateCommunityScreenPreview() {
             onCancel = {},
             onCreateCommunity = { _, _ -> },
             initialCommunityName = "Lari Pagi Minggu",
+            initialSelectedIds = listOf("u_budi", "u_nadia"),
+        )
+    }
+}
+
+@Preview(name = "Buat Komunitas Ala X (EN)", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun CreateCommunityScreenEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        CreateCommunityScreenContent(
+            contacts = PreviewNewChatContacts,
+            isLoadingContacts = false,
+            isSubmitting = false,
+            errorMessage = null,
+            onCancel = {},
+            onCreateCommunity = { _, _ -> },
+            initialCommunityName = "Sunday Morning Run",
             initialSelectedIds = listOf("u_budi", "u_nadia"),
         )
     }

@@ -45,6 +45,9 @@ import com.example.olahragakuy.pages.business.BusinessAccountBadge
 import com.example.olahragakuy.pages.business.BusinessVenueSummary
 import com.example.olahragakuy.pages.business.BusinessVenueSummaryCard
 import com.example.olahragakuy.ui.components.KuySubScreenTopBar
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.profile
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 
@@ -74,8 +77,8 @@ internal fun ProfileHeaderSection(
     showAdminBusinessNameButton: Boolean = false,
     pendingBusinessNameRequestCount: Int = 0,
     onOpenAdminBusinessNameRequests: (() -> Unit)? = null,
-    primaryActionLabel: String = "Edit Profil",
-    secondaryActionLabel: String = "Bagikan Profil",
+    primaryActionLabel: String = LocalAppStrings.current.profile.editProfileButton,
+    secondaryActionLabel: String = LocalAppStrings.current.profile.shareProfileButton,
     primaryActionSelected: Boolean = false,
     primaryActionEnabled: Boolean = true,
     isBusinessAccount: Boolean = false,
@@ -85,8 +88,10 @@ internal fun ProfileHeaderSection(
     onOpenVenueSettings: (() -> Unit)? = null,
     applyTopBarStatusBarsPadding: Boolean = false,
 ) {
+    val strings = LocalAppStrings.current
+    val profileStrings = strings.profile
     val resolvedDisplayName = normalizeDisplayName(displayName)
-        .ifEmpty { normalizeDisplayName(username).ifEmpty { "Pengguna" } }
+        .ifEmpty { normalizeDisplayName(username).ifEmpty { profileStrings.defaultUserName } }
     val resolvedHandle = formatUsernameHandle(
         rawUsername = username,
         fallbackDisplayName = resolvedDisplayName,
@@ -163,9 +168,9 @@ internal fun ProfileHeaderSection(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                StatItem(postsCount.toString(), "Postingan")
-                StatItem(followers.toString(), "Pengikut")
-                StatItem(following.toString(), "Mengikuti")
+                StatItem(postsCount.toString(), profileStrings.statPostsLabel)
+                StatItem(followers.toString(), profileStrings.statFollowersLabel)
+                StatItem(following.toString(), profileStrings.statFollowingLabel)
             }
 
             Spacer(Modifier.height(24.dp))
@@ -200,6 +205,8 @@ internal fun ProfileHeaderSection(
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Button(
@@ -217,6 +224,8 @@ internal fun ProfileHeaderSection(
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -249,18 +258,21 @@ internal fun ProfileHeaderSection(
             ) {
                 ProfileTab(
                     icon = Icons.Default.Image,
+                    contentDescription = ProfileContentTab.FEED.localizedLabel(strings),
                     selected = selectedTab == ProfileContentTab.FEED,
                     modifier = Modifier.weight(1f),
                     onClick = { onTabSelected(ProfileContentTab.FEED) },
                 )
                 ProfileTab(
                     icon = Icons.Default.GridView,
+                    contentDescription = ProfileContentTab.GRID.localizedLabel(strings),
                     selected = selectedTab == ProfileContentTab.GRID,
                     modifier = Modifier.weight(1f),
                     onClick = { onTabSelected(ProfileContentTab.GRID) },
                 )
                 ProfileTab(
                     icon = Icons.Default.PersonPin,
+                    contentDescription = ProfileContentTab.TAGGED.localizedLabel(strings),
                     selected = selectedTab == ProfileContentTab.TAGGED,
                     modifier = Modifier.weight(1f),
                     onClick = { onTabSelected(ProfileContentTab.TAGGED) },
@@ -320,6 +332,7 @@ private fun ProfileTopBarActions(
     pendingBusinessNameRequestCount: Int = 0,
     onOpenAdminBusinessNameRequests: (() -> Unit)? = null,
 ) {
+    val profileStrings = LocalAppStrings.current.profile
     if (showAdminBusinessNameButton && onOpenAdminBusinessNameRequests != null) {
         Box(
             modifier = Modifier
@@ -329,7 +342,7 @@ private fun ProfileTopBarActions(
         ) {
             Icon(
                 imageVector = Icons.Rounded.Storefront,
-                contentDescription = "Permintaan Ubah Nama Bisnis",
+                contentDescription = profileStrings.adminBusinessNameRequestsDesc,
                 tint = TextWhite,
                 modifier = Modifier.size(28.dp),
             )
@@ -367,7 +380,7 @@ private fun ProfileTopBarActions(
     if (showAdminDashboard) {
         Icon(
             painter = painterResource(id = R.drawable.ic_admin_dashboard_report),
-            contentDescription = "Dashboard Laporan",
+            contentDescription = profileStrings.adminDashboardDesc,
             tint = TextWhite,
             modifier = Modifier
                 .size(32.dp)
@@ -380,7 +393,7 @@ private fun ProfileTopBarActions(
     if (showMenu) {
         Icon(
             imageVector = Icons.Default.Menu,
-            contentDescription = "Menu",
+            contentDescription = profileStrings.menuDesc,
             tint = TextWhite,
             modifier = Modifier
                 .size(36.dp)
@@ -411,6 +424,7 @@ private fun StatItem(value: String, label: String) {
 @Composable
 private fun ProfileTab(
     icon: ImageVector,
+    contentDescription: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
@@ -427,17 +441,17 @@ private fun ProfileTab(
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = null,
+            contentDescription = contentDescription,
             tint = if (selected) GrayLight else BlueTab,
             modifier = Modifier.size(26.dp),
         )
     }
 }
 
-@Preview(name = "Header Profil Sendiri (Tanpa Back)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Header Profil Sendiri (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun ProfileHeaderOwnPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         ProfileHeaderSection(
             username = "bibi.olahraga",
             displayName = "Bibi Olahraga",
@@ -456,10 +470,33 @@ private fun ProfileHeaderOwnPreview() {
     }
 }
 
-@Preview(name = "Header Profil Orang Lain (Dengan Back)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Own Profile Header (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun ProfileHeaderOwnEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        ProfileHeaderSection(
+            username = "bibi.olahraga",
+            displayName = "Bibi Olahraga",
+            postsCount = 8,
+            followers = 42,
+            following = 19,
+            bio = "Slow and steady, consistency is key!",
+            selectedTab = ProfileContentTab.FEED,
+            onTabSelected = {},
+            onBack = {},
+            onMenu = {},
+            onEditProfile = {},
+            onShareProfile = {},
+            showBackButton = false,
+        )
+    }
+}
+
+@Preview(name = "Header Profil Orang Lain (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun ProfileHeaderOtherUserPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        val profileStrings = LocalAppStrings.current.profile
         ProfileHeaderSection(
             username = "pecinta.jogging",
             displayName = "Pecinta Jogging",
@@ -475,16 +512,42 @@ private fun ProfileHeaderOtherUserPreview() {
             onShareProfile = {},
             showBackButton = true,
             showMenu = false,
-            primaryActionLabel = "Ikuti",
-            secondaryActionLabel = "Pesan",
+            primaryActionLabel = profileStrings.followButton,
+            secondaryActionLabel = profileStrings.messageButton,
         )
     }
 }
 
-@Preview(name = "Header Admin TopBar + Badge", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(name = "Other User Profile Header (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun ProfileHeaderOtherUserEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        val profileStrings = LocalAppStrings.current.profile
+        ProfileHeaderSection(
+            username = "pecinta.jogging",
+            displayName = "Pecinta Jogging",
+            postsCount = 15,
+            followers = 128,
+            following = 64,
+            bio = "Morning jogging every weekend.",
+            selectedTab = ProfileContentTab.FEED,
+            onTabSelected = {},
+            onBack = {},
+            onMenu = {},
+            onEditProfile = {},
+            onShareProfile = {},
+            showBackButton = true,
+            showMenu = false,
+            primaryActionLabel = profileStrings.followButton,
+            secondaryActionLabel = profileStrings.messageButton,
+        )
+    }
+}
+
+@Preview(name = "Header Admin TopBar + Badge (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun ProfileHeaderAdminTopBarPreview() {
-    OlahragaKuyTheme {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
         ProfileHeaderSection(
             username = "admin.olahragakuy",
             displayName = "Admin OlahragaKuy",
@@ -492,6 +555,33 @@ private fun ProfileHeaderAdminTopBarPreview() {
             followers = 250,
             following = 14,
             bio = "Pengelola komunitas OlahragaKuy",
+            selectedTab = ProfileContentTab.FEED,
+            onTabSelected = {},
+            onBack = {},
+            onMenu = {},
+            onEditProfile = {},
+            onShareProfile = {},
+            showBackButton = false,
+            showAdminDashboard = true,
+            onAdminDashboardClick = {},
+            showAdminBusinessNameButton = true,
+            pendingBusinessNameRequestCount = 3,
+            onOpenAdminBusinessNameRequests = {},
+        )
+    }
+}
+
+@Preview(name = "Admin Profile Header + Badge (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun ProfileHeaderAdminTopBarEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        ProfileHeaderSection(
+            username = "admin.olahragakuy",
+            displayName = "Admin OlahragaKuy",
+            postsCount = 12,
+            followers = 250,
+            following = 14,
+            bio = "OlahragaKuy community manager",
             selectedTab = ProfileContentTab.FEED,
             onTabSelected = {},
             onBack = {},

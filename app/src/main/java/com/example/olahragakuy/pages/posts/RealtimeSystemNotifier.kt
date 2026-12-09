@@ -13,6 +13,10 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.olahragakuy.MainActivity
 import com.example.olahragakuy.R
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.notification
 
 data class SystemNotificationContent(
     val title: String,
@@ -28,14 +32,18 @@ fun buildChatNotificationContent(
     senderName: String,
     messageText: String,
     venueInviteTitle: String? = null,
+    language: AppLanguage = AppLanguage.ID,
 ): SystemNotificationContent {
-    val cleanSender = senderName.trim().ifEmpty { "Teman" }
-    val cleanRoom = roomName.trim().ifEmpty { if (isGroup) "Grup Olahraga" else cleanSender }
+    val notifStrings = AppStringsProvider.get(language).notification
+    val cleanSender = senderName.trim().ifEmpty { notifStrings.fallbackFriendName }
+    val cleanRoom = roomName.trim().ifEmpty {
+        if (isGroup) notifStrings.fallbackGroupName else cleanSender
+    }
     val cleanVenue = venueInviteTitle?.trim().orEmpty()
     val preview = when {
-        cleanVenue.isNotEmpty() -> "Mengirim ajakan olahraga di $cleanVenue"
+        cleanVenue.isNotEmpty() -> notifStrings.chatVenueInvite(cleanVenue)
         messageText.trim().isNotEmpty() -> messageText.trim()
-        else -> "Mengirim pesan baru"
+        else -> notifStrings.chatNewMessageFallback
     }
     return if (isGroup) {
         SystemNotificationContent(
@@ -56,28 +64,30 @@ fun buildChatNotificationContent(
 fun buildSocialNotificationContent(
     actorName: String,
     type: NotificationType,
+    language: AppLanguage = AppLanguage.ID,
 ): SystemNotificationContent {
-    val cleanActor = actorName.trim().ifEmpty { "Seseorang" }
+    val notifStrings = AppStringsProvider.get(language).notification
+    val cleanActor = actorName.trim().ifEmpty { notifStrings.fallbackSomeoneName }
     return when (type) {
         NotificationType.TAG -> SystemNotificationContent(
-            title = "Ditandai di Postingan",
-            body = "$cleanActor menandai Anda di sebuah postingan.",
+            title = notifStrings.socialTagTitle,
+            body = notifStrings.socialTagBody(cleanActor),
         )
         NotificationType.COMMENT -> SystemNotificationContent(
-            title = "Komentar Baru",
-            body = "$cleanActor mengomentari postingan Anda.",
+            title = notifStrings.socialCommentTitle,
+            body = notifStrings.socialCommentBody(cleanActor),
         )
         NotificationType.LIKE -> SystemNotificationContent(
-            title = "Suka Baru",
-            body = "$cleanActor menyukai postingan Anda.",
+            title = notifStrings.socialLikeTitle,
+            body = notifStrings.socialLikeBody(cleanActor),
         )
         NotificationType.WARNING -> SystemNotificationContent(
-            title = "Peringatan Admin",
-            body = "Admin mengirimkan peringatan terkait postingan atau akun Anda.",
+            title = notifStrings.socialWarningTitle,
+            body = notifStrings.socialWarningBody,
         )
         NotificationType.REPORT_SENT -> SystemNotificationContent(
-            title = "Laporan Berhasil Dikirim",
-            body = "Laporan Anda telah diterima dan akan segera ditinjau oleh Admin.",
+            title = notifStrings.socialReportSentTitle,
+            body = notifStrings.socialReportSentBody,
         )
     }
 }
@@ -101,6 +111,8 @@ object RealtimeSystemNotifier {
     const val EXTRA_OPEN_NOTIFICATIONS = "extra_open_notifications_from_notification"
     const val EXTRA_OPEN_NOTIFICATION_POST_ID = "extra_open_notification_post_id"
 
+    private const val LANGUAGE_LISTENER_KEY = "realtime_system_notifier"
+
     private val activeSocialNotificationIds = mutableSetOf<Int>()
 
     fun hasNotificationPermission(context: Context): Boolean {
@@ -115,32 +127,33 @@ object RealtimeSystemNotifier {
     }
 
     fun ensureChannels(context: Context) {
-        val manager = context.applicationContext.getSystemService(NotificationManager::class.java)
+        val appContext = context.applicationContext
+        AppLanguageHolder.registerLanguageChangeListener(LANGUAGE_LISTENER_KEY) { listenerContext, _ ->
+            ensureChannels(listenerContext)
+        }
+        val manager = appContext.getSystemService(NotificationManager::class.java)
             ?: return
+        val notifStrings = AppStringsProvider.get(appContext).notification
 
-        if (manager.getNotificationChannel(CHANNEL_CHAT_ID) == null) {
-            val chatChannel = NotificationChannel(
-                CHANNEL_CHAT_ID,
-                "Pesan Chat",
-                NotificationManager.IMPORTANCE_HIGH,
-            ).apply {
-                description = "Notifikasi pesan masuk dan ajakan olahraga di chat"
-                enableVibration(true)
-            }
-            manager.createNotificationChannel(chatChannel)
+        val chatChannel = NotificationChannel(
+            CHANNEL_CHAT_ID,
+            notifStrings.channelChatName,
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = notifStrings.channelChatDesc
+            enableVibration(true)
         }
+        manager.createNotificationChannel(chatChannel)
 
-        if (manager.getNotificationChannel(CHANNEL_SOCIAL_ID) == null) {
-            val socialChannel = NotificationChannel(
-                CHANNEL_SOCIAL_ID,
-                "Aktivitas Sosial",
-                NotificationManager.IMPORTANCE_HIGH,
-            ).apply {
-                description = "Notifikasi saat ditandai di postingan, dikomentari, atau disukai"
-                enableVibration(true)
-            }
-            manager.createNotificationChannel(socialChannel)
+        val socialChannel = NotificationChannel(
+            CHANNEL_SOCIAL_ID,
+            notifStrings.channelSocialName,
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = notifStrings.channelSocialDesc
+            enableVibration(true)
         }
+        manager.createNotificationChannel(socialChannel)
     }
 
     fun showChatNotification(
@@ -156,12 +169,14 @@ object RealtimeSystemNotifier {
         if (!hasNotificationPermission(appContext)) return
         ensureChannels(appContext)
 
+        val activeLanguage = AppLanguageHolder.resolve(appContext)
         val content = buildChatNotificationContent(
             roomName = roomName,
             isGroup = isGroup,
             senderName = senderName,
             messageText = messageText,
             venueInviteTitle = venueInviteTitle,
+            language = activeLanguage,
         )
         val notificationId = chatNotificationIdForRoom(roomId)
 
@@ -214,7 +229,12 @@ object RealtimeSystemNotifier {
         if (!hasNotificationPermission(appContext)) return
         ensureChannels(appContext)
 
-        val content = buildSocialNotificationContent(actorName = actorName, type = type)
+        val activeLanguage = AppLanguageHolder.resolve(appContext)
+        val content = buildSocialNotificationContent(
+            actorName = actorName,
+            type = type,
+            language = activeLanguage,
+        )
         val notificationId = socialNotificationIdFor(notificationDocId)
 
         val openIntent = Intent(appContext, MainActivity::class.java).apply {

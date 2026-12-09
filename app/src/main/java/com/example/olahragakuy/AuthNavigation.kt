@@ -91,6 +91,7 @@ import com.example.olahragakuy.pages.venuefinder.VenueChatBridge
 import com.example.olahragakuy.pages.venuefinder.VenueChatTarget
 import com.example.olahragakuy.pages.venuefinder.VenueFinderScreen
 import com.example.olahragakuy.ui.components.HomeNavTab
+import com.example.olahragakuy.ui.i18n.LocalAppStrings
 import com.example.olahragakuy.ui.theme.KuyNavy
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
@@ -119,6 +120,7 @@ fun AuthNavigation(
     val refreshRegistry = remember { RefreshRegistry() }
     val currentEntry by navController.currentBackStackEntryAsState()
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
     val coroutineScope = rememberCoroutineScope()
     var currentUserRole by rememberSaveable { mutableStateOf(ACCOUNT_ROLE_MEMBER) }
     var currentUserBusinessName by remember { mutableStateOf("") }
@@ -423,7 +425,7 @@ fun AuthNavigation(
             navigateToOwnProfile()
         } else {
             val encodedUid = Uri.encode(cleanUid)
-            val encodedName = Uri.encode(displayName.trim().ifEmpty { "Pengguna" })
+            val encodedName = Uri.encode(displayName.trim().ifEmpty { strings.commonDefaultUserName })
             navController.navigate("user_profile?userId=$encodedUid&name=$encodedName") {
                 launchSingleTop = false
             }
@@ -444,7 +446,7 @@ fun AuthNavigation(
             }
         } else if (cleanUid.isNotEmpty()) {
             val encodedUid = Uri.encode(cleanUid)
-            val encodedName = Uri.encode(displayName.trim().ifEmpty { "Pengguna" })
+            val encodedName = Uri.encode(displayName.trim().ifEmpty { strings.commonDefaultUserName })
             navController.navigate("user_profile?userId=$encodedUid&name=$encodedName") {
                 launchSingleTop = true
             }
@@ -1088,11 +1090,11 @@ fun AuthNavigation(
             route = "user_profile?userId={userId}&name={name}",
             arguments = listOf(
                 navArgument("userId") { type = NavType.StringType; defaultValue = "" },
-                navArgument("name") { type = NavType.StringType; defaultValue = "Pengguna" },
+                navArgument("name") { type = NavType.StringType; defaultValue = "" },
             ),
         ) { entry ->
             val targetUserId = entry.arguments?.getString("userId").orEmpty()
-            val targetName = entry.arguments?.getString("name").orEmpty().ifBlank { "Pengguna" }
+            val targetName = entry.arguments?.getString("name").orEmpty().ifBlank { strings.commonDefaultUserName }
             val activeUid = currentUserUid ?: auth.currentUser?.uid
             val unreadChatCount = RealtimeBadgeStore.unreadChatTotalFor(activeUid)
             OtherUserProfileScreen(

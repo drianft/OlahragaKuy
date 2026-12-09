@@ -11,6 +11,9 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import com.example.olahragakuy.ui.components.RefreshRegistry
 import com.example.olahragakuy.ui.components.addRefreshableSnapshotListener
+import com.example.olahragakuy.ui.i18n.AppLanguageHolder
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
+import com.example.olahragakuy.ui.i18n.notification
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
@@ -47,7 +50,8 @@ data class BadgeNotificationMeta(
 
 private data class ObservedChatRoomMeta(
     val roomId: String,
-    val displayName: String,
+    val rawName: String,
+    val participantNames: List<String>,
     val isGroup: Boolean,
 )
 
@@ -770,6 +774,7 @@ fun observeRealtimeBadges(
     }
 
     val appContext = context.applicationContext
+    AppLanguageHolder.ensureInitialized(appContext)
     RealtimeSystemNotifier.ensureChannels(appContext)
     RealtimeBadgeStore.bindUser(
         userId = cleanUid,
@@ -885,15 +890,10 @@ fun observeRealtimeBadges(
                     )
                     if (isParticipant) {
                         activeRoomIds += doc.id
-                        val resolvedDisplayName = resolveChatRoomDisplayName(
-                            fallbackName = rawName.ifBlank { if (isGroup) "Grup Olahraga" else "Teman" },
-                            isGroup = isGroup,
-                            participantNames = memberNames,
-                            currentUserName = userDisplayName,
-                        )
                         roomMetaById[doc.id] = ObservedChatRoomMeta(
                             roomId = doc.id,
-                            displayName = resolvedDisplayName,
+                            rawName = rawName,
+                            participantNames = memberNames,
                             isGroup = isGroup,
                         )
                         val cutoffState = if (isGroup) {
@@ -1040,10 +1040,27 @@ fun observeRealtimeBadges(
                                     parsedMsgs.forEach { notifiedMessageIds += it.id }
                                     if (freshIncoming != null) {
                                         val currentMeta = roomMetaById[roomId]
+                                        val activeNotifStrings = AppStringsProvider.get(appContext).notification
+                                        val resolvedRoomName = if (currentMeta != null) {
+                                            resolveChatRoomDisplayName(
+                                                fallbackName = currentMeta.rawName.ifBlank {
+                                                    if (currentMeta.isGroup) {
+                                                        activeNotifStrings.fallbackGroupName
+                                                    } else {
+                                                        activeNotifStrings.fallbackFriendName
+                                                    }
+                                                },
+                                                isGroup = currentMeta.isGroup,
+                                                participantNames = currentMeta.participantNames,
+                                                currentUserName = userDisplayName,
+                                            )
+                                        } else {
+                                            freshIncoming.senderName
+                                        }
                                         RealtimeSystemNotifier.showChatNotification(
                                             context = appContext,
                                             roomId = roomId,
-                                            roomName = currentMeta?.displayName ?: freshIncoming.senderName,
+                                            roomName = resolvedRoomName,
                                             isGroup = currentMeta?.isGroup ?: false,
                                             senderName = freshIncoming.senderName,
                                             messageText = freshIncoming.text,
