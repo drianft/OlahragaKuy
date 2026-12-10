@@ -160,12 +160,15 @@ internal class PostCommentsState(
     val liveProfiles: Map<String, LiveAuthorProfile>,
     val inputFocusRequester: FocusRequester,
     val onNewCommentTextChange: (String) -> Unit,
-    val onSelectReplyTarget: (CommentData) -> Unit,
+    val onSelectReplyTarget: (CommentData, Boolean) -> Unit,
     val onClearReplyTarget: () -> Unit,
     val onToggleThread: (String) -> Unit,
     val onRetry: () -> Unit,
-    val onSendComment: () -> Unit,
+    val onSendComment: (onSuccess: (() -> Unit)?) -> Unit,
     val onReportSendError: (String) -> Unit,
+    val currentUserDisplayName: String = "",
+    val currentUserUsername: String = "",
+    val currentUserPhotoUrl: String? = null,
 ) {
     val totalCount: Int
         get() = comments.size
@@ -182,11 +185,12 @@ internal class PostCommentsState(
         }
     }
 
-    fun sendComment() = onSendComment()
+    fun sendComment(onSuccess: (() -> Unit)? = null) = onSendComment(onSuccess)
 
     fun retry() = onRetry()
 
-    fun selectReplyTarget(comment: CommentData) = onSelectReplyTarget(comment)
+    fun selectReplyTarget(comment: CommentData, requestFocus: Boolean = true) =
+        onSelectReplyTarget(comment, requestFocus)
 
     fun clearReplyTarget() = onClearReplyTarget()
 
@@ -229,6 +233,9 @@ internal fun rememberPostCommentsState(
         currentUser.resolveDisplayName(defaultName)
     }
     var currentDisplayName by remember(initialFallbackName) { mutableStateOf(initialFallbackName) }
+    var currentPhotoUrl by remember(currentUser) {
+        mutableStateOf(if (isPreview) null else currentUser?.photoUrl?.toString()?.takeIf { it.isNotBlank() })
+    }
     var currentUsername by remember(currentUser, initialFallbackName) {
         mutableStateOf(
             resolveSafeUsernameFallback(
@@ -266,6 +273,9 @@ internal fun rememberPostCommentsState(
                 )
                 currentDisplayName = loadedDisplay
                 currentUsername = loadedUsername
+                val loadedPhoto = listOf("photoUrl", "avatarUrl")
+                    .firstNotNullOfOrNull { key -> doc.getString(key)?.trim()?.takeIf { it.isNotEmpty() } }
+                if (loadedPhoto != null) currentPhotoUrl = loadedPhoto
             }
     }
 
@@ -357,7 +367,7 @@ internal fun rememberPostCommentsState(
         }
     }
 
-    val handleSendComment: () -> Unit = send@{
+    val handleSendComment: (onSuccess: (() -> Unit)?) -> Unit = send@{ onSuccess ->
         val commentText = newCommentText.trim()
         if (isPreview || commentText.isBlank()) return@send
         val activeStrings = AppStringsProvider.get(context)
@@ -429,6 +439,7 @@ internal fun rememberPostCommentsState(
                     newCommentText = ""
                     replyTarget = null
                     sending = false
+                    onSuccess?.invoke()
                 }
                 .addOnFailureListener {
                     sending = false
@@ -453,12 +464,14 @@ internal fun rememberPostCommentsState(
             newCommentText = it
             if (sendError != null) sendError = null
         },
-        onSelectReplyTarget = { comment ->
+        onSelectReplyTarget = { comment, requestFocus ->
             replyTarget = comment
             val rootId = rootByComment[comment.id] ?: comment.id
             expandedThreads = (expandedThreads + rootId).distinct()
-            runCatching { inputFocus.requestFocus() }
-            keyboard?.show()
+            if (requestFocus) {
+                runCatching { inputFocus.requestFocus() }
+                keyboard?.show()
+            }
         },
         onClearReplyTarget = { replyTarget = null },
         onToggleThread = { rootId ->
@@ -471,6 +484,9 @@ internal fun rememberPostCommentsState(
         onRetry = { retry++ },
         onSendComment = handleSendComment,
         onReportSendError = { sendError = it },
+        currentUserDisplayName = currentDisplayName,
+        currentUserUsername = currentUsername,
+        currentUserPhotoUrl = currentPhotoUrl,
     )
 }
 
@@ -482,6 +498,7 @@ internal fun LazyListScope.postCommentThreadItems(
     state: PostCommentsState,
     horizontalPadding: Dp = 0.dp,
     onAuthorClick: ((userId: String, displayName: String) -> Unit)? = null,
+    onReplyClick: ((CommentData) -> Unit)? = null,
 ) {
     when {
         state.isLoading -> item(key = "comments_loading") {
@@ -537,7 +554,13 @@ internal fun LazyListScope.postCommentThreadItems(
                 isReply = row.second,
                 postId = state.postId,
                 canReply = !state.isSending,
-                onReply = { state.selectReplyTarget(comment) },
+                onReply = {
+                    if (onReplyClick != null) {
+                        onReplyClick(comment)
+                    } else {
+                        state.selectReplyTarget(comment)
+                    }
+                },
                 onShare = {
                     val mention = comment.replyToAuthorName?.let { "@$it " }.orEmpty()
                     val shareIntent = Intent(Intent.ACTION_SEND).apply {

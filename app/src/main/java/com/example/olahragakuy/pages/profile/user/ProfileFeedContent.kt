@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import com.example.olahragakuy.R
+import com.example.olahragakuy.pages.posts.FEED_CAPTION_MAX_LINES
 import com.example.olahragakuy.pages.posts.FollowingFriend
 import com.example.olahragakuy.pages.posts.LocalLikedByIds
 import com.example.olahragakuy.pages.posts.currentUserOrNull
@@ -786,9 +787,15 @@ private fun ProfilePostXItem(
                     }
                 }
 
-                // 2. Caption menempel rapat langsung di bawah Header (Adaptive Typography)
+                // 2. Caption menempel rapat langsung di bawah Header (Adaptive Typography + 3 baris di feed)
                 if (post.caption.isNotBlank()) {
                     val captionSpec = resolvePostCaptionTypography(post.caption, post.imageUrl)
+                    var hasCaptionOverflow by remember(post.documentId, post.id, post.caption, isPreview) {
+                        mutableStateOf(
+                            isPreview &&
+                                (post.caption.trim().length > 140 || post.caption.count { it == '\n' } >= FEED_CAPTION_MAX_LINES),
+                        )
+                    }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = post.caption,
@@ -796,7 +803,28 @@ private fun ProfilePostXItem(
                         fontFamily = Poppins,
                         fontSize = captionSpec.fontSizeSp.sp,
                         lineHeight = captionSpec.lineHeightSp.sp,
+                        maxLines = FEED_CAPTION_MAX_LINES,
+                        overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { layoutResult ->
+                            hasCaptionOverflow = layoutResult.hasVisualOverflow
+                        },
                     )
+                    if (hasCaptionOverflow) {
+                        Text(
+                            text = strings.feed.captionShowMore,
+                            color = HomeOrange,
+                            fontFamily = Poppins,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            modifier = Modifier
+                                .padding(top = 2.dp)
+                                .clickable(
+                                    role = Role.Button,
+                                    onClick = onClick,
+                                ),
+                        )
+                    }
                 }
 
                 // 3. Opsi A: Topik (#...) & Tag Teman kompak di bawah Caption
@@ -1075,9 +1103,15 @@ private fun ProfileTaggedPostXItem(
                     }
                 }
 
-                // 2. Caption ringkas (adaptif, maks 4 baris)
+                // 2. Caption ringkas (adaptif, maks 3 baris + "Lihat selengkapnya")
                 if (post.caption.isNotBlank()) {
                     val captionSpec = resolvePostCaptionTypography(post.caption, post.imageUrl)
+                    var hasCaptionOverflow by remember(post.documentId, post.id, post.caption, isPreview) {
+                        mutableStateOf(
+                            isPreview &&
+                                (post.caption.trim().length > 140 || post.caption.count { it == '\n' } >= FEED_CAPTION_MAX_LINES),
+                        )
+                    }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = post.caption,
@@ -1085,9 +1119,28 @@ private fun ProfileTaggedPostXItem(
                         fontFamily = Poppins,
                         fontSize = captionSpec.fontSizeSp.sp,
                         lineHeight = captionSpec.lineHeightSp.sp,
-                        maxLines = 4,
+                        maxLines = FEED_CAPTION_MAX_LINES,
                         overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { layoutResult ->
+                            hasCaptionOverflow = layoutResult.hasVisualOverflow
+                        },
                     )
+                    if (hasCaptionOverflow) {
+                        Text(
+                            text = strings.feed.captionShowMore,
+                            color = HomeOrange,
+                            fontFamily = Poppins,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            modifier = Modifier
+                                .padding(top = 2.dp)
+                                .clickable(
+                                    role = Role.Button,
+                                    onClick = onClick,
+                                ),
+                        )
+                    }
                 }
 
                 // 3. Topik & Tag Teman
@@ -1297,7 +1350,7 @@ private fun ProfileFeedContentXStylePreview() {
                 ),
                 UserPost(
                     id = 2,
-                    caption = "Lari ringan 3 km pagi ini sebelum berangkat kerja. Pelan-pelan tapi rutin!",
+                    caption = "Lari ringan 3 km pagi ini sebelum berangkat kerja, lalu lanjut pendinginan dan stretching punggung selama 15 menit supaya badan terasa lebih bugar dan siap beraktivitas seharian penuh tanpa kaku.",
                     time = "2 jam lalu",
                     category = "Lari",
                     taggedNames = listOf("Nadia"),
@@ -1346,7 +1399,7 @@ private fun ProfileFeedContentXStyleEnPreview() {
                 ),
                 UserPost(
                     id = 2,
-                    caption = "Easy 3 km run before work. Slow and steady every week!",
+                    caption = "Easy 3 km run before work, followed by 15 minutes of gentle cool-down stretches for my back and calves so my body feels refreshed and steady through the whole busy day ahead.",
                     time = "2 jam lalu",
                     category = "Lari",
                     taggedNames = listOf("Nadia"),
@@ -1396,7 +1449,7 @@ private fun ProfileTaggedFeedIdPreview() {
                 UserPost(
                     id = 102,
                     documentId = "tag_2",
-                    caption = "Makasih sudah nemenin pemanasan sebelum badminton tadi sore!",
+                    caption = "Makasih banget sudah nemenin pemanasan, latihan footwork ringan, dan main badminton santai sore ini sampai tuntas; seru banget buat pemula yang ingin rutin gerak tanpa tekanan!",
                     time = "1 hari lalu",
                     category = "Badminton",
                     taggedNames = listOf("Bibi Olahraga"),
@@ -1448,7 +1501,7 @@ private fun ProfileTaggedFeedEnPreview() {
                 UserPost(
                     id = 102,
                     documentId = "tag_2",
-                    caption = "Thanks for joining the warm-up before badminton this afternoon!",
+                    caption = "Huge thanks for joining the warm-up, light footwork drills, and relaxed badminton session this afternoon; such a welcoming way for beginners to stay active every week without pressure!",
                     time = "1 hari lalu",
                     category = "Badminton",
                     taggedNames = listOf("Bibi Olahraga"),

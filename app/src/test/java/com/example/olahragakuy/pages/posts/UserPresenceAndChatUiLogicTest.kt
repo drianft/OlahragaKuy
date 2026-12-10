@@ -3,6 +3,8 @@ package com.example.olahragakuy.pages.posts
 import com.example.olahragakuy.ui.components.computeAutoSnapTargetOffsetPx
 import com.example.olahragakuy.ui.components.computeAutoSnapTargetProgress
 import com.example.olahragakuy.ui.components.computeStickySubHeaderTranslationYPx
+import com.example.olahragakuy.ui.components.isListScrollable
+import com.example.olahragakuy.ui.components.shouldEnableFeedScrollHide
 import java.util.Calendar
 import java.util.TimeZone
 import org.junit.Assert.assertEquals
@@ -502,5 +504,115 @@ class UserPresenceAndChatUiLogicTest {
             ),
             0.0001f,
         )
+    }
+
+    // =========================================================================
+    // 5. Guard Scroll-Hide Daftar Pendek (HomeFeedScrollState.kt - Fase 3.2)
+    // =========================================================================
+
+    @Test
+    fun isListScrollableAndShouldEnableFeedScrollHideGuardShortListsAndLockState() {
+        // Daftar pendek: tidak bisa scroll ke depan maupun ke belakang
+        assertFalse(isListScrollable(canScrollForward = false, canScrollBackward = false))
+        assertFalse(
+            shouldEnableFeedScrollHide(
+                canScrollForward = false,
+                canScrollBackward = false,
+                isLocked = false,
+            ),
+        )
+        assertFalse(
+            shouldEnableFeedScrollHide(
+                canScrollForward = false,
+                canScrollBackward = false,
+                isLocked = true,
+            ),
+        )
+
+        // Daftar scrollable (hanya forward, hanya backward, atau keduanya)
+        val scrollablePairs = listOf(
+            true to false,
+            false to true,
+            true to true,
+        )
+        scrollablePairs.forEach { (forward, backward) ->
+            assertTrue(isListScrollable(canScrollForward = forward, canScrollBackward = backward))
+            assertTrue(
+                shouldEnableFeedScrollHide(
+                    canScrollForward = forward,
+                    canScrollBackward = backward,
+                    isLocked = false,
+                ),
+            )
+            assertFalse(
+                shouldEnableFeedScrollHide(
+                    canScrollForward = forward,
+                    canScrollBackward = backward,
+                    isLocked = true,
+                ),
+            )
+        }
+    }
+
+    // =========================================================================
+    // 6. Batas Caption 500 Karakter & Live Counter (PostHelpers.kt - Fase 3.2)
+    // =========================================================================
+
+    @Test
+    fun postCaptionConstantsAndValidationRespect500CharacterLimit() {
+        assertEquals(500, POST_CAPTION_MAX_LENGTH)
+        assertEquals(450, POST_CAPTION_WARNING_THRESHOLD)
+        assertEquals(3, FEED_CAPTION_MAX_LINES)
+
+        assertFalse(isValidPostCaption(""))
+        assertFalse(isValidPostCaption("   \n\t  "))
+        assertTrue(isValidPostCaption("A"))
+        assertTrue(isValidPostCaption("  Lari pagi 5K  "))
+        assertTrue(isValidPostCaption("a".repeat(POST_CAPTION_MAX_LENGTH)))
+        assertTrue(isValidPostCaption("  ${"a".repeat(POST_CAPTION_MAX_LENGTH)}  "))
+        assertFalse(isValidPostCaption("a".repeat(POST_CAPTION_MAX_LENGTH + 1)))
+        assertFalse(isValidPostCaption("a", maxLength = 0))
+    }
+
+    @Test
+    fun clampPostCaptionInputCapsNormalInputAndAllowsTrimmingLegacyOverlongCaption() {
+        // Input normal <= 500 diterima utuh
+        assertEquals("Lari sore", clampPostCaptionInput(previous = "Lari", next = "Lari sore"))
+        val exact500 = "x".repeat(POST_CAPTION_MAX_LENGTH)
+        assertEquals(exact500, clampPostCaptionInput(previous = "", next = exact500))
+
+        // Paste teks > 500 dari kondisi normal dipotong tepat ke 500 karakter
+        val pasted600 = "p".repeat(600)
+        val clamped = clampPostCaptionInput(previous = "awal", next = pasted600)
+        assertEquals(POST_CAPTION_MAX_LENGTH, clamped.length)
+        assertEquals("p".repeat(POST_CAPTION_MAX_LENGTH), clamped)
+
+        // Post legacy 620 karakter: boleh dikurangi ke 580 karakter, tidak boleh ditambah ke 625 karakter
+        val legacy620 = "L".repeat(620)
+        val trimmedTo580 = "L".repeat(580)
+        val expandedTo625 = "L".repeat(625)
+        assertEquals(trimmedTo580, clampPostCaptionInput(previous = legacy620, next = trimmedTo580))
+        assertEquals(legacy620, clampPostCaptionInput(previous = legacy620, next = expandedTo625))
+
+        // Begitu post legacy sudah dikurangi ke <= 500, kembali patuh ke batas 500
+        val reducedTo490 = "L".repeat(490)
+        assertEquals(reducedTo490, clampPostCaptionInput(previous = legacy620, next = reducedTo490))
+        assertEquals(
+            POST_CAPTION_MAX_LENGTH,
+            clampPostCaptionInput(previous = reducedTo490, next = "L".repeat(515)).length,
+        )
+    }
+
+    @Test
+    fun resolveCaptionCounterSeverityMatchesNormalNearAndLimitBounds() {
+        assertEquals(CaptionCounterSeverity.NORMAL, resolveCaptionCounterSeverity(0))
+        assertEquals(CaptionCounterSeverity.NORMAL, resolveCaptionCounterSeverity(120))
+        assertEquals(CaptionCounterSeverity.NORMAL, resolveCaptionCounterSeverity(449))
+
+        assertEquals(CaptionCounterSeverity.NEAR_LIMIT, resolveCaptionCounterSeverity(450))
+        assertEquals(CaptionCounterSeverity.NEAR_LIMIT, resolveCaptionCounterSeverity(499))
+
+        assertEquals(CaptionCounterSeverity.AT_OR_OVER_LIMIT, resolveCaptionCounterSeverity(500))
+        assertEquals(CaptionCounterSeverity.AT_OR_OVER_LIMIT, resolveCaptionCounterSeverity(620))
     }
 }

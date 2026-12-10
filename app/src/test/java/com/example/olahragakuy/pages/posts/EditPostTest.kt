@@ -1,5 +1,6 @@
 package com.example.olahragakuy.pages.posts
 
+import com.example.olahragakuy.ui.i18n.AppLanguage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -186,5 +187,81 @@ class EditPostTest {
         assertEquals(target, EditPostBridge.peekTarget())
         EditPostBridge.clear()
         assertNull(EditPostBridge.peekTarget())
+    }
+
+    @Test
+    fun maxPostCaptionLengthEquals500AndMatchesPostHelpersConstant() {
+        assertEquals(500, MAX_POST_CAPTION_LENGTH)
+        assertEquals(POST_CAPTION_MAX_LENGTH, MAX_POST_CAPTION_LENGTH)
+    }
+
+    @Test
+    fun validateEditedPostCaptionAccepts500AndRejects501WithLocalizedError() {
+        val exact500 = "a".repeat(MAX_POST_CAPTION_LENGTH)
+        val over501 = "a".repeat(MAX_POST_CAPTION_LENGTH + 1)
+
+        assertNull(validateEditedPostCaption(exact500, AppLanguage.ID))
+        assertNull(validateEditedPostCaption(exact500, AppLanguage.EN))
+
+        assertEquals(
+            "Caption maksimal 500 karakter",
+            validateEditedPostCaption(over501, AppLanguage.ID),
+        )
+        assertEquals(
+            "Caption can be at most 500 characters",
+            validateEditedPostCaption(over501, AppLanguage.EN),
+        )
+        assertEquals(
+            "Caption tidak boleh kosong",
+            validateEditedPostCaption("   ", AppLanguage.ID),
+        )
+        assertEquals(
+            "Caption cannot be empty",
+            validateEditedPostCaption("   ", AppLanguage.EN),
+        )
+    }
+
+    @Test
+    fun clampPostCaptionInputAllowsReducingLegacyOverlongCaptionUntilValid() {
+        val legacy620 = "L".repeat(620)
+        assertFalse(isValidEditedCaption(legacy620))
+        assertFalse(
+            canSaveEditedPost(
+                originalCaption = legacy620,
+                editedCaption = "L".repeat(580),
+                isSaving = false,
+            ),
+        )
+
+        // Tidak boleh menambah karakter di atas batas pada post legacy
+        val attemptedExpand = clampPostCaptionInput(
+            previous = legacy620,
+            next = "L".repeat(625),
+            maxLength = MAX_POST_CAPTION_LENGTH,
+        )
+        assertEquals(legacy620, attemptedExpand)
+
+        // Boleh mengurangi panjang bertahap hingga <= 500
+        val shortenedTo580 = clampPostCaptionInput(
+            previous = legacy620,
+            next = "L".repeat(580),
+            maxLength = MAX_POST_CAPTION_LENGTH,
+        )
+        assertEquals(580, shortenedTo580.length)
+
+        val shortenedTo500 = clampPostCaptionInput(
+            previous = shortenedTo580,
+            next = "L".repeat(500),
+            maxLength = MAX_POST_CAPTION_LENGTH,
+        )
+        assertEquals(500, shortenedTo500.length)
+        assertTrue(isValidEditedCaption(shortenedTo500))
+        assertTrue(
+            canSaveEditedPost(
+                originalCaption = legacy620,
+                editedCaption = shortenedTo500,
+                isSaving = false,
+            ),
+        )
     }
 }

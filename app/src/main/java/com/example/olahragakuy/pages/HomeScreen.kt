@@ -93,8 +93,10 @@ import com.example.olahragakuy.ui.components.LocalKuyRefresh
 import com.example.olahragakuy.ui.components.RegisterKuyRefresh
 import com.example.olahragakuy.ui.components.ReportPostDialog
 import com.example.olahragakuy.ui.components.addRefreshableSnapshotListener
+import com.example.olahragakuy.ui.components.isListScrollable
 import com.example.olahragakuy.ui.components.localizedLabel
 import com.example.olahragakuy.ui.components.rememberHomeFeedScrollState
+import com.example.olahragakuy.ui.components.shouldEnableFeedScrollHide
 import com.example.olahragakuy.ui.i18n.AppLanguage
 import com.example.olahragakuy.ui.i18n.AppLanguageHolder
 import com.example.olahragakuy.ui.i18n.AppStringsProvider
@@ -159,6 +161,7 @@ fun HomeScreen(
     onTabSelected: (HomeNavTab) -> Unit = {},
     onUserProfileClick: (userId: String, displayName: String) -> Unit = { _, _ -> },
     onProfileClick: (() -> Unit)? = null,
+    onOpenPostDetail: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val refreshRegistry = LocalKuyRefresh.current
@@ -200,12 +203,32 @@ fun HomeScreen(
             lazyListState.firstVisibleItemIndex == 0 && lazyListState.firstVisibleItemScrollOffset == 0
         }
     }
+    val canListScroll by remember(lazyListState) {
+        derivedStateOf {
+            isListScrollable(
+                canScrollForward = lazyListState.canScrollForward,
+                canScrollBackward = lazyListState.canScrollBackward,
+            )
+        }
+    }
     val feedScrollState = rememberHomeFeedScrollState(
         isAtTop = { isAtTop },
+        isScrollHideEnabled = {
+            shouldEnableFeedScrollHide(
+                canScrollForward = lazyListState.canScrollForward,
+                canScrollBackward = lazyListState.canScrollBackward,
+                isLocked = false,
+            )
+        },
     )
 
     LaunchedEffect(isAtTop) {
         if (isAtTop) {
+            feedScrollState.reset()
+        }
+    }
+    LaunchedEffect(canListScroll) {
+        if (!canListScroll) {
             feedScrollState.reset()
         }
     }
@@ -513,6 +536,7 @@ fun HomeScreen(
                             onAuthorClick = { onUserProfileClick(post.authorId, post.authorDisplayName) },
                             onTaggedFriendClick = onUserProfileClick,
                             onImageClick = { activeImageViewerPostId = post.id },
+                            onPostClick = { onOpenPostDetail(post.id) },
                         )
                     }
                 }

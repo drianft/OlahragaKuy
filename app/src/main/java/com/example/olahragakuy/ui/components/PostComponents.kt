@@ -82,6 +82,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
@@ -100,6 +101,7 @@ import coil.compose.AsyncImage
 import coil.compose.SubcomposeAsyncImage
 import com.example.olahragakuy.R
 import com.example.olahragakuy.pages.posts.DefaultPostCategories
+import com.example.olahragakuy.pages.posts.FEED_CAPTION_MAX_LINES
 import com.example.olahragakuy.pages.posts.FollowingFriend
 import com.example.olahragakuy.pages.posts.MAX_POST_REPORT_DETAIL_LENGTH
 import com.example.olahragakuy.pages.posts.PostReportReason
@@ -325,6 +327,8 @@ fun HomePostCard(
     onReportClick: (() -> Unit)? = null,
     onTaggedFriendClick: ((userId: String, displayName: String) -> Unit)? = null,
     onImageClick: (() -> Unit)? = null,
+    onPostClick: (() -> Unit)? = null,
+    maxCaptionLines: Int = FEED_CAPTION_MAX_LINES,
 ) {
     val strings = LocalAppStrings.current
     val language = LocalAppLanguage.current
@@ -380,7 +384,14 @@ fun HomePostCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(HomeNavy),
+            .background(HomeNavy)
+            .then(
+                if (onPostClick != null) {
+                    Modifier.clickable(onClick = onPostClick)
+                } else {
+                    Modifier
+                },
+            ),
     ) {
         Row(
             modifier = Modifier
@@ -602,9 +613,17 @@ fun HomePostCard(
                     }
                 }
 
-                // 2. Caption menempel rapat langsung di bawah Header (Adaptive Typography)
+                // 2. Caption menempel rapat langsung di bawah Header (Adaptive Typography + 3 baris di feed)
                 if (post.caption.isNotBlank()) {
+                    val isPreview = LocalInspectionMode.current
                     val captionSpec = resolvePostCaptionTypography(post.caption, post.imageUrl)
+                    val isClamped = maxCaptionLines < Int.MAX_VALUE
+                    var hasCaptionOverflow by remember(post.id, post.caption, maxCaptionLines, isPreview) {
+                        mutableStateOf(
+                            isPreview && isClamped &&
+                                (post.caption.trim().length > 140 || post.caption.count { it == '\n' } >= maxCaptionLines),
+                        )
+                    }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = post.caption,
@@ -612,7 +631,34 @@ fun HomePostCard(
                         fontFamily = Poppins,
                         fontSize = captionSpec.fontSizeSp.sp,
                         lineHeight = captionSpec.lineHeightSp.sp,
+                        maxLines = maxCaptionLines,
+                        overflow = if (isClamped) TextOverflow.Ellipsis else TextOverflow.Clip,
+                        onTextLayout = { layoutResult ->
+                            hasCaptionOverflow = isClamped && layoutResult.hasVisualOverflow
+                        },
                     )
+                    if (isClamped && hasCaptionOverflow) {
+                        Text(
+                            text = feed.captionShowMore,
+                            color = HomeOrange,
+                            fontFamily = Poppins,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            modifier = Modifier
+                                .padding(top = 2.dp)
+                                .then(
+                                    if (onPostClick != null) {
+                                        Modifier.clickable(
+                                            role = Role.Button,
+                                            onClick = onPostClick,
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                        )
+                    }
                 }
 
                 // 3. Opsi A: Topik (#...) & Tag Teman kompak di bawah Caption (hilang tanpa spacer bila kosong)
@@ -1541,7 +1587,7 @@ private fun HomePostCardXStylePreview() {
                 onLikeClick = {},
                 onTaggedFriendClick = { _, _ -> },
             )
-            // 3. Contoh post text-only panjang (> 120 karakter, kembali ke 14.sp / 20.sp)
+            // 3. Contoh post text-only panjang (> 3 baris -> terpotong + "Lihat selengkapnya")
             HomePostCard(
                 post = PostUiModel(
                     id = "preview-x-3",
@@ -1551,13 +1597,14 @@ private fun HomePostCardXStylePreview() {
                     authorUsername = "nadia_fit",
                     time = "2 jam yang lalu",
                     compactTimeLabel = "2j",
-                    caption = "Hari ini mulai kebiasaan baru: pemanasan 10 menit, jalan cepat 25 menit, lalu pendinginan dan stretching ringan supaya otot tetap nyaman sepanjang minggu.",
+                    caption = "Hari ini mulai kebiasaan baru yang lebih tenang: pemanasan 10 menit, jalan cepat 25 menit keliling taman, lalu pendinginan dan stretching ringan supaya otot tetap nyaman sepanjang minggu tanpa harus mengejar target ekstrem.",
                     likesCount = 4L,
                     commentsCount = 1L,
                 ),
                 onAction = {},
                 onCommentClick = {},
                 onLikeClick = {},
+                onPostClick = {},
             )
         }
     }
@@ -1635,13 +1682,14 @@ private fun HomePostCardXStyleEnPreview() {
                     authorUsername = "nadia_fit",
                     time = "2 jam yang lalu",
                     compactTimeLabel = "2j",
-                    caption = "Starting a new habit today: 10 minutes warm-up, 25 minutes brisk walk, then light cool-down stretches so muscles stay comfortable all week.",
+                    caption = "Starting a calmer new habit today: 10 minutes warm-up, 25 minutes brisk walk around the park, then light cool-down stretches so muscles stay comfortable all week without chasing extreme targets.",
                     likesCount = 4L,
                     commentsCount = 1L,
                 ),
                 onAction = {},
                 onCommentClick = {},
                 onLikeClick = {},
+                onPostClick = {},
             )
         }
     }

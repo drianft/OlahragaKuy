@@ -133,7 +133,9 @@ import com.example.olahragakuy.ui.components.KuyHomeTopBar
 import com.example.olahragakuy.ui.components.KuyHomeTopBarHeight
 import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.components.KuyUserAvatar
+import com.example.olahragakuy.ui.components.isListScrollable
 import com.example.olahragakuy.ui.components.rememberHomeFeedScrollState
+import com.example.olahragakuy.ui.components.shouldEnableFeedScrollHide
 import com.example.olahragakuy.ui.components.rememberKuyFrostedSurfaceColor
 import com.example.olahragakuy.ui.i18n.AppLanguage
 import com.example.olahragakuy.ui.i18n.AppLanguageHolder
@@ -2816,21 +2818,13 @@ fun ChatScreen(
             textContentColor = HomeText,
             title = {
                 Text(
-                    text = chatStrings.deleteDmTitle,
+                    text = chatStrings.deleteDmTitle(target.name),
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
                     fontSize = 17.sp,
                 )
             },
-            text = {
-                Text(
-                    text = chatStrings.deleteDmBody(target.name),
-                    fontFamily = Poppins,
-                    color = HomeText.copy(alpha = 0.85f),
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                )
-            },
+            text = null,
             dismissButton = {
                 TextButton(
                     enabled = !isDeletingDm,
@@ -2992,11 +2986,14 @@ private fun ChatBatchDeleteDialog(
         InboxBatchDeleteMode.NONE -> Unit
 
         InboxBatchDeleteMode.ONLY_SELF_DELETABLE -> {
-            val singleRoomName = selectedRooms.singleOrNull()?.name?.trim().orEmpty()
-            val titleText = if (summary.totalCount == 1 && singleRoomName.isNotEmpty()) {
-                chatStrings.batchDeleteSingleTitle(singleRoomName)
-            } else {
-                chatStrings.batchDeleteMultiChatsTitle(summary.totalCount)
+            val singleRoom = selectedRooms.singleOrNull()
+            val singleRoomName = singleRoom?.name?.trim().orEmpty()
+            val titleText = when {
+                summary.totalCount == 1 && singleRoomName.isNotEmpty() && singleRoom?.isGroup == false ->
+                    chatStrings.deleteDmTitle(singleRoomName)
+                summary.totalCount == 1 && singleRoomName.isNotEmpty() ->
+                    chatStrings.batchDeleteSingleTitle(singleRoomName)
+                else -> chatStrings.batchDeleteMultiChatsTitle(summary.totalCount)
             }
             AlertDialog(
                 onDismissRequest = onDismiss,
@@ -3011,15 +3008,7 @@ private fun ChatBatchDeleteDialog(
                         fontSize = 17.sp,
                     )
                 },
-                text = {
-                    Text(
-                        text = chatStrings.batchDeleteSelfBody,
-                        fontFamily = Poppins,
-                        color = HomeText.copy(alpha = 0.85f),
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
-                    )
-                },
+                text = null,
                 dismissButton = {
                     TextButton(
                         enabled = !isProcessing,
@@ -3077,15 +3066,7 @@ private fun ChatBatchDeleteDialog(
                         fontSize = 17.sp,
                     )
                 },
-                text = {
-                    Text(
-                        text = chatStrings.batchExitCommunitiesBody,
-                        fontFamily = Poppins,
-                        color = HomeText.copy(alpha = 0.85f),
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
-                    )
-                },
+                text = null,
                 confirmButton = {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -3103,7 +3084,7 @@ private fun ChatBatchDeleteDialog(
                                 )
                             } else {
                                 Text(
-                                    text = chatStrings.actionExitCommunity,
+                                    text = chatStrings.exitConfirmButton,
                                     color = HomeOrange,
                                     fontFamily = Poppins,
                                     fontWeight = FontWeight.SemiBold,
@@ -3138,7 +3119,6 @@ private fun ChatBatchDeleteDialog(
         }
 
         InboxBatchDeleteMode.MIXED -> {
-            val selfDeletableCount = summary.directCount + summary.archivedCommunityCount
             AlertDialog(
                 onDismissRequest = onDismiss,
                 containerColor = ChatSearchPillBg,
@@ -3154,7 +3134,7 @@ private fun ChatBatchDeleteDialog(
                 },
                 text = {
                     Text(
-                        text = chatStrings.batchMixedBody(selfDeletableCount, summary.activeCommunityCount),
+                        text = chatStrings.batchMixedBody,
                         fontFamily = Poppins,
                         color = HomeText.copy(alpha = 0.85f),
                         fontSize = 14.sp,
@@ -3263,13 +3243,27 @@ private fun ChatListContent(
         isFilterMenuExpanded = filterMenuExpanded,
         isSelectionMode = isSelectionMode,
     )
+    val canListScroll by remember(listState) {
+        derivedStateOf {
+            isListScrollable(
+                canScrollForward = listState.canScrollForward,
+                canScrollBackward = listState.canScrollBackward,
+            )
+        }
+    }
     val chatScrollState = rememberHomeFeedScrollState(
         isAtTop = { isAtTop },
-        isScrollHideEnabled = { !barsLocked },
+        isScrollHideEnabled = {
+            shouldEnableFeedScrollHide(
+                canScrollForward = listState.canScrollForward,
+                canScrollBackward = listState.canScrollBackward,
+                isLocked = barsLocked,
+            )
+        },
     )
 
-    LaunchedEffect(barsLocked) {
-        if (barsLocked) {
+    LaunchedEffect(barsLocked, canListScroll) {
+        if (barsLocked || !canListScroll) {
             chatScrollState.reset()
         }
     }

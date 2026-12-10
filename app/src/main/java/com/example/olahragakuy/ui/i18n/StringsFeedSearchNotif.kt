@@ -205,6 +205,16 @@ data class FeedStrings(
     val imageViewerUnlikeDesc: String,
     val imageViewerCommentDesc: String,
     val imageViewerShareDesc: String,
+
+    // Caption 3 Baris, Batas 500 Karakter, & Reply Composer Ala X (Fase 3.2)
+    val captionShowMore: String,
+    val postCaptionTooLongTemplate: String,
+    val postDetailReplyTriggerPlaceholder: String,
+    val replyComposerSubmitLabel: String,
+    val replyComposerSubmittingLabel: String,
+    val replyComposerReplyingToTemplate: String,
+    val replyComposerCloseDesc: String,
+    val replyComposerPhotoOnlyFallback: String,
 ) {
     fun taggedFriendsMore(count: Int): String =
         String.format(Locale.ROOT, taggedFriendsMoreTemplate, count)
@@ -298,6 +308,16 @@ data class FeedStrings(
 
     fun postDetailCommentsCount(count: Int): String =
         String.format(Locale.ROOT, postDetailCommentsCountTemplate, count.coerceAtLeast(0))
+
+    fun formatPostCaptionTooLong(maxLength: Int = 500): String =
+        String.format(Locale.ROOT, postCaptionTooLongTemplate, maxLength)
+
+    fun formatReplyingTo(handle: String): String {
+        val normalized = handle.trim().let { raw ->
+            if (raw.isEmpty() || raw.startsWith("@")) raw else "@$raw"
+        }
+        return String.format(Locale.ROOT, replyComposerReplyingToTemplate, normalized)
+    }
 }
 
 val FeedStringsId = FeedStrings(
@@ -490,6 +510,15 @@ val FeedStringsId = FeedStrings(
     imageViewerUnlikeDesc = "Batal suka",
     imageViewerCommentDesc = "Komentar",
     imageViewerShareDesc = "Bagikan",
+
+    captionShowMore = "Lihat selengkapnya",
+    postCaptionTooLongTemplate = "Caption maksimal %d karakter",
+    postDetailReplyTriggerPlaceholder = "Tulis balasan...",
+    replyComposerSubmitLabel = "Balas",
+    replyComposerSubmittingLabel = "Mengirim...",
+    replyComposerReplyingToTemplate = "Membalas %s",
+    replyComposerCloseDesc = "Tutup balasan",
+    replyComposerPhotoOnlyFallback = "Postingan foto",
 )
 
 val FeedStringsEn = FeedStrings(
@@ -682,6 +711,15 @@ val FeedStringsEn = FeedStrings(
     imageViewerUnlikeDesc = "Unlike",
     imageViewerCommentDesc = "Comment",
     imageViewerShareDesc = "Share",
+
+    captionShowMore = "Show more",
+    postCaptionTooLongTemplate = "Caption can be at most %d characters",
+    postDetailReplyTriggerPlaceholder = "Post your reply",
+    replyComposerSubmitLabel = "Reply",
+    replyComposerSubmittingLabel = "Replying...",
+    replyComposerReplyingToTemplate = "Replying to %s",
+    replyComposerCloseDesc = "Close reply",
+    replyComposerPhotoOnlyFallback = "Photo post",
 )
 
 val AppStrings.feed: FeedStrings

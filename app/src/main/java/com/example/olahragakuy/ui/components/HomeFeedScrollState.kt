@@ -29,6 +29,25 @@ import kotlinx.coroutines.launch
 private const val AutoSnapDurationMillis = 180
 
 /**
+ * Mengembalikan `true` hanya bila daftar benar-benar memiliki konten yang dapat di-scroll
+ * ke depan atau ke belakang. Daftar pendek yang muat di layar (`false`/`false`) tidak scrollable.
+ */
+fun isListScrollable(
+    canScrollForward: Boolean,
+    canScrollBackward: Boolean,
+): Boolean = canScrollForward || canScrollBackward
+
+/**
+ * Menentukan apakah efek scroll-hide Top Bar, Sticky Sub-Header, dan Bottom Bar boleh aktif:
+ * harus memiliki konten scrollable dan tidak sedang dikunci ([isLocked]).
+ */
+fun shouldEnableFeedScrollHide(
+    canScrollForward: Boolean,
+    canScrollBackward: Boolean,
+    isLocked: Boolean = false,
+): Boolean = isListScrollable(canScrollForward, canScrollBackward) && !isLocked
+
+/**
  * Menghitung offset sembunyi berikutnya dalam piksel secara 1:1 mengikuti delta tarikan jari.
  * - `deltaY < 0` (scroll ke bawah): offset naik menuju [maxOffsetPx] (bar bersembunyi).
  * - `deltaY > 0` (scroll ke atas): offset turun menuju `0f` (bar muncul kembali).
