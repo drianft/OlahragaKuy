@@ -47,6 +47,7 @@ fun LoggedInProfileScreen(
     onRoleChanged: ((String) -> Unit)? = null,
     unreadChatCount: Int = 0,
     onTaggedFriendClick: ((userId: String, displayName: String) -> Unit)? = null,
+    onOpenPostDetail: ((postId: String) -> Unit)? = null,
 ) {
     val isPreview = LocalInspectionMode.current
     val context = LocalContext.current
@@ -319,6 +320,7 @@ fun LoggedInProfileScreen(
                 )
             }
 
+            val currentUid = if (isPreview) null else currentUser.uid
             if (userRole.equals("admin", ignoreCase = true)) {
                 AdminProfileScreen(
                     initialUsername = username,
@@ -343,6 +345,9 @@ fun LoggedInProfileScreen(
                     unreadChatCount = unreadChatCount,
                     onProfileSavedWithResult = handleProfileSavedWithResult,
                     onTaggedFriendClick = onTaggedFriendClick,
+                    currentUserId = currentUid,
+                    onOpenPostDetail = onOpenPostDetail,
+                    onAuthorClick = onTaggedFriendClick,
                 )
             } else {
                 ProfileScreen(
@@ -376,6 +381,9 @@ fun LoggedInProfileScreen(
                     unreadChatCount = unreadChatCount,
                     onProfileSavedWithResult = handleProfileSavedWithResult,
                     onTaggedFriendClick = onTaggedFriendClick,
+                    currentUserId = currentUid,
+                    onOpenPostDetail = onOpenPostDetail,
+                    onAuthorClick = onTaggedFriendClick,
                 )
             }
         }

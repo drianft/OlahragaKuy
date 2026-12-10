@@ -1,6 +1,8 @@
 package com.example.olahragakuy.pages.profile.user
 
 import androidx.compose.runtime.saveable.SaverScope
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
@@ -14,12 +16,38 @@ class ProfileUiStateTest {
     )
 
     @Test
-    fun initialTabPreservesLegacyMapping() {
-        assertEquals(ProfileContentTab.FEED, ProfileContentTab.fromIndex(0))
-        assertEquals(ProfileContentTab.GRID, ProfileContentTab.fromIndex(1))
+    fun defaultSelectedTabIsGridAndEntriesFollowPhotoFeedTagOrder() {
+        val defaultState = ProfileUiState(
+            username = "bibi.olahraga",
+            bio = "Bio",
+        )
+        assertEquals(ProfileContentTab.GRID, defaultState.selectedTab)
+        assertEquals(
+            listOf(ProfileContentTab.GRID, ProfileContentTab.FEED, ProfileContentTab.TAGGED),
+            ProfileContentTab.entries,
+        )
+    }
+
+    @Test
+    fun initialTabMappingFollowsGridFeedTaggedOrder() {
+        assertEquals(ProfileContentTab.GRID, ProfileContentTab.fromIndex(0))
+        assertEquals(ProfileContentTab.FEED, ProfileContentTab.fromIndex(1))
         listOf(-1, 2, 99).forEach {
             assertEquals(ProfileContentTab.TAGGED, ProfileContentTab.fromIndex(it))
         }
+    }
+
+    @Test
+    fun localizedTabLabelsMatchIdAndEnStrings() {
+        val idStrings = AppStringsProvider.get(AppLanguage.ID)
+        assertEquals("Foto", ProfileContentTab.GRID.localizedLabel(idStrings))
+        assertEquals("Feed", ProfileContentTab.FEED.localizedLabel(idStrings))
+        assertEquals("Ditandai", ProfileContentTab.TAGGED.localizedLabel(idStrings))
+
+        val enStrings = AppStringsProvider.get(AppLanguage.EN)
+        assertEquals("Photos", ProfileContentTab.GRID.localizedLabel(enStrings))
+        assertEquals("Feed", ProfileContentTab.FEED.localizedLabel(enStrings))
+        assertEquals("Tagged", ProfileContentTab.TAGGED.localizedLabel(enStrings))
     }
 
     @Test
@@ -108,19 +136,22 @@ class ProfileUiStateTest {
     }
 
     @Test
-    fun saverRestoresEveryScreenAndPreservesLegacyAndModernSavedState() {
+    fun saverRestoresEveryTabAndScreenAndPreservesLegacySavedState() {
         val scope = SaverScope { true }
-        ProfileSubScreen.entries.forEach { screen ->
-            val state = initial
-                .saveProfile(username = "lokal.user", bio = "Bio lokal", displayName = "Nama Lokal")
-                .copy(subScreen = screen)
-            val saved = with(ProfileUiState.Saver) { scope.save(state) }
-            assertNotNull(saved)
-            val restored = ProfileUiState.Saver.restore(saved!!)
-            assertEquals(state, restored)
-            assertEquals(state, restored!!.syncInputs("bibi.olahraga", "Bio", "Bibi Olahraga"))
-            assertEquals("server.user", restored.syncInputs("server.user", "Bio", "Bibi Olahraga").username)
-            assertEquals("Nama Server", restored.syncInputs("bibi.olahraga", "Bio", "Nama Server").displayName)
+        ProfileContentTab.entries.forEach { tab ->
+            ProfileSubScreen.entries.forEach { screen ->
+                val state = initial
+                    .saveProfile(username = "lokal.user", bio = "Bio lokal", displayName = "Nama Lokal")
+                    .copy(selectedTab = tab, subScreen = screen)
+                val saved = with(ProfileUiState.Saver) { scope.save(state) }
+                assertNotNull(saved)
+                val restored = ProfileUiState.Saver.restore(saved!!)
+                assertEquals(state, restored)
+                assertEquals(tab, restored!!.selectedTab)
+                assertEquals(state, restored.syncInputs("bibi.olahraga", "Bio", "Bibi Olahraga"))
+                assertEquals("server.user", restored.syncInputs("server.user", "Bio", "Bibi Olahraga").username)
+                assertEquals("Nama Server", restored.syncInputs("bibi.olahraga", "Bio", "Nama Server").displayName)
+            }
         }
 
         // Kompatibilitas backward: daftar 6 elemen dari format Saver lama sebelum displayName dipisah
@@ -137,5 +168,19 @@ class ProfileUiStateTest {
         assertEquals("bibilama", restoredLegacy!!.username)
         assertEquals("bibilama", restoredLegacy.displayName)
         assertEquals("Bio lama", restoredLegacy.bio)
+        assertEquals(ProfileContentTab.FEED, restoredLegacy.selectedTab)
+
+        // Fallback aman jika nama tab tidak dikenali
+        val unknownTabSavedList = listOf(
+            "bibilama",
+            "Bio lama",
+            "UNKNOWN_TAB",
+            ProfileSubScreen.PROFILE.name,
+            "bibilama",
+            "Bio lama",
+        )
+        val restoredFallback = ProfileUiState.Saver.restore(unknownTabSavedList)
+        assertNotNull(restoredFallback)
+        assertEquals(ProfileContentTab.GRID, restoredFallback!!.selectedTab)
     }
 }

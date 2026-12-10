@@ -52,6 +52,7 @@ import com.example.olahragakuy.pages.posts.RealtimeBadgeStore
 import com.example.olahragakuy.pages.posts.EditPostBridge
 import com.example.olahragakuy.pages.posts.EditPostScreen
 import com.example.olahragakuy.pages.posts.EditPostTarget
+import com.example.olahragakuy.pages.posts.PostDetailScreen
 import com.example.olahragakuy.pages.posts.RealtimeSystemNotifier
 import com.example.olahragakuy.pages.posts.SearchPostScreen
 import com.example.olahragakuy.pages.posts.UserPresenceManager
@@ -479,6 +480,16 @@ fun AuthNavigation(
         EditPostBridge.setPendingTarget(target)
         navController.navigate("edit_post") {
             launchSingleTop = true
+        }
+    }
+
+    val navigateToPostDetail: (String) -> Unit = { postId ->
+        val cleanPostId = postId.trim()
+        if (cleanPostId.isNotEmpty()) {
+            // Push TANPA popUpTo agar NavBackStackEntry layar Profil tetap hidup dan posisi scroll/tab pulih saat kembali
+            navController.navigate("post_detail/${Uri.encode(cleanPostId)}") {
+                launchSingleTop = true
+            }
         }
     }
 
@@ -964,6 +975,7 @@ fun AuthNavigation(
                 },
                 unreadChatCount = unreadChatCount,
                 onTaggedFriendClick = navigateToUserProfile,
+                onOpenPostDetail = navigateToPostDetail,
                 onLogout = {
                     performLogout(activeUid, true)
                 },
@@ -1106,6 +1118,21 @@ fun AuthNavigation(
                 onHomeClick = { navigateToTab(HomeNavTab.HOME) },
                 unreadChatCount = unreadChatCount,
                 onTaggedFriendClick = navigateToUserProfile,
+                onOpenPostDetail = navigateToPostDetail,
+            )
+        }
+        composable(
+            route = "post_detail/{postId}",
+            arguments = listOf(
+                navArgument("postId") { type = NavType.StringType },
+            ),
+        ) { entry ->
+            val decodedPostId = Uri.decode(entry.arguments?.getString("postId").orEmpty())
+            PostDetailScreen(
+                postId = decodedPostId,
+                onBack = { navController.popBackStack() },
+                onUserProfileClick = navigateToProfileFromChat,
+                onEditPost = navigateToEditPost,
             )
         }
         composable(

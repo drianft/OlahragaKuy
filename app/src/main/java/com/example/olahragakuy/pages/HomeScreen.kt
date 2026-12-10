@@ -86,6 +86,7 @@ import com.example.olahragakuy.ui.components.HomeNavTab
 import com.example.olahragakuy.ui.components.HomePostCard
 import com.example.olahragakuy.ui.components.KuyBottomNavBar
 import com.example.olahragakuy.ui.components.KuyBottomNavHeight
+import com.example.olahragakuy.ui.components.KuyFullscreenImageViewer
 import com.example.olahragakuy.ui.components.KuyHomeTopBar
 import com.example.olahragakuy.ui.components.KuyHomeTopBarHeight
 import com.example.olahragakuy.ui.components.LocalKuyRefresh
@@ -168,6 +169,7 @@ fun HomeScreen(
 
     var notice by rememberSaveable { mutableStateOf<String?>(null) }
     var activeCommentPostId by remember { mutableStateOf<String?>(null) }
+    var activeImageViewerPostId by remember { mutableStateOf<String?>(null) }
     var postPendingReport by remember { mutableStateOf<PostUiModel?>(null) }
     var reportSubmitting by remember { mutableStateOf(false) }
     var reportError by remember { mutableStateOf<String?>(null) }
@@ -338,12 +340,48 @@ fun HomeScreen(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(HomeNavy)
-            .nestedScroll(feedScrollState.nestedScrollConnection),
-    ) {
+    val handleLikePost: (PostUiModel) -> Unit = { targetPost ->
+        togglePostLike(
+            post = targetPost,
+            onAuthRequired = {
+                notice = AppStringsProvider.get(context).feed.homeSignInToLike
+            },
+            onError = { notice = it },
+        )
+    }
+
+    val handleSharePost: (PostUiModel) -> Unit = { targetPost ->
+        val shareText = buildString {
+            append("${targetPost.authorDisplayName}: ${targetPost.caption}")
+            if (!targetPost.imageUrl.isNullOrBlank()) {
+                append("\n${targetPost.imageUrl}")
+            }
+        }
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, shareText)
+        }
+        context.startActivity(
+            Intent.createChooser(
+                shareIntent,
+                AppStringsProvider.get(context).feed.sharePostChooserTitle,
+            ),
+        )
+    }
+
+    val activeViewerPost = activeImageViewerPostId?.let { targetId ->
+        posts.firstOrNull { it.id == targetId }
+            ?.let { hydratePostWithLiveProfiles(it.withLocalState(), liveProfiles) }
+            ?.takeIf { !it.imageUrl.isNullOrBlank() }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(HomeNavy)
+                .nestedScroll(feedScrollState.nestedScrollConnection),
+        ) {
         // Lapisan dasar: Lini masa postingan gaya X (1 warna HomeNavy + pembatas horizontal tipis)
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val widthPx = with(LocalDensity.current) {
@@ -427,15 +465,7 @@ fun HomeScreen(
                             isLiked = currentUser?.uid != null && currentUser.uid in post.likedByIds,
                             isOwnPost = ownPost,
                             isReported = alreadyReported,
-                            onLikeClick = {
-                                togglePostLike(
-                                    post = post,
-                                    onAuthRequired = {
-                                        notice = AppStringsProvider.get(context).feed.homeSignInToLike
-                                    },
-                                    onError = { notice = it },
-                                )
-                            },
+                            onLikeClick = { handleLikePost(post) },
                             onEditClick = {
                                 onEditPost(
                                     EditPostTarget(
@@ -459,24 +489,7 @@ fun HomeScreen(
                                     Toast.LENGTH_SHORT,
                                 ).show()
                             },
-                            onShareClick = {
-                                val shareText = buildString {
-                                    append("${post.authorDisplayName}: ${post.caption}")
-                                    if (!post.imageUrl.isNullOrBlank()) {
-                                        append("\n${post.imageUrl}")
-                                    }
-                                }
-                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, shareText)
-                                }
-                                context.startActivity(
-                                    Intent.createChooser(
-                                        shareIntent,
-                                        AppStringsProvider.get(context).feed.sharePostChooserTitle,
-                                    ),
-                                )
-                            },
+                            onShareClick = { handleSharePost(post) },
                             onDeleteClick = {
                                 postPendingDelete = post
                             },
@@ -499,6 +512,7 @@ fun HomeScreen(
                             onCommentClick = { activeCommentPostId = post.id },
                             onAuthorClick = { onUserProfileClick(post.authorId, post.authorDisplayName) },
                             onTaggedFriendClick = onUserProfileClick,
+                            onImageClick = { activeImageViewerPostId = post.id },
                         )
                     }
                 }
@@ -690,6 +704,25 @@ fun HomeScreen(
         postId = activeCommentPostId,
         onDismiss = { activeCommentPostId = null },
     )
+
+    activeViewerPost?.let { viewerPost ->
+        KuyFullscreenImageViewer(
+            imageUrl = viewerPost.imageUrl.orEmpty(),
+            caption = viewerPost.caption,
+            isLiked = currentUser?.uid != null && currentUser.uid in viewerPost.likedByIds,
+            likesCount = viewerPost.likesCount.toInt(),
+            commentsCount = viewerPost.commentsCount.toInt(),
+            sharesCount = viewerPost.sharesCount.toInt(),
+            onDismiss = { activeImageViewerPostId = null },
+            onLikeClick = { handleLikePost(viewerPost) },
+            onCommentClick = {
+                activeImageViewerPostId = null
+                activeCommentPostId = viewerPost.id
+            },
+            onShareClick = { handleSharePost(viewerPost) },
+        )
+    }
+    }
 }
 
 @Composable

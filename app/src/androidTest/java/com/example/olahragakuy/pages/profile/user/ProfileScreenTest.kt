@@ -32,7 +32,7 @@ class ProfileScreenTest {
             )
         }
         compose.onNodeWithContentDescription("Kembali").assertDoesNotExist()
-        compose.onNodeWithText("Bibi Olahraga").assertIsDisplayed()
+        compose.onAllNodesWithText("Bibi Olahraga").onFirst().assertIsDisplayed()
         compose.onNodeWithText("@bibi.olahraga").assertIsDisplayed()
         compose.onNodeWithContentDescription(HomeNavTab.HOME.label).assertExists()
         compose.onNodeWithContentDescription(HomeNavTab.SEARCH.label).assertExists()
@@ -90,7 +90,7 @@ class ProfileScreenTest {
         closeSoftKeyboard()
         compose.onNodeWithText("Simpan Perubahan").performClick()
         restoration.emulateSavedInstanceStateRestore()
-        compose.onNodeWithText("Bibi Baru").assertExists()
+        compose.onAllNodesWithText("Bibi Baru").onFirst().assertExists()
         compose.onNodeWithText("@nama.baru").assertExists()
         compose.onNodeWithText("Bio baru").assertExists()
     }
@@ -114,42 +114,68 @@ class ProfileScreenTest {
     }
 
     @Test
-    fun gridClickCallsPostCallbackAndSwitchesToFeed() {
+    fun photoGridClickOpensDetailAndStaysOnDefaultPhotoTab() {
         var clicked: UserPost? = null
-        val post = UserPost(5, "Grid post", "Waktu post")
+        var openedPostId: String? = null
+        val photoPost = UserPost(
+            id = 5,
+            caption = "Grid post",
+            time = "Waktu post",
+            imageUrl = "https://example.com/grid-photo.jpg",
+            documentId = "post_grid_5",
+        )
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
             ProfileScreen(
-                initialTab = 1,
-                gridPosts = listOf(post),
-                feedPosts = listOf(post),
+                gridPosts = listOf(photoPost),
+                feedPosts = listOf(photoPost),
                 onPostClick = { clicked = it },
+                onOpenPostDetail = { openedPostId = it },
             )
         }
         restoration.emulateSavedInstanceStateRestore()
         compose.onNodeWithContentDescription("Grid post").performScrollTo().performClick()
-        compose.runOnIdle { assertEquals(post, clicked) }
-        compose.onNodeWithText("Waktu post", substring = true).performScrollTo().assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(photoPost, clicked)
+            assertEquals("post_grid_5", openedPostId)
+        }
+        // Klik tile foto tidak mereset tab aktif ke Feed; tetap berada di Tab 1 (Foto)
+        compose.onNodeWithContentDescription("Grid post").assertExists()
+        compose.onNodeWithText("Grid post").assertDoesNotExist()
     }
 
     @Test
-    fun taggedClickKeepsGridAndBottomNavigationCallsBothCallbacks() {
-        val post = UserPost(5, "Tagged post", "Waktu post")
+    fun taggedFeedClickOpensDetailAndBottomNavigationCallsBothCallbacks() {
+        val taggedPost = UserPost(
+            id = 5,
+            caption = "Tagged post",
+            time = "Waktu post",
+            documentId = "post_tag_5",
+            authorId = "u-raka",
+            authorDisplayName = "Raka Pratama",
+            authorUsername = "rakapratama",
+        )
         var clicked: UserPost? = null
+        var openedPostId: String? = null
         var tab: HomeNavTab? = null
         var homeCount = 0
         compose.setContent {
             ProfileScreen(
                 initialTab = 2,
-                taggedPosts = listOf(post),
+                taggedPosts = listOf(taggedPost),
                 onPostClick = { clicked = it },
+                onOpenPostDetail = { openedPostId = it },
                 onTabSelected = { tab = it },
                 onHomeClick = { homeCount++ },
             )
         }
-        compose.onNodeWithContentDescription("Tagged post").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("Tagged post").assertExists()
-        compose.runOnIdle { assertEquals(post, clicked) }
+        compose.onNodeWithText("Raka Pratama", substring = true).assertExists()
+        compose.onNodeWithText("Tagged post").performScrollTo().performClick()
+        compose.onNodeWithText("Tagged post").assertExists()
+        compose.runOnIdle {
+            assertEquals(taggedPost, clicked)
+            assertEquals("post_tag_5", openedPostId)
+        }
         compose.onNodeWithContentDescription(HomeNavTab.HOME.label).performClick()
         compose.runOnIdle {
             assertEquals(HomeNavTab.HOME, tab)

@@ -324,6 +324,7 @@ fun HomePostCard(
     onDeleteClick: (() -> Unit)? = null,
     onReportClick: (() -> Unit)? = null,
     onTaggedFriendClick: ((userId: String, displayName: String) -> Unit)? = null,
+    onImageClick: (() -> Unit)? = null,
 ) {
     val strings = LocalAppStrings.current
     val language = LocalAppLanguage.current
@@ -634,6 +635,16 @@ fun HomePostCard(
                         .heightIn(min = 180.dp, max = 360.dp)
                         .clip(mediaShape)
                         .border(0.8.dp, HomeBlue, mediaShape)
+                        .then(
+                            if (onImageClick != null) {
+                                Modifier.clickable(
+                                    onClickLabel = feed.imageViewerImageDesc,
+                                    onClick = onImageClick,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        )
                     val photoDesc = feed.postPhotoDesc(displayName)
 
                     if (preparedImage != null) {

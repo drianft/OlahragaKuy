@@ -187,6 +187,24 @@ data class FeedStrings(
     val commentLikeToggleFailed: String,
     val commentUnlikeDesc: String,
     val commentLikeDesc: String,
+
+    // Detail Postingan Tunggal (PostDetailScreen - Fase 3.1)
+    val postDetailTitle: String,
+    val postDetailCommentsHeader: String,
+    val postDetailCommentsCountTemplate: String,
+    val postDetailNotFoundTitle: String,
+    val postDetailNotFoundSubtitle: String,
+    val postDetailLoadError: String,
+    val postDetailBackButton: String,
+    val postDetailDeletedMessage: String,
+
+    // Fullscreen Image Viewer (KuyFullscreenImageViewer - Fase 3.1)
+    val imageViewerCloseDesc: String,
+    val imageViewerImageDesc: String,
+    val imageViewerLikeDesc: String,
+    val imageViewerUnlikeDesc: String,
+    val imageViewerCommentDesc: String,
+    val imageViewerShareDesc: String,
 ) {
     fun taggedFriendsMore(count: Int): String =
         String.format(Locale.ROOT, taggedFriendsMoreTemplate, count)
@@ -277,6 +295,9 @@ data class FeedStrings(
 
     fun commentMaxLengthError(maxLength: Int): String =
         String.format(Locale.ROOT, commentMaxLengthErrorTemplate, maxLength)
+
+    fun postDetailCommentsCount(count: Int): String =
+        String.format(Locale.ROOT, postDetailCommentsCountTemplate, count.coerceAtLeast(0))
 }
 
 val FeedStringsId = FeedStrings(
@@ -453,6 +474,22 @@ val FeedStringsId = FeedStrings(
     commentLikeToggleFailed = "Gagal mengubah suka. Ketuk untuk mencoba lagi.",
     commentUnlikeDesc = "Batal suka",
     commentLikeDesc = "Suka komentar",
+
+    postDetailTitle = "Postingan",
+    postDetailCommentsHeader = "Komentar",
+    postDetailCommentsCountTemplate = "Komentar (%d)",
+    postDetailNotFoundTitle = "Postingan tidak ditemukan",
+    postDetailNotFoundSubtitle = "Postingan ini mungkin sudah dihapus oleh pemiliknya.",
+    postDetailLoadError = "Gagal memuat postingan. Periksa koneksi lalu coba lagi.",
+    postDetailBackButton = "Kembali",
+    postDetailDeletedMessage = "Postingan berhasil dihapus",
+
+    imageViewerCloseDesc = "Tutup tampilan gambar",
+    imageViewerImageDesc = "Foto postingan layar penuh",
+    imageViewerLikeDesc = "Suka",
+    imageViewerUnlikeDesc = "Batal suka",
+    imageViewerCommentDesc = "Komentar",
+    imageViewerShareDesc = "Bagikan",
 )
 
 val FeedStringsEn = FeedStrings(
@@ -629,6 +666,22 @@ val FeedStringsEn = FeedStrings(
     commentLikeToggleFailed = "Failed to update like. Tap to try again.",
     commentUnlikeDesc = "Unlike comment",
     commentLikeDesc = "Like comment",
+
+    postDetailTitle = "Post",
+    postDetailCommentsHeader = "Comments",
+    postDetailCommentsCountTemplate = "Comments (%d)",
+    postDetailNotFoundTitle = "Post not found",
+    postDetailNotFoundSubtitle = "This post may have been deleted by its author.",
+    postDetailLoadError = "Failed to load post. Check your connection and try again.",
+    postDetailBackButton = "Go Back",
+    postDetailDeletedMessage = "Post deleted",
+
+    imageViewerCloseDesc = "Close image viewer",
+    imageViewerImageDesc = "Fullscreen post image",
+    imageViewerLikeDesc = "Like",
+    imageViewerUnlikeDesc = "Unlike",
+    imageViewerCommentDesc = "Comment",
+    imageViewerShareDesc = "Share",
 )
 
 val AppStrings.feed: FeedStrings

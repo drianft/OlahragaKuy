@@ -1,5 +1,6 @@
 package com.example.olahragakuy.pages.posts
 
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -91,6 +92,7 @@ import com.example.olahragakuy.ui.components.HomePostCard
 import com.example.olahragakuy.ui.components.KuyBottomNavBar
 import com.example.olahragakuy.ui.components.KuyBottomNavHeight
 import com.example.olahragakuy.ui.components.KuyFrostedHairlineColor
+import com.example.olahragakuy.ui.components.KuyFullscreenImageViewer
 import com.example.olahragakuy.ui.components.KuyHomeTopBar
 import com.example.olahragakuy.ui.components.KuyHomeTopBarHeight
 import com.example.olahragakuy.ui.components.KuyUserAvatar
@@ -447,6 +449,7 @@ fun SearchPostScreen(
 
     var notice by rememberSaveable { mutableStateOf<String?>(null) }
     var activeCommentPostId by remember { mutableStateOf<String?>(null) }
+    var activeImageViewerPostId by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(isPreview, postsRetry) {
         var listener: ListenerRegistration? = null
@@ -648,6 +651,40 @@ fun SearchPostScreen(
     val isScrolledOverFeed = !isAtTop
     val frostedSurfaceColor = rememberKuyFrostedSurfaceColor(isScrolledOverFeed)
 
+    val handleLikePost: (PostUiModel) -> Unit = { targetPost ->
+        togglePostLike(
+            post = targetPost,
+            onAuthRequired = {
+                notice = AppStringsProvider.get(context).feed.homeSignInToLike
+            },
+            onError = { notice = it },
+        )
+    }
+
+    val handleSharePost: (PostUiModel) -> Unit = { targetPost ->
+        val shareText = buildString {
+            append("${targetPost.authorDisplayName}: ${targetPost.caption}")
+            if (!targetPost.imageUrl.isNullOrBlank()) {
+                append("\n${targetPost.imageUrl}")
+            }
+        }
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, shareText)
+        }
+        context.startActivity(
+            Intent.createChooser(
+                shareIntent,
+                AppStringsProvider.get(context).feed.sharePostChooserTitle,
+            ),
+        )
+    }
+
+    val activeViewerPost = activeImageViewerPostId?.let { targetId ->
+        effectivePosts.firstOrNull { it.id == targetId }
+            ?.takeIf { !it.imageUrl.isNullOrBlank() }
+    }
+
     val renderPostCard: @Composable (PostUiModel) -> Unit = { post ->
         HomePostCard(
             post = post,
@@ -657,17 +694,13 @@ fun SearchPostScreen(
             } else {
                 null
             },
-            onLikeClick = {
-                togglePostLike(
-                    post = post,
-                    onAuthRequired = { notice = feedStrings.homeSignInToLike },
-                    onError = { notice = it },
-                )
-            },
+            onLikeClick = { handleLikePost(post) },
+            onShareClick = { handleSharePost(post) },
             onAction = { notice = it },
             onCommentClick = { activeCommentPostId = post.id },
             onAuthorClick = { openProfile(post.authorId, post.authorDisplayName) },
             onTaggedFriendClick = { uid, name -> openProfile(uid, name) },
+            onImageClick = { activeImageViewerPostId = post.id },
         )
     }
 
@@ -1025,6 +1058,25 @@ fun SearchPostScreen(
                 onCancel = exitActiveSearch,
                 onOpenProfile = openProfile,
                 renderPostCard = renderPostCard,
+            )
+        }
+
+        // Overlay penampil gambar layar penuh di lapisan teratas (di luar nestedScroll & setelah BackHandler pencarian aktif)
+        activeViewerPost?.let { viewerPost ->
+            KuyFullscreenImageViewer(
+                imageUrl = viewerPost.imageUrl.orEmpty(),
+                caption = viewerPost.caption,
+                isLiked = currentUser?.uid != null && currentUser.uid in viewerPost.likedByIds,
+                likesCount = viewerPost.likesCount.toInt(),
+                commentsCount = viewerPost.commentsCount.toInt(),
+                sharesCount = viewerPost.sharesCount.toInt(),
+                onDismiss = { activeImageViewerPostId = null },
+                onLikeClick = { handleLikePost(viewerPost) },
+                onCommentClick = {
+                    activeImageViewerPostId = null
+                    activeCommentPostId = viewerPost.id
+                },
+                onShareClick = { handleSharePost(viewerPost) },
             )
         }
     }

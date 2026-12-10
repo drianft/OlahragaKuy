@@ -1,9 +1,12 @@
 package com.example.olahragakuy.pages.profile.user
 
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
@@ -11,6 +14,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -23,12 +28,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.tooling.preview.Preview
+import com.example.olahragakuy.pages.posts.CommentOverlay
+import com.example.olahragakuy.pages.posts.LocalLikedByIds
+import com.example.olahragakuy.pages.posts.PostUiModel
+import com.example.olahragakuy.pages.posts.currentUserOrNull
+import com.example.olahragakuy.pages.posts.togglePostLike
 import com.example.olahragakuy.pages.profile.admin.ReportPostDialog
 import com.example.olahragakuy.pages.profile.admin.ReportSubmittedDialog
 import com.example.olahragakuy.pages.profile.admin.ReportSubmittedFeedback
 import com.example.olahragakuy.pages.profile.admin.submitUserPostReport
 import com.example.olahragakuy.ui.components.HomeNavTab
 import com.example.olahragakuy.ui.components.KuyBottomNavBar
+import com.example.olahragakuy.ui.components.KuyFullscreenImageViewer
 import com.example.olahragakuy.ui.components.LocalKuyRefresh
 import com.example.olahragakuy.ui.components.addRefreshableSnapshotListener
 import com.example.olahragakuy.ui.i18n.AppLanguage
@@ -37,12 +48,16 @@ import com.example.olahragakuy.ui.i18n.AppStringsProvider
 import com.example.olahragakuy.ui.i18n.LocalAppLanguage
 import com.example.olahragakuy.ui.i18n.LocalAppStrings
 import com.example.olahragakuy.ui.i18n.common
+import com.example.olahragakuy.ui.i18n.feed
 import com.example.olahragakuy.ui.i18n.profile
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+
+private fun resolveOtherProfilePostId(post: UserPost): String =
+    post.documentId.ifBlank { post.id.toString() }
 
 @Composable
 fun OtherUserProfileScreen(
@@ -54,6 +69,7 @@ fun OtherUserProfileScreen(
     onHomeClick: () -> Unit = {},
     unreadChatCount: Int = 0,
     onTaggedFriendClick: ((userId: String, displayName: String) -> Unit)? = null,
+    onOpenPostDetail: ((postId: String) -> Unit)? = null,
 ) {
     val isPreview = LocalInspectionMode.current
     val context = LocalContext.current
@@ -312,6 +328,8 @@ fun OtherUserProfileScreen(
             onTabSelected = onTabSelected,
             onHomeClick = onHomeClick,
             unreadChatCount = unreadChatCount,
+            currentUserId = if (isPreview) null else currentUser?.uid,
+            onOpenPostDetail = onOpenPostDetail,
         )
     }
 
@@ -397,7 +415,7 @@ internal fun OtherUserProfileContent(
     following: Int = 0,
     isFollowing: Boolean = false,
     followEnabled: Boolean = true,
-    initialTab: ProfileContentTab = ProfileContentTab.FEED,
+    initialTab: ProfileContentTab = ProfileContentTab.GRID,
     feedPosts: List<UserPost> = emptyList(),
     gridPosts: List<UserPost> = emptyList(),
     taggedPosts: List<UserPost> = emptyList(),
@@ -410,7 +428,11 @@ internal fun OtherUserProfileContent(
     onTabSelected: (HomeNavTab) -> Unit = {},
     onHomeClick: () -> Unit = {},
     unreadChatCount: Int = 0,
+    currentUserId: String? = null,
+    onOpenPostDetail: ((postId: String) -> Unit)? = null,
 ) {
+    val isPreview = LocalInspectionMode.current
+    val context = LocalContext.current
     val profileStrings = LocalAppStrings.current.profile
     var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
     val resolvedDisplayName = normalizeDisplayName(displayName)
@@ -419,80 +441,292 @@ internal fun OtherUserProfileContent(
         rawUsername = username,
         rawDisplayName = resolvedDisplayName,
     )
+    val resolvedCurrentUserId = remember(currentUserId, isPreview) {
+        currentUserId?.trim()?.takeIf { it.isNotEmpty() }
+            ?: if (isPreview) null else currentUserOrNull()?.uid
+    }
+
+    // Hoist state scroll agar posisi scroll & tab aktif terjaga saat kembali dari PostDetailScreen.
+    val photoGridState = rememberLazyGridState()
+    val feedListState = rememberLazyListState()
+    val taggedListState = rememberLazyListState()
+
+    var activeImageViewerPostId by remember { mutableStateOf<String?>(null) }
+    var activeCommentPostId by remember { mutableStateOf<String?>(null) }
+
+    val liveProfiles by LiveUserProfileCache.profiles.collectAsState()
+    LaunchedEffect(taggedPosts, isPreview) {
+        if (!isPreview) {
+            val uids = buildList {
+                taggedPosts.forEach { post ->
+                    if (post.authorId.isNotBlank()) add(post.authorId)
+                    post.taggedFriends.forEach { friend ->
+                        if (friend.uid.isNotBlank()) add(friend.uid)
+                    }
+                }
+            }
+            if (uids.isNotEmpty()) {
+                LiveUserProfileCache.ensureLoaded(uids)
+            }
+        }
+    }
+    val hydratedTaggedPosts = remember(taggedPosts, liveProfiles, isPreview) {
+        if (isPreview || liveProfiles.isEmpty()) {
+            taggedPosts
+        } else {
+            taggedPosts.map { hydrateUserPostWithLiveProfiles(it, liveProfiles) }
+        }
+    }
+
+    val handleLikeUserPost: (UserPost) -> Unit = { targetPost ->
+        if (!isPreview) {
+            val targetPostId = resolveOtherProfilePostId(targetPost)
+            val effectiveAuthorName = normalizeDisplayName(targetPost.authorDisplayName)
+                .ifEmpty { resolvedDisplayName }
+            val effectiveAuthorUsername = targetPost.authorUsername.ifBlank { resolvedUsername }
+            val uiModel = PostUiModel(
+                id = targetPostId,
+                authorId = targetPost.authorId,
+                authorName = effectiveAuthorName,
+                time = targetPost.time,
+                caption = targetPost.caption,
+                imageUrl = targetPost.imageUrl,
+                category = targetPost.category,
+                taggedNames = targetPost.taggedNames,
+                taggedFriends = targetPost.taggedFriends,
+                likesCount = targetPost.likesCount.toLong(),
+                likedByIds = targetPost.likedByIds,
+                commentsCount = targetPost.commentsCount.toLong(),
+                sharesCount = targetPost.sharesCount.toLong(),
+                authorDisplayName = effectiveAuthorName,
+                authorUsername = effectiveAuthorUsername,
+                authorPhotoUrl = (targetPost.authorPhotoUrl ?: photoUrl).orEmpty(),
+            )
+            togglePostLike(post = uiModel)
+        }
+    }
+
+    val handleShareUserPost: (UserPost) -> Unit = { targetPost ->
+        if (!isPreview) {
+            val authorName = normalizeDisplayName(targetPost.authorDisplayName)
+                .ifEmpty { resolvedDisplayName }
+            val shareText = buildString {
+                append("$authorName: ${targetPost.caption}")
+                if (!targetPost.imageUrl.isNullOrBlank()) {
+                    append("\n${targetPost.imageUrl}")
+                }
+            }
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, shareText)
+            }
+            runCatching {
+                context.startActivity(
+                    Intent.createChooser(
+                        shareIntent,
+                        AppStringsProvider.get(context).feed.sharePostChooserTitle,
+                    ),
+                )
+            }
+        }
+    }
 
     BackHandler(onBack = onBack)
 
-    Scaffold(
-        containerColor = HomeNavy,
-        bottomBar = {
-            KuyBottomNavBar(
-                selectedTab = null,
-                onSelectTab = { tab ->
-                    onTabSelected(tab)
-                    if (tab == HomeNavTab.HOME) onHomeClick()
+    val activeViewerPost = activeImageViewerPostId?.let { targetId ->
+        (feedPosts + hydratedTaggedPosts).firstOrNull { resolveOtherProfilePostId(it) == targetId }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = HomeNavy,
+            bottomBar = {
+                KuyBottomNavBar(
+                    selectedTab = null,
+                    onSelectTab = { tab ->
+                        onTabSelected(tab)
+                        if (tab == HomeNavTab.HOME) onHomeClick()
+                    },
+                    unreadChatCount = unreadChatCount,
+                )
+            },
+        ) { padding ->
+            val header: @Composable () -> Unit = {
+                ProfileHeaderSection(
+                    username = resolvedUsername,
+                    displayName = resolvedDisplayName,
+                    postsCount = maxOf(postsCount, maxOf(feedPosts.size, gridPosts.size)),
+                    followers = followers,
+                    following = following,
+                    bio = bio,
+                    photoUrl = photoUrl,
+                    showBackButton = true,
+                    // Top inset status bar sudah diterapkan oleh Scaffold padding di contentModifier.
+                    applyTopBarStatusBarsPadding = false,
+                    selectedTab = selectedTab,
+                    onTabSelected = { selectedTab = it },
+                    onBack = onBack,
+                    onMenu = {},
+                    onEditProfile = onToggleFollow,
+                    onShareProfile = onMessageClick,
+                    showMenu = false,
+                    primaryActionLabel = if (isFollowing) profileStrings.followingButton else profileStrings.followButton,
+                    secondaryActionLabel = profileStrings.messageButton,
+                    primaryActionSelected = isFollowing,
+                    primaryActionEnabled = followEnabled,
+                )
+            }
+            val contentModifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+            when (selectedTab) {
+                ProfileContentTab.GRID -> ProfileGridContent(
+                    posts = gridPosts,
+                    tagged = false,
+                    emptyMessage = profileStrings.emptyPhotosMessage,
+                    gridState = photoGridState,
+                    onPostClick = { post ->
+                        onPostClick(post)
+                        onOpenPostDetail?.invoke(resolveOtherProfilePostId(post))
+                    },
+                    modifier = contentModifier,
+                    header = header,
+                )
+                ProfileContentTab.FEED -> ProfileFeedContent(
+                    username = resolvedUsername,
+                    displayName = resolvedDisplayName,
+                    photoUrl = photoUrl,
+                    posts = feedPosts,
+                    onPostClick = { post ->
+                        onPostClick(post)
+                        onOpenPostDetail?.invoke(resolveOtherProfilePostId(post))
+                    },
+                    onReportPost = onReportPost,
+                    onCommentPost = { post ->
+                        activeCommentPostId = resolveOtherProfilePostId(post)
+                    },
+                    onLikePost = handleLikeUserPost,
+                    onSharePost = handleShareUserPost,
+                    onTaggedFriendClick = onTaggedFriendClick,
+                    listState = feedListState,
+                    currentUserId = resolvedCurrentUserId,
+                    onImageClick = { post ->
+                        activeImageViewerPostId = resolveOtherProfilePostId(post)
+                    },
+                    onAuthorClick = onTaggedFriendClick,
+                    modifier = contentModifier,
+                    header = header,
+                )
+                ProfileContentTab.TAGGED -> ProfileTaggedFeedContent(
+                    posts = hydratedTaggedPosts,
+                    onPostClick = { post ->
+                        onPostClick(post)
+                        onOpenPostDetail?.invoke(resolveOtherProfilePostId(post))
+                    },
+                    onAuthorClick = onTaggedFriendClick,
+                    onTaggedFriendClick = onTaggedFriendClick,
+                    onLikePost = handleLikeUserPost,
+                    onCommentPost = { post ->
+                        activeCommentPostId = resolveOtherProfilePostId(post)
+                    },
+                    onSharePost = handleShareUserPost,
+                    currentUserId = resolvedCurrentUserId,
+                    emptyMessage = profileStrings.emptyTaggedPostsMessage,
+                    listState = taggedListState,
+                    modifier = contentModifier,
+                    header = header,
+                )
+            }
+        }
+
+        // Fullscreen Image Viewer di root Box terluar (di atas Scaffold & BottomNavBar)
+        if (activeViewerPost != null && !activeViewerPost.imageUrl.isNullOrBlank()) {
+            val activePostId = resolveOtherProfilePostId(activeViewerPost)
+            val mergedLikedIds = if (isPreview) {
+                activeViewerPost.likedByIds
+            } else {
+                LocalLikedByIds[activePostId] ?: activeViewerPost.likedByIds
+            }
+            val deltaLikes = mergedLikedIds.size - activeViewerPost.likedByIds.size
+            val liveLikesCount = (activeViewerPost.likesCount + deltaLikes)
+                .coerceAtLeast(mergedLikedIds.size)
+                .coerceAtLeast(0)
+            val isViewerLiked = resolvedCurrentUserId != null &&
+                mergedLikedIds.contains(resolvedCurrentUserId)
+
+            KuyFullscreenImageViewer(
+                imageUrl = activeViewerPost.imageUrl,
+                caption = activeViewerPost.caption,
+                isLiked = isViewerLiked,
+                likesCount = liveLikesCount,
+                commentsCount = activeViewerPost.commentsCount.coerceAtLeast(0),
+                sharesCount = activeViewerPost.sharesCount.coerceAtLeast(0),
+                onDismiss = { activeImageViewerPostId = null },
+                onLikeClick = { handleLikeUserPost(activeViewerPost) },
+                onCommentClick = {
+                    activeImageViewerPostId = null
+                    activeCommentPostId = activePostId
                 },
-                unreadChatCount = unreadChatCount,
-            )
-        },
-    ) { padding ->
-        val header: @Composable () -> Unit = {
-            ProfileHeaderSection(
-                username = resolvedUsername,
-                displayName = resolvedDisplayName,
-                postsCount = maxOf(postsCount, maxOf(feedPosts.size, gridPosts.size)),
-                followers = followers,
-                following = following,
-                bio = bio,
-                photoUrl = photoUrl,
-                showBackButton = true,
-                // Top inset status bar sudah diterapkan oleh Scaffold padding di contentModifier.
-                applyTopBarStatusBarsPadding = false,
-                selectedTab = selectedTab,
-                onTabSelected = { selectedTab = it },
-                onBack = onBack,
-                onMenu = {},
-                onEditProfile = onToggleFollow,
-                onShareProfile = onMessageClick,
-                showMenu = false,
-                primaryActionLabel = if (isFollowing) profileStrings.followingButton else profileStrings.followButton,
-                secondaryActionLabel = profileStrings.messageButton,
-                primaryActionSelected = isFollowing,
-                primaryActionEnabled = followEnabled,
+                onShareClick = { handleShareUserPost(activeViewerPost) },
             )
         }
-        val contentModifier = Modifier
-            .fillMaxSize()
-            .padding(padding)
-        when (selectedTab) {
-            ProfileContentTab.FEED -> ProfileFeedContent(
-                username = resolvedUsername,
-                displayName = resolvedDisplayName,
-                photoUrl = photoUrl,
-                posts = feedPosts,
-                onPostClick = onPostClick,
-                onReportPost = onReportPost,
-                onTaggedFriendClick = onTaggedFriendClick,
-                modifier = contentModifier,
-                header = header,
-            )
-            ProfileContentTab.GRID -> ProfileGridContent(
-                posts = gridPosts,
-                tagged = false,
-                onPostClick = { post ->
-                    onPostClick(post)
-                    selectedTab = ProfileContentTab.FEED
-                },
-                modifier = contentModifier,
-                header = header,
-            )
-            ProfileContentTab.TAGGED -> ProfileGridContent(
-                posts = taggedPosts,
-                tagged = true,
-                onPostClick = onPostClick,
-                modifier = contentModifier,
-                header = header,
-            )
-        }
+
+        CommentOverlay(
+            visible = activeCommentPostId != null,
+            postId = activeCommentPostId,
+            onDismiss = { activeCommentPostId = null },
+        )
+    }
+}
+
+@Preview(name = "Profil Orang - Foto Grid (ID)", showBackground = true, showSystemUi = true)
+@Composable
+private fun OtherUserProfileGridPreview() {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        val samplePosts = listOf(
+            UserPost(1, "Jogging pagi di taman!", "2 jam lalu", imageUrl = "https://example.com/1.jpg", likesCount = 12, commentsCount = 3),
+            UserPost(2, "Pemanasan sebelum lari", "1 hari lalu", imageUrl = "https://example.com/2.jpg", likesCount = 7),
+            UserPost(3, "Update jadwal lari santai", "2 hari lalu", imageUrl = null),
+            UserPost(4, "Finish 5K pertama!", "3 hari lalu", imageUrl = "https://example.com/3.jpg", likesCount = 21),
+        )
+        OtherUserProfileContent(
+            username = "pecinta.jogging",
+            displayName = "Pecinta Jogging",
+            bio = "Be yourself and Never Surrender",
+            postsCount = samplePosts.size,
+            followers = 128,
+            following = 64,
+            feedPosts = samplePosts,
+            gridPosts = samplePosts,
+            initialTab = ProfileContentTab.GRID,
+            unreadChatCount = 2,
+        )
+    }
+}
+
+@Preview(name = "Other User Profile - Photo Grid (EN)", showBackground = true, showSystemUi = true)
+@Composable
+private fun OtherUserProfileEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        val samplePosts = listOf(
+            UserPost(1, "Morning jog in the park!", "2 jam lalu", imageUrl = "https://example.com/1.jpg", category = "Kardio", likesCount = 12, commentsCount = 3),
+            UserPost(2, "Quick warm-up before run", "1 hari lalu", imageUrl = "https://example.com/2.jpg", likesCount = 7),
+            UserPost(3, "Rest day notes", "2 hari lalu", imageUrl = null),
+            UserPost(4, "First 5K milestone!", "3 hari lalu", imageUrl = "https://example.com/3.jpg", likesCount = 21),
+        )
+        OtherUserProfileContent(
+            username = "pecinta.jogging",
+            displayName = "Pecinta Jogging",
+            bio = "Be yourself and never surrender",
+            postsCount = samplePosts.size,
+            followers = 128,
+            following = 64,
+            isFollowing = false,
+            feedPosts = samplePosts,
+            gridPosts = samplePosts,
+            initialTab = ProfileContentTab.GRID,
+            unreadChatCount = 2,
+        )
     }
 }
 
@@ -500,6 +734,9 @@ internal fun OtherUserProfileContent(
 @Composable
 private fun OtherUserProfileFeedPreview() {
     OlahragaKuyTheme(language = AppLanguage.ID) {
+        val samplePosts = listOf(
+            UserPost(1, "Ayoo jogging guysss", "2 hari lalu", imageUrl = "https://example.com/1.jpg", likesCount = 9, commentsCount = 2),
+        )
         OtherUserProfileContent(
             username = "pecinta.jogging",
             displayName = "Pecinta Jogging",
@@ -507,67 +744,39 @@ private fun OtherUserProfileFeedPreview() {
             postsCount = 3,
             followers = 24,
             following = 42,
-            feedPosts = listOf(UserPost(1, "Ayoo jogging guysss", "2 hari lalu")),
-            gridPosts = listOf(UserPost(1, "Ayoo jogging guysss", "2 hari lalu")),
+            isFollowing = true,
+            feedPosts = samplePosts,
+            gridPosts = samplePosts,
             initialTab = ProfileContentTab.FEED,
             unreadChatCount = 2,
         )
     }
 }
 
-@Preview(name = "Other User Profile (EN)", showBackground = true, showSystemUi = true)
+@Preview(name = "Profil Orang - Ditandai Opsi A (ID)", showBackground = true, showSystemUi = true)
 @Composable
-private fun OtherUserProfileEnPreview() {
-    OlahragaKuyTheme(language = AppLanguage.EN) {
-        OtherUserProfileContent(
-            username = "pecinta.jogging",
-            displayName = "Pecinta Jogging",
-            bio = "Be yourself and never surrender",
-            postsCount = 3,
-            followers = 24,
-            following = 42,
-            isFollowing = false,
-            feedPosts = listOf(
-                UserPost(1, "Morning jog in the park!", "2 hari lalu", category = "Kardio"),
-            ),
-            gridPosts = listOf(
-                UserPost(1, "Morning jog in the park!", "2 hari lalu", category = "Kardio"),
-            ),
-            initialTab = ProfileContentTab.FEED,
-            unreadChatCount = 2,
-        )
-    }
-}
-
-@Preview(name = "Profil Orang - Grid (ID)", showBackground = true, showSystemUi = true)
-@Composable
-private fun OtherUserProfileGridPreview() {
+private fun OtherUserProfileTaggedPreview() {
     OlahragaKuyTheme(language = AppLanguage.ID) {
         OtherUserProfileContent(
             username = "pecinta.jogging",
             displayName = "Pecinta Jogging",
             bio = "Be yourself and Never Surrender",
             postsCount = 10,
-            followers = 24,
-            following = 42,
-            feedPosts = List(3) { UserPost(it + 1, "Jogging ${it + 1}", "2 hari lalu") },
-            gridPosts = List(3) { UserPost(it + 1, "Jogging ${it + 1}", "2 hari lalu") },
-            initialTab = ProfileContentTab.GRID,
-        )
-    }
-}
-
-@Preview(name = "Profil Orang - Ditandai Kosong (ID)", showBackground = true, showSystemUi = true)
-@Composable
-private fun OtherUserProfileTaggedEmptyPreview() {
-    OlahragaKuyTheme(language = AppLanguage.ID) {
-        OtherUserProfileContent(
-            username = "pecinta.jogging",
-            displayName = "Pecinta Jogging",
-            bio = "Be yourself and Never Surrender",
-            postsCount = 10,
-            followers = 24,
-            following = 42,
+            followers = 128,
+            following = 64,
+            taggedPosts = listOf(
+                UserPost(
+                    id = 10,
+                    caption = "Lari sore bareng di lapangan kota!",
+                    time = "4 jam lalu",
+                    imageUrl = "https://example.com/tag.jpg",
+                    authorId = "u-raka",
+                    authorDisplayName = "Raka Pratama",
+                    authorUsername = "rakapratama",
+                    likesCount = 11,
+                    commentsCount = 2,
+                ),
+            ),
             initialTab = ProfileContentTab.TAGGED,
         )
     }

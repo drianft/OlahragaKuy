@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -21,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.HourglassTop
@@ -66,6 +68,7 @@ import com.example.olahragakuy.ui.i18n.LocalAppLanguage
 import com.example.olahragakuy.ui.i18n.LocalAppStrings
 import com.example.olahragakuy.ui.i18n.business
 import com.example.olahragakuy.ui.i18n.common
+import com.example.olahragakuy.ui.i18n.profile
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
@@ -84,6 +87,9 @@ private val BusinessDialogBg = Color(0xFF162D48)
 private val StatusActiveGreen = Color(0xFF4ADE80)
 private val StatusPendingAmber = Color(0xFFFBBF24)
 private val StatusRejectedRed = Color(0xFFF87171)
+private val BusinessStripBg = Color(0xFF13263D)
+private val BusinessStripBorder = Color.White.copy(alpha = 0.14f)
+private val BusinessStripMuted = Color(0xFF9EB3C8)
 
 /**
  * Kartu menu dinamis pada halaman Pengaturan Akun untuk beralih antara
@@ -1214,6 +1220,112 @@ fun BusinessAccountBadge(
 }
 
 /**
+ * Strip tipis kompak bergaya profesional ala Instagram untuk header profil Akun Bisnis.
+ * Menampilkan ringkasan jumlah lokasi dikelola + indikator kecil jika ada pengajuan menunggu ACC,
+ * dan langsung membuka Pengaturan Lokasi / Business Hub saat diklik.
+ */
+@Composable
+fun BusinessDashboardStrip(
+    summary: BusinessVenueSummary,
+    onOpenVenueSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+    isLoading: Boolean = false,
+) {
+    val profileStrings = LocalAppStrings.current.profile
+    val stripShape = RoundedCornerShape(10.dp)
+    Surface(
+        onClick = onOpenVenueSettings,
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 42.dp),
+        shape = stripShape,
+        color = BusinessStripBg,
+        border = BorderStroke(1.dp, BusinessStripBorder),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Storefront,
+                contentDescription = null,
+                tint = HomeOrange,
+                modifier = Modifier.size(18.dp),
+            )
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Text(
+                    text = profileStrings.businessDashboardTitle,
+                    color = Color.White,
+                    fontFamily = Poppins,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = profileStrings.businessDashboardVenueSummary(summary.totalManagedCount),
+                    color = BusinessStripMuted,
+                    fontFamily = Poppins,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            if (isLoading) {
+                CircularProgressIndicator(
+                    color = HomeOrange,
+                    strokeWidth = 1.8.dp,
+                    modifier = Modifier.size(15.dp),
+                )
+            } else if (summary.pendingCount > 0) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(StatusPendingAmber.copy(alpha = 0.16f))
+                        .border(0.75.dp, StatusPendingAmber.copy(alpha = 0.45f), RoundedCornerShape(50))
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(StatusPendingAmber),
+                    )
+                    Text(
+                        text = summary.pendingCount.toString(),
+                        color = StatusPendingAmber,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 10.5.sp,
+                        lineHeight = 13.sp,
+                    )
+                }
+            }
+
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.55f),
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+/**
  * Kartu ringkasan status venue milik akun bisnis (*Aktif*, *Menunggu ACC*, *Ditolak*)
  * beserta tombol pintas menuju halaman `Pengaturan Lokasi` / `Venue Settings`.
  */
@@ -1623,6 +1735,50 @@ private fun BusinessNameChangeRequestDialogEnPreview() {
                 currentBusinessName = "BolaKuy Sport Club",
                 onDismiss = {},
                 onSubmitted = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "Business Dashboard Strip - ID", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun BusinessDashboardStripPreview() {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        Column(
+            modifier = Modifier
+                .background(HomeNavy)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            BusinessDashboardStrip(
+                summary = BusinessVenueSummary(activeCount = 2, pendingCount = 1),
+                onOpenVenueSettings = {},
+            )
+            BusinessDashboardStrip(
+                summary = BusinessVenueSummary(),
+                onOpenVenueSettings = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "Business Dashboard Strip - EN", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun BusinessDashboardStripEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        Column(
+            modifier = Modifier
+                .background(HomeNavy)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            BusinessDashboardStrip(
+                summary = BusinessVenueSummary(activeCount = 2, pendingCount = 1),
+                onOpenVenueSettings = {},
+            )
+            BusinessDashboardStrip(
+                summary = BusinessVenueSummary(),
+                onOpenVenueSettings = {},
             )
         }
     }

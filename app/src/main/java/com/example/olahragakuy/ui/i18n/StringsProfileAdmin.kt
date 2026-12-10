@@ -129,6 +129,17 @@ data class ProfileStrings(
     val actionCommentDesc: String,
     val actionLikeDesc: String,
     val actionShareDesc: String,
+
+    // 8. Redesign Profile Ala IG, Business Dashboard Strip & Share Profile (Fase 3.1)
+    val tabPhotosLabel: String,
+    val tabFeedLabel: String,
+    val tabTagLabel: String,
+    val businessDashboardTitle: String,
+    val businessDashboardEmptySubtitle: String,
+    val businessDashboardSingleVenueTemplate: String,
+    val businessDashboardPluralVenueTemplate: String,
+    val shareProfileChooserTitle: String,
+    val shareProfileTextTemplate: String,
 ) {
     fun usernameTakenError(username: String): String =
         String.format(Locale.ROOT, usernameTakenTemplate, username)
@@ -144,6 +155,20 @@ data class ProfileStrings(
 
     fun postPhotoByAuthorDesc(authorName: String): String =
         String.format(Locale.ROOT, postPhotoByAuthorDescTemplate, authorName)
+
+    fun businessDashboardVenueSummary(count: Int): String = when {
+        count <= 0 -> businessDashboardEmptySubtitle
+        count == 1 -> String.format(Locale.ROOT, businessDashboardSingleVenueTemplate, count)
+        else -> String.format(Locale.ROOT, businessDashboardPluralVenueTemplate, count)
+    }
+
+    fun shareProfileText(displayName: String, usernameHandle: String): String {
+        val cleanName = displayName.trim().ifEmpty { defaultUserName }
+        val cleanHandle = usernameHandle.trim().let {
+            if (it.isEmpty() || it.startsWith("@")) it else "@$it"
+        }
+        return String.format(Locale.ROOT, shareProfileTextTemplate, cleanName, cleanHandle)
+    }
 }
 
 val ProfileStringsId = ProfileStrings(
@@ -269,6 +294,17 @@ val ProfileStringsId = ProfileStrings(
     actionCommentDesc = "Komentar",
     actionLikeDesc = "Suka",
     actionShareDesc = "Bagikan",
+
+    // 8. Redesign Profile Ala IG, Business Dashboard Strip & Share Profile (Fase 3.1)
+    tabPhotosLabel = "Foto",
+    tabFeedLabel = "Feed",
+    tabTagLabel = "Ditandai",
+    businessDashboardTitle = "Dashboard Bisnis",
+    businessDashboardEmptySubtitle = "Kelola lokasi bisnismu",
+    businessDashboardSingleVenueTemplate = "%d lokasi dikelola",
+    businessDashboardPluralVenueTemplate = "%d lokasi dikelola",
+    shareProfileChooserTitle = "Bagikan Profil",
+    shareProfileTextTemplate = "Lihat profil %1\$s (%2\$s) di OlahragaKuy!",
 )
 
 val ProfileStringsEn = ProfileStrings(
@@ -394,6 +430,17 @@ val ProfileStringsEn = ProfileStrings(
     actionCommentDesc = "Comment",
     actionLikeDesc = "Like",
     actionShareDesc = "Share",
+
+    // 8. Redesign Profile Ala IG, Business Dashboard Strip & Share Profile (Fase 3.1)
+    tabPhotosLabel = "Photos",
+    tabFeedLabel = "Feed",
+    tabTagLabel = "Tagged",
+    businessDashboardTitle = "Business Dashboard",
+    businessDashboardEmptySubtitle = "Manage your business venues",
+    businessDashboardSingleVenueTemplate = "%d managed venue",
+    businessDashboardPluralVenueTemplate = "%d managed venues",
+    shareProfileChooserTitle = "Share Profile",
+    shareProfileTextTemplate = "Check out %1\$s (%2\$s) on OlahragaKuy!",
 )
 
 val AppStrings.profile: ProfileStrings

@@ -335,4 +335,145 @@ class UserProfileFieldsTest {
             ),
         )
     }
+
+    @Test fun parseAndSortUserPostsParsesModernAuthorAndInteractionFieldsAndSafelyFallsBackOnLegacy() {
+        val nowMillis = 1_765_000_000_000L
+        val posts = parseAndSortUserPosts(
+            records = listOf(
+                "modern" to mapOf(
+                    "caption" to "Lari pagi 5K",
+                    "createdAt" to (nowMillis - 60_000L),
+                    "imageUrl" to "https://cdn.example.com/run.jpg",
+                    "authorId" to "  uid_raka  ",
+                    "authorDisplayName" to "  Raka   Pratama ",
+                    "authorUsername" to "  @Raka.Run ",
+                    "authorPhotoUrl" to " https://cdn.example.com/raka.jpg ",
+                    "likes" to 1L,
+                    "likedByIds" to listOf("uid_a", "uid_b", "  "),
+                    "comment" to 7L,
+                    "Share" to 3L,
+                ),
+                "legacy_minimal" to mapOf(
+                    "caption" to "Post lama",
+                    "createdAt" to (nowMillis - 120_000L),
+                ),
+                "legacy_author_name_only" to mapOf(
+                    "caption" to "Post semi-lama",
+                    "createdAt" to (nowMillis - 90_000L),
+                    "authorName" to "Siti Rahma",
+                    "likesCount" to 4,
+                    "commentsCount" to 2,
+                    "sharesCount" to 1,
+                ),
+            ),
+            nowMillis = nowMillis,
+        )
+
+        assertEquals(3, posts.size)
+
+        val modern = posts[0]
+        assertEquals("modern", modern.documentId)
+        assertEquals("uid_raka", modern.authorId)
+        assertEquals("Raka Pratama", modern.authorDisplayName)
+        assertEquals("raka.run", modern.authorUsername)
+        assertEquals("https://cdn.example.com/raka.jpg", modern.authorPhotoUrl)
+        assertEquals(listOf("uid_a", "uid_b"), modern.likedByIds)
+        assertEquals(2, modern.likesCount) // maxOf(1, likedByIds.size = 2)
+        assertEquals(7, modern.commentsCount)
+        assertEquals(3, modern.sharesCount)
+
+        val semiLegacy = posts[1]
+        assertEquals("legacy_author_name_only", semiLegacy.documentId)
+        assertEquals("Siti Rahma", semiLegacy.authorDisplayName)
+        assertEquals("siti_rahma", semiLegacy.authorUsername)
+        assertEquals(null, semiLegacy.authorPhotoUrl)
+        assertEquals(4, semiLegacy.likesCount)
+        assertEquals(2, semiLegacy.commentsCount)
+        assertEquals(1, semiLegacy.sharesCount)
+
+        val legacy = posts[2]
+        assertEquals("legacy_minimal", legacy.documentId)
+        assertEquals("", legacy.authorId)
+        assertEquals("", legacy.authorDisplayName)
+        assertEquals("", legacy.authorUsername)
+        assertEquals(null, legacy.authorPhotoUrl)
+        assertEquals(0, legacy.likesCount)
+        assertEquals(emptyList<String>(), legacy.likedByIds)
+        assertEquals(0, legacy.commentsCount)
+        assertEquals(0, legacy.sharesCount)
+    }
+
+    @Test fun hydrateUserPostWithLiveProfilesUpdatesAuthorAndTaggedFriendsSafely() {
+        val original = UserPost(
+            id = 10,
+            caption = "Latihan bersama!",
+            time = "1j",
+            documentId = "post_10",
+            authorId = "uid_author",
+            authorDisplayName = "Nama Lama",
+            authorUsername = "nama.lama",
+            authorPhotoUrl = "https://cdn.example.com/old.jpg",
+            taggedNames = listOf("Teman Lama", "Teman Tetap"),
+            taggedFriends = listOf(
+                FollowingFriend(uid = "uid_t1", displayName = "Teman Lama", photoUrl = null, username = "lama"),
+                FollowingFriend(uid = "uid_t2", displayName = "Teman Tetap", photoUrl = null, username = "tetap"),
+            ),
+        )
+
+        val profiles = mapOf(
+            "uid_author" to LiveAuthorProfile(
+                uid = "uid_author",
+                displayName = "Nama Baru",
+                username = "nama.baru",
+                photoUrl = "https://cdn.example.com/new.jpg",
+            ),
+            "uid_t1" to LiveAuthorProfile(
+                uid = "uid_t1",
+                displayName = "Teman Baru",
+                username = "teman.baru",
+                photoUrl = "https://cdn.example.com/t1.jpg",
+            ),
+        )
+
+        val hydrated = hydrateUserPostWithLiveProfiles(original, profiles)
+        assertEquals("Nama Baru", hydrated.authorDisplayName)
+        assertEquals("nama.baru", hydrated.authorUsername)
+        assertEquals("https://cdn.example.com/new.jpg", hydrated.authorPhotoUrl)
+        assertEquals(listOf("Teman Baru", "Teman Tetap"), hydrated.taggedNames)
+        assertEquals(
+            FollowingFriend(
+                uid = "uid_t1",
+                displayName = "Teman Baru",
+                photoUrl = "https://cdn.example.com/t1.jpg",
+                username = "teman.baru",
+            ),
+            hydrated.taggedFriends[0],
+        )
+        assertEquals(original.taggedFriends[1], hydrated.taggedFriends[1])
+
+        // Aman ketika cache kosong atau UID tidak ditemukan
+        assertEquals(original, hydrateUserPostWithLiveProfiles(original, emptyMap()))
+        assertEquals(
+            original,
+            hydrateUserPostWithLiveProfiles(
+                original,
+                mapOf("uid_other" to LiveAuthorProfile("uid_other", "Orang Lain", "lain", "")),
+            ),
+        )
+    }
+
+    @Test fun filterPhotoGridPostsKeepsOnlyValidImageUrls() {
+        val withImage1 = UserPost(1, "Foto 1", "1m", imageUrl = "https://cdn.example.com/1.jpg")
+        val textOnlyNull = UserPost(2, "Teks saja", "2m", imageUrl = null)
+        val textOnlyEmpty = UserPost(3, "Kosong", "3m", imageUrl = "")
+        val textOnlyBlank = UserPost(4, "Spasi", "4m", imageUrl = "   ")
+        val withImage2 = UserPost(5, "Foto 2", "5m", imageUrl = "https://cdn.example.com/2.jpg")
+
+        val filtered = filterPhotoGridPosts(
+            listOf(withImage1, textOnlyNull, textOnlyEmpty, textOnlyBlank, withImage2),
+        )
+
+        assertEquals(listOf(withImage1, withImage2), filtered)
+        assertEquals(emptyList<UserPost>(), filterPhotoGridPosts(listOf(textOnlyNull, textOnlyEmpty, textOnlyBlank)))
+    }
 }

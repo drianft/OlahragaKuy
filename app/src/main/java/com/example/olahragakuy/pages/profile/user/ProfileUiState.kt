@@ -7,18 +7,18 @@ import com.example.olahragakuy.ui.i18n.AppStringsProvider
 import com.example.olahragakuy.ui.i18n.profile
 
 internal enum class ProfileContentTab {
-    FEED, GRID, TAGGED;
+    GRID, FEED, TAGGED;
 
     fun localizedLabel(strings: AppStrings): String = when (this) {
-        FEED -> strings.profile.tabFeedDesc
-        GRID -> strings.profile.tabGridDesc
-        TAGGED -> strings.profile.tabTaggedDesc
+        GRID -> strings.profile.tabPhotosLabel
+        FEED -> strings.profile.tabFeedLabel
+        TAGGED -> strings.profile.tabTagLabel
     }
 
     companion object {
         fun fromIndex(index: Int): ProfileContentTab = when (index) {
-            0 -> FEED
-            1 -> GRID
+            0 -> GRID
+            1 -> FEED
             else -> TAGGED
         }
     }
@@ -29,7 +29,7 @@ internal enum class ProfileSubScreen { PROFILE, EDIT_PROFILE, ACCOUNT_SETTINGS }
 internal data class ProfileUiState(
     val username: String,
     val bio: String,
-    val selectedTab: ProfileContentTab,
+    val selectedTab: ProfileContentTab = ProfileContentTab.GRID,
     val subScreen: ProfileSubScreen = ProfileSubScreen.PROFILE,
     private val sourceUsername: String = username,
     private val sourceBio: String = bio,
@@ -98,11 +98,15 @@ internal data class ProfileUiState(
             restore = {
                 val restoredUsername = it[0]
                 val restoredSourceUsername = it[4]
+                val restoredTab = runCatching { ProfileContentTab.valueOf(it[2]) }
+                    .getOrDefault(ProfileContentTab.GRID)
+                val restoredSubScreen = runCatching { ProfileSubScreen.valueOf(it[3]) }
+                    .getOrDefault(ProfileSubScreen.PROFILE)
                 ProfileUiState(
                     username = restoredUsername,
                     bio = it[1],
-                    selectedTab = ProfileContentTab.valueOf(it[2]),
-                    subScreen = ProfileSubScreen.valueOf(it[3]),
+                    selectedTab = restoredTab,
+                    subScreen = restoredSubScreen,
                     sourceUsername = restoredSourceUsername,
                     sourceBio = it[5],
                     displayName = it.getOrNull(6) ?: restoredUsername,
