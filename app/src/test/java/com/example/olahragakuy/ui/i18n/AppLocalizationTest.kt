@@ -681,4 +681,103 @@ class AppLocalizationTest {
         assertEquals("Bagikan", id.feed.imageViewerShareDesc)
         assertEquals("Share", en.feed.imageViewerShareDesc)
     }
+
+    // =========================================================================
+    // 6. Fase 3.2: Caption 3 Baris, Batas 500 Karakter, & Reply Composer Ala X
+    // =========================================================================
+
+    @Test
+    fun phase32_captionLimitShowMoreAndReplyComposerStrings_localizeCleanly() {
+        val id = AppStringsProvider.get(AppLanguage.ID)
+        val en = AppStringsProvider.get(AppLanguage.EN)
+
+        // Caption 3 baris + Show more
+        assertEquals("Lihat selengkapnya", id.feed.captionShowMore)
+        assertEquals("Show more", en.feed.captionShowMore)
+
+        // Batas caption 500 karakter
+        assertEquals("Caption maksimal 500 karakter", id.feed.formatPostCaptionTooLong())
+        assertEquals("Caption can be at most 500 characters", en.feed.formatPostCaptionTooLong())
+        assertEquals("Caption maksimal 280 karakter", id.feed.formatPostCaptionTooLong(280))
+        assertEquals("Caption can be at most 280 characters", en.feed.formatPostCaptionTooLong(280))
+
+        // Reply Composer Ala X
+        assertEquals("Tulis balasan...", id.feed.postDetailReplyTriggerPlaceholder)
+        assertEquals("Post your reply", en.feed.postDetailReplyTriggerPlaceholder)
+        assertEquals("Balas", id.feed.replyComposerSubmitLabel)
+        assertEquals("Reply", en.feed.replyComposerSubmitLabel)
+        assertEquals("Mengirim...", id.feed.replyComposerSubmittingLabel)
+        assertEquals("Replying...", en.feed.replyComposerSubmittingLabel)
+        assertEquals("Membalas @budi_lari", id.feed.formatReplyingTo("budi_lari"))
+        assertEquals("Membalas @budi_lari", id.feed.formatReplyingTo("@budi_lari"))
+        assertEquals("Replying to @budi_lari", en.feed.formatReplyingTo("budi_lari"))
+        assertEquals("Replying to @budi_lari", en.feed.formatReplyingTo(" @budi_lari "))
+        assertEquals("Tutup balasan", id.feed.replyComposerCloseDesc)
+        assertEquals("Close reply", en.feed.replyComposerCloseDesc)
+        assertEquals("Postingan foto", id.feed.replyComposerPhotoOnlyFallback)
+        assertEquals("Photo post", en.feed.replyComposerPhotoOnlyFallback)
+    }
+
+    // =========================================================================
+    // 7. Fase 3.2: Dialog Chat Ringkas Ala WhatsApp
+    // =========================================================================
+
+    @Test
+    fun phase32_chatDialogStrings_areShortWhatsAppStyleInIdAndEn() {
+        val id = AppStringsProvider.get(AppLanguage.ID)
+        val en = AppStringsProvider.get(AppLanguage.EN)
+
+        // Hapus 1 DM
+        assertEquals("Hapus chat dengan \"Budi\"?", id.chat.deleteDmTitle("Budi"))
+        assertEquals("Delete chat with \"Budi\"?", en.chat.deleteDmTitle("Budi"))
+
+        // Hapus 1 komunitas arsip
+        assertEquals("Hapus \"Lari Pagi\"?", id.chat.batchDeleteSingleTitle("Lari Pagi"))
+        assertEquals("Delete \"Lari Pagi\"?", en.chat.batchDeleteSingleTitle("Lari Pagi"))
+
+        // Hapus N chat (multi-select DM/arsip) dan judul campuran memakai template yang sama
+        assertEquals("Hapus 3 chat?", id.chat.batchDeleteMultiChatsTitle(3))
+        assertEquals("Delete 3 chats?", en.chat.batchDeleteMultiChatsTitle(3))
+        assertEquals("Hapus 4 chat?", id.chat.batchMixedTitle(4))
+        assertEquals("Delete 4 chats?", en.chat.batchMixedTitle(4))
+
+        // Keluar 1 / N komunitas aktif
+        assertEquals("Keluar dari \"Lari Pagi\"?", id.chat.batchExitSingleCommunityTitle("Lari Pagi"))
+        assertEquals("Leave \"Lari Pagi\"?", en.chat.batchExitSingleCommunityTitle("Lari Pagi"))
+        assertEquals("Keluar dari 2 komunitas?", id.chat.batchExitMultiCommunitiesTitle(2))
+        assertEquals("Leave 2 communities?", en.chat.batchExitMultiCommunitiesTitle(2))
+
+        // Body 1 kalimat singkat (campuran & anggota terakhir)
+        assertEquals("Kamu juga akan keluar dari komunitas aktif.", id.chat.batchMixedBody)
+        assertEquals("You'll also leave active communities.", en.chat.batchMixedBody)
+        assertEquals(
+            "Komunitas akan dihapus karena kamu anggota terakhir.",
+            id.chat.exitCommunityLastMemberBody,
+        )
+        assertEquals(
+            "This community will be deleted since you're the last member.",
+            en.chat.exitCommunityLastMemberBody,
+        )
+
+        // Label tombol aksi
+        assertEquals("Keluar", id.chat.exitConfirmButton)
+        assertEquals("Leave", en.chat.exitConfirmButton)
+        assertEquals("Keluar & hapus", id.chat.actionExitAndDeleteFromChat)
+        assertEquals("Leave & delete", en.chat.actionExitAndDeleteFromChat)
+        assertEquals("Hapus", id.common.delete)
+        assertEquals("Delete", en.common.delete)
+        assertEquals("Batal", id.common.cancel)
+        assertEquals("Cancel", en.common.cancel)
+
+        // Body dialog harus 1 kalimat pendek (tanpa paragraf panjang)
+        listOf(
+            id.chat.batchMixedBody,
+            en.chat.batchMixedBody,
+            id.chat.exitCommunityLastMemberBody,
+            en.chat.exitCommunityLastMemberBody,
+        ).forEach { body ->
+            assertTrue("Body dialog terlalu panjang: $body", body.length <= 70)
+            assertFalse("Body dialog harus 1 kalimat: $body", body.trimEnd('.').contains(". "))
+        }
+    }
 }

@@ -107,19 +107,16 @@ data class ChatStrings(
     val selectedCountTemplate: String,
     val deleteSelectedDesc: String,
     val selectedBadgeDesc: String,
-    val deleteDmTitle: String,
-    val deleteDmBodyTemplate: String,
+    val deleteDmTitleTemplate: String,
     val dmHistoryDeletedFeedback: String,
     val batchDeleteSingleTitleTemplate: String,
     val batchDeleteMultiChatsTitleTemplate: String,
-    val batchDeleteSelfBody: String,
     val batchExitSingleCommunityTitleTemplate: String,
     val batchExitMultiCommunitiesTitleTemplate: String,
-    val batchExitCommunitiesBody: String,
     val actionExitCommunity: String,
     val actionExitAndDeleteFromChat: String,
     val batchMixedTitleTemplate: String,
-    val batchMixedBodyTemplate: String,
+    val batchMixedBody: String,
     val batchExitedSingleFeedback: String,
     val batchExitedMultiFeedbackTemplate: String,
     val batchDeletedSingleFeedback: String,
@@ -203,14 +200,10 @@ data class ChatStrings(
     val transferCreatorDialogTitle: String,
     val transferCreatorDialogBody: String,
     val transferAndExitButton: String,
-    val exitCommunityDialogTitle: String,
     val exitCommunityLastMemberBody: String,
-    val exitCommunityNormalBody: String,
     val exitConfirmButton: String,
     val deleteCommunityDialogTitleTemplate: String,
     val deleteCommunityDialogBody: String,
-    val deleteArchiveDialogTitle: String,
-    val deleteArchiveDialogBodyTemplate: String,
     val photoUpdatedFeedback: String,
     val waitingPhotoUploadToast: String,
     val communityRenamedFeedback: String,
@@ -251,8 +244,8 @@ data class ChatStrings(
     fun selectedCount(count: Int): String =
         String.format(Locale.ROOT, selectedCountTemplate, count)
 
-    fun deleteDmBody(peerName: String): String =
-        String.format(Locale.ROOT, deleteDmBodyTemplate, peerName)
+    fun deleteDmTitle(peerName: String): String =
+        String.format(Locale.ROOT, deleteDmTitleTemplate, peerName)
 
     fun batchDeleteSingleTitle(roomName: String): String =
         String.format(Locale.ROOT, batchDeleteSingleTitleTemplate, roomName)
@@ -268,9 +261,6 @@ data class ChatStrings(
 
     fun batchMixedTitle(totalCount: Int): String =
         String.format(Locale.ROOT, batchMixedTitleTemplate, totalCount)
-
-    fun batchMixedBody(selfDeletableCount: Int, activeCommunityCount: Int): String =
-        String.format(Locale.ROOT, batchMixedBodyTemplate, selfDeletableCount, activeCommunityCount)
 
     fun batchExitedMultiFeedback(count: Int): String =
         String.format(Locale.ROOT, batchExitedMultiFeedbackTemplate, count)
@@ -319,9 +309,6 @@ data class ChatStrings(
 
     fun deleteCommunityDialogTitle(name: String): String =
         String.format(Locale.ROOT, deleteCommunityDialogTitleTemplate, name)
-
-    fun deleteArchiveDialogBody(name: String): String =
-        String.format(Locale.ROOT, deleteArchiveDialogBodyTemplate, name)
 
     fun memberAddedSingleFeedback(name: String): String =
         String.format(Locale.ROOT, memberAddedSingleFeedbackTemplate, name)
@@ -439,19 +426,16 @@ val ChatStringsId = ChatStrings(
     selectedCountTemplate = "%d dipilih",
     deleteSelectedDesc = "Hapus percakapan terpilih",
     selectedBadgeDesc = "Terpilih",
-    deleteDmTitle = "Hapus riwayat chat?",
-    deleteDmBodyTemplate = "Percakapan dengan %s hanya akan dihapus dari akunmu. Lawan bicara tetap dapat melihat riwayat chat ini.",
+    deleteDmTitleTemplate = "Hapus chat dengan \"%s\"?",
     dmHistoryDeletedFeedback = "Riwayat chat dihapus",
     batchDeleteSingleTitleTemplate = "Hapus \"%s\"?",
     batchDeleteMultiChatsTitleTemplate = "Hapus %d chat?",
-    batchDeleteSelfBody = "Percakapan terpilih hanya akan dihapus dari daftar chat akunmu. Riwayat pesan di akun pengguna lain tidak akan terhapus.",
     batchExitSingleCommunityTitleTemplate = "Keluar dari \"%s\"?",
     batchExitMultiCommunitiesTitleTemplate = "Keluar dari %d komunitas?",
-    batchExitCommunitiesBody = "Pilih keluar saja agar riwayat pesan sebelumnya tetap tersimpan di chatmu, atau keluar sekaligus menghapusnya dari daftar chat akunmu saja. Komunitas di akun anggota lain tidak akan terhapus.",
     actionExitCommunity = "Keluar dari komunitas",
-    actionExitAndDeleteFromChat = "Keluar & hapus dari chat",
-    batchMixedTitleTemplate = "Hapus %d percakapan?",
-    batchMixedBodyTemplate = "%1\$d chat akan dihapus dari akunmu, dan kamu akan keluar sekaligus menghapus %2\$d komunitas aktif dari daftar chat akunmu saja. Komunitas dan pesan di akun lain tidak akan terhapus.",
+    actionExitAndDeleteFromChat = "Keluar & hapus",
+    batchMixedTitleTemplate = "Hapus %d chat?",
+    batchMixedBody = "Kamu juga akan keluar dari komunitas aktif.",
     batchExitedSingleFeedback = "Berhasil keluar dari komunitas",
     batchExitedMultiFeedbackTemplate = "Berhasil keluar dari %d komunitas",
     batchDeletedSingleFeedback = "Percakapan dihapus dari daftar chat",
@@ -532,14 +516,10 @@ val ChatStringsId = ChatStrings(
     transferCreatorDialogTitle = "Pindahkan peran Creator ke:",
     transferCreatorDialogBody = "Pilih anggota yang akan meneruskan peran Creator sebelum kamu keluar dari komunitas ini.",
     transferAndExitButton = "Pindahkan & Keluar",
-    exitCommunityDialogTitle = "Keluar dari komunitas?",
-    exitCommunityLastMemberBody = "Kamu adalah satu-satunya anggota tersisa. Keluar akan menghapus komunitas ini secara permanen.",
-    exitCommunityNormalBody = "Kamu akan keluar dari komunitas ini. Kamu tetap bisa membaca chat sebelumnya, tetapi tidak lagi menerima atau dapat mengirim pesan baru.",
+    exitCommunityLastMemberBody = "Komunitas akan dihapus karena kamu anggota terakhir.",
     exitConfirmButton = "Keluar",
     deleteCommunityDialogTitleTemplate = "Hapus komunitas \"%s\"?",
     deleteCommunityDialogBody = "Komunitas ini akan dihapus permanen untuk seluruh anggota dan tindakan ini tidak dapat dibatalkan.",
-    deleteArchiveDialogTitle = "Hapus komunitas dari chat?",
-    deleteArchiveDialogBodyTemplate = "Komunitas \"%s\" hanya akan dihapus dari daftar chat akunmu. Komunitas dan riwayat pesan di akun anggota lain tidak akan terhapus.",
     photoUpdatedFeedback = "Foto komunitas diperbarui",
     waitingPhotoUploadToast = "Menunggu koneksi untuk mengunggah foto...",
     communityRenamedFeedback = "Nama komunitas diperbarui",
@@ -657,19 +637,16 @@ val ChatStringsEn = ChatStrings(
     selectedCountTemplate = "%d selected",
     deleteSelectedDesc = "Delete selected conversations",
     selectedBadgeDesc = "Selected",
-    deleteDmTitle = "Clear chat history?",
-    deleteDmBodyTemplate = "Your conversation with %s will only be removed from your account. The other person will still be able to see this chat history.",
+    deleteDmTitleTemplate = "Delete chat with \"%s\"?",
     dmHistoryDeletedFeedback = "Chat history cleared",
     batchDeleteSingleTitleTemplate = "Delete \"%s\"?",
     batchDeleteMultiChatsTitleTemplate = "Delete %d chats?",
-    batchDeleteSelfBody = "Selected conversations will only be removed from your chat list. Message history on other users' accounts won't be deleted.",
     batchExitSingleCommunityTitleTemplate = "Leave \"%s\"?",
     batchExitMultiCommunitiesTitleTemplate = "Leave %d communities?",
-    batchExitCommunitiesBody = "Choose Leave community to keep previous messages in your chat, or Leave & delete from chat to remove it from your chat list only. The community won't be deleted for other members.",
     actionExitCommunity = "Leave community",
-    actionExitAndDeleteFromChat = "Leave & delete from chat",
-    batchMixedTitleTemplate = "Delete %d conversations?",
-    batchMixedBodyTemplate = "%1\$d chat(s) will be removed from your account, and you will leave and remove %2\$d active community(ies) from your chat list only. Communities and messages on other accounts won't be deleted.",
+    actionExitAndDeleteFromChat = "Leave & delete",
+    batchMixedTitleTemplate = "Delete %d chats?",
+    batchMixedBody = "You'll also leave active communities.",
     batchExitedSingleFeedback = "Left the community",
     batchExitedMultiFeedbackTemplate = "Left %d communities",
     batchDeletedSingleFeedback = "Conversation removed from chat list",
@@ -750,14 +727,10 @@ val ChatStringsEn = ChatStrings(
     transferCreatorDialogTitle = "Transfer Creator role to:",
     transferCreatorDialogBody = "Choose a member to take over the Creator role before you leave this community.",
     transferAndExitButton = "Transfer & Leave",
-    exitCommunityDialogTitle = "Leave community?",
-    exitCommunityLastMemberBody = "You are the only remaining member. Leaving will permanently delete this community.",
-    exitCommunityNormalBody = "You will leave this community. You can still read previous messages, but you will no longer receive or be able to send new messages.",
+    exitCommunityLastMemberBody = "This community will be deleted since you're the last member.",
     exitConfirmButton = "Leave",
     deleteCommunityDialogTitleTemplate = "Delete community \"%s\"?",
     deleteCommunityDialogBody = "This community will be permanently deleted for all members and this action cannot be undone.",
-    deleteArchiveDialogTitle = "Remove community from chat?",
-    deleteArchiveDialogBodyTemplate = "\"%s\" will only be removed from your chat list. The community and message history on other members' accounts won't be deleted.",
     photoUpdatedFeedback = "Community photo updated",
     waitingPhotoUploadToast = "Waiting for connection to upload photo...",
     communityRenamedFeedback = "Community name updated",

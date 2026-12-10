@@ -62,11 +62,12 @@ import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.HomeText
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
+import com.example.olahragakuy.ui.theme.Poppins
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 
-const val MAX_POST_CAPTION_LENGTH = 2000
+const val MAX_POST_CAPTION_LENGTH = POST_CAPTION_MAX_LENGTH
 
 private val EditPostSuccessIllustration = R.drawable.amico_home
 
@@ -98,9 +99,24 @@ object EditPostBridge {
     }
 }
 
-/** Memeriksa apakah caption hasil edit valid sesuai batas Firestore Rules (1..2000 karakter). */
+/** Memeriksa apakah caption hasil edit valid sesuai batas maksimal caption (`1..500` karakter). */
 fun isValidEditedCaption(caption: String): Boolean =
-    caption.trim().length in 1..MAX_POST_CAPTION_LENGTH
+    isValidPostCaption(caption, maxLength = MAX_POST_CAPTION_LENGTH)
+
+/** Memvalidasi caption edit dan mengembalikan pesan error terlokalisasi bila kosong atau melebihi batas. */
+fun validateEditedPostCaption(
+    caption: String,
+    language: AppLanguage = AppLanguage.ID,
+): String? {
+    val trimmedLength = caption.trim().length
+    val feed = AppStringsProvider.get(language).feed
+    return when {
+        trimmedLength == 0 -> feed.editPostCaptionEmptyError
+        trimmedLength > MAX_POST_CAPTION_LENGTH ->
+            feed.formatPostCaptionTooLong(MAX_POST_CAPTION_LENGTH)
+        else -> null
+    }
+}
 
 /** Memeriksa apakah caption berubah dibandingkan caption awal setelah trim. */
 fun hasCaptionChanged(originalCaption: String, editedCaption: String): Boolean =
@@ -217,7 +233,12 @@ fun submitEditedPost(
         hasPhoto = !target.imageUrl.isNullOrBlank(),
     )
     if (basePayload == null) {
-        onError(feed.editPostCaptionLengthError(MAX_POST_CAPTION_LENGTH))
+        val errorMessage = if (trimmedCaption.length > MAX_POST_CAPTION_LENGTH) {
+            feed.formatPostCaptionTooLong(MAX_POST_CAPTION_LENGTH)
+        } else {
+            feed.editPostCaptionLengthError(MAX_POST_CAPTION_LENGTH)
+        }
+        onError(errorMessage)
         return
     }
     val postRef = db.collection("posts").document(cleanId)
@@ -300,8 +321,12 @@ fun EditPostScreen(
             isSaving = isSaving,
             notice = notice,
             showSuccessPopup = showSuccessPopup,
-            onDraftChange = {
-                draft = it
+            onDraftChange = { next ->
+                draft = clampPostCaptionInput(
+                    previous = draft,
+                    next = next,
+                    maxLength = MAX_POST_CAPTION_LENGTH,
+                )
                 if (notice != null) notice = null
             },
             onOpenTagFriends = { showTagFriends = true },
@@ -366,8 +391,18 @@ internal fun EditPostContent(
 ) {
     val strings = LocalAppStrings.current
     val feed = strings.feed
+    val rawLength = draft.length
     val trimmedLength = draft.trim().length
     val isTooLong = trimmedLength > MAX_POST_CAPTION_LENGTH
+    val counterSeverity = resolveCaptionCounterSeverity(
+        length = rawLength,
+        maxLength = MAX_POST_CAPTION_LENGTH,
+    )
+    val counterColor = when (counterSeverity) {
+        CaptionCounterSeverity.NORMAL -> Color.White.copy(alpha = 0.55f)
+        CaptionCounterSeverity.NEAR_LIMIT -> HomeOrange
+        CaptionCounterSeverity.AT_OR_OVER_LIMIT -> Color(0xFFFF6B6B)
+    }
     val canSave = canSaveEditedPost(
         originalCaption = target.caption,
         editedCaption = draft,
@@ -462,22 +497,30 @@ internal fun EditPostContent(
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 text = when {
                                     trimmedLength == 0 -> feed.editPostCaptionEmptyError
-                                    isTooLong -> feed.editPostCaptionTooLongError
+                                    isTooLong -> feed.formatPostCaptionTooLong(MAX_POST_CAPTION_LENGTH)
                                     else -> ""
                                 },
-                                color = Color(0xFFFF8A80),
-                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFFF6B6B),
+                                fontFamily = Poppins,
+                                fontSize = 12.sp,
+                                modifier = Modifier.weight(1f),
                             )
                             Text(
-                                text = "$trimmedLength/$MAX_POST_CAPTION_LENGTH",
-                                color = if (isTooLong) Color(0xFFFF8A80) else HomeText.copy(alpha = 0.65f),
-                                style = MaterialTheme.typography.bodySmall,
+                                text = "$rawLength/$MAX_POST_CAPTION_LENGTH",
+                                color = counterColor,
+                                fontFamily = Poppins,
+                                fontSize = 12.sp,
+                                fontWeight = if (counterSeverity == CaptionCounterSeverity.NORMAL) {
+                                    FontWeight.Normal
+                                } else {
+                                    FontWeight.SemiBold
+                                },
                             )
                         }
                     }

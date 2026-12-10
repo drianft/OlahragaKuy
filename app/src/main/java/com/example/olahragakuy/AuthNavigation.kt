@@ -642,6 +642,7 @@ fun AuthNavigation(
                 onTabSelected = navigateToTab,
                 onUserProfileClick = navigateToUserProfile,
                 onProfileClick = navigateToOwnProfile,
+                onOpenPostDetail = navigateToPostDetail,
             )
         }
         composable("lokasi") {
@@ -1040,6 +1041,7 @@ fun AuthNavigation(
                 onCreatePost = {
                     navController.navigate("create_post") { launchSingleTop = true }
                 },
+                onOpenPostDetail = navigateToPostDetail,
             )
         }
         composable(

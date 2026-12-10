@@ -99,8 +99,10 @@ import com.example.olahragakuy.ui.components.KuyUserAvatar
 import com.example.olahragakuy.ui.components.LocalKuyRefresh
 import com.example.olahragakuy.ui.components.RegisterKuyRefresh
 import com.example.olahragakuy.ui.components.addRefreshableSnapshotListener
+import com.example.olahragakuy.ui.components.isListScrollable
 import com.example.olahragakuy.ui.components.rememberHomeFeedScrollState
 import com.example.olahragakuy.ui.components.rememberKuyFrostedSurfaceColor
+import com.example.olahragakuy.ui.components.shouldEnableFeedScrollHide
 import com.example.olahragakuy.ui.i18n.AppLanguage
 import com.example.olahragakuy.ui.i18n.AppLanguageHolder
 import com.example.olahragakuy.ui.i18n.AppStrings
@@ -422,6 +424,7 @@ fun SearchPostScreen(
     onOpenAccountProfile: ((userId: String, displayName: String) -> Unit)? = null,
     initialSubTab: SearchSubTab = SearchSubTab.SEMUA,
     initialSearchActive: Boolean = showBackButton || initialQuery.isNotBlank(),
+    onOpenPostDetail: (String) -> Unit = {},
 ) {
     val refreshRegistry = LocalKuyRefresh.current
     val isPreview = LocalInspectionMode.current
@@ -595,13 +598,32 @@ fun SearchPostScreen(
             listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
         }
     }
+    val canExploreScroll by remember(listState) {
+        derivedStateOf {
+            isListScrollable(
+                canScrollForward = listState.canScrollForward,
+                canScrollBackward = listState.canScrollBackward,
+            )
+        }
+    }
     val scrollState = rememberHomeFeedScrollState(
         isAtTop = { isAtTop },
-        isScrollHideEnabled = { !isSearchActive },
+        isScrollHideEnabled = {
+            shouldEnableFeedScrollHide(
+                canScrollForward = listState.canScrollForward,
+                canScrollBackward = listState.canScrollBackward,
+                isLocked = isSearchActive,
+            )
+        },
     )
 
     LaunchedEffect(isAtTop) {
         if (isAtTop) {
+            scrollState.reset()
+        }
+    }
+    LaunchedEffect(canExploreScroll) {
+        if (!canExploreScroll) {
             scrollState.reset()
         }
     }
@@ -701,6 +723,7 @@ fun SearchPostScreen(
             onAuthorClick = { openProfile(post.authorId, post.authorDisplayName) },
             onTaggedFriendClick = { uid, name -> openProfile(uid, name) },
             onImageClick = { activeImageViewerPostId = post.id },
+            onPostClick = { onOpenPostDetail(post.id) },
         )
     }
 
@@ -1127,7 +1150,7 @@ private fun ActiveSearchOverlayContent(
     val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
-        if (!isPreview) {
+        if (!isPreview && query.isBlank()) {
             focusRequester.requestFocus()
             keyboardController?.show()
         }

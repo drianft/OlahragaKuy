@@ -66,6 +66,7 @@ import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.HomeText
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
+import com.example.olahragakuy.ui.theme.Poppins
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 
@@ -169,7 +170,7 @@ fun CreatePostScreen(onBack: () -> Unit, onPosted: () -> Unit) {
             topBar = {
                 CreatePostTopBar(
                     isSaving = menyimpan,
-                    canPost = !menyimpan && draft.trim().length in 1..2000,
+                    canPost = !menyimpan && isValidPostCaption(draft),
                     onBack = onBack,
                     onPostClick = {
                         if (isPreview) return@CreatePostTopBar
@@ -248,28 +249,55 @@ fun CreatePostScreen(onBack: () -> Unit, onPosted: () -> Unit) {
                             )
                         }
                     }
-                    OutlinedTextField(
-                        value = draft,
-                        onValueChange = { draft = it },
-                        enabled = !menyimpan,
-                        placeholder = {
-                            Text(feed.createPostCaptionPlaceholder, fontSize = 11.sp)
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(260.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = HomeText),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = HomeOrange,
-                            unfocusedBorderColor = HomeOrange,
-                            focusedTextColor = HomeText,
-                            unfocusedTextColor = HomeText,
-                            focusedPlaceholderColor = HomeText.copy(alpha = 0.75f),
-                            unfocusedPlaceholderColor = HomeText.copy(alpha = 0.75f),
-                            cursorColor = HomeOrange,
-                        ),
-                    )
+                    val counterSeverity = resolveCaptionCounterSeverity(draft.length)
+                    val counterColor = when (counterSeverity) {
+                        CaptionCounterSeverity.NORMAL -> Color.White.copy(alpha = 0.55f)
+                        CaptionCounterSeverity.NEAR_LIMIT -> HomeOrange
+                        CaptionCounterSeverity.AT_OR_OVER_LIMIT -> Color(0xFFFF6B6B)
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(
+                            value = draft,
+                            onValueChange = { next ->
+                                draft = clampPostCaptionInput(previous = draft, next = next)
+                            },
+                            enabled = !menyimpan,
+                            placeholder = {
+                                Text(feed.createPostCaptionPlaceholder, fontSize = 11.sp)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(260.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = HomeText),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = HomeOrange,
+                                unfocusedBorderColor = HomeOrange,
+                                focusedTextColor = HomeText,
+                                unfocusedTextColor = HomeText,
+                                focusedPlaceholderColor = HomeText.copy(alpha = 0.75f),
+                                unfocusedPlaceholderColor = HomeText.copy(alpha = 0.75f),
+                                cursorColor = HomeOrange,
+                            ),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "${draft.length}/$POST_CAPTION_MAX_LENGTH",
+                                color = counterColor,
+                                fontFamily = Poppins,
+                                fontSize = 12.sp,
+                                fontWeight = if (counterSeverity == CaptionCounterSeverity.NORMAL) {
+                                    FontWeight.Normal
+                                } else {
+                                    FontWeight.SemiBold
+                                },
+                            )
+                        }
+                    }
                     PostCategoryInputSection(
                         category = category,
                         enabled = !menyimpan,

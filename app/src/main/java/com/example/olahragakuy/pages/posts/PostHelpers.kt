@@ -31,6 +31,59 @@ import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
 
+/** Batas maksimal panjang caption postingan (dipakai bersama di CreatePost, EditPost, & PostHelpers). */
+const val POST_CAPTION_MAX_LENGTH = 500
+
+/** Ambang batas peringatan halus counter caption (oranye) sebelum mencapai batas maksimal. */
+const val POST_CAPTION_WARNING_THRESHOLD = 450
+
+/** Jumlah baris maksimal caption pada kartu postingan mode feed (Home, Search, Profil Feed). */
+const val FEED_CAPTION_MAX_LINES = 3
+
+/** Tingkat penyorotan warna live counter panjang caption. */
+enum class CaptionCounterSeverity {
+    NORMAL,
+    NEAR_LIMIT,
+    AT_OR_OVER_LIMIT,
+}
+
+/** Mengembalikan `true` hanya bila caption setelah `trim()` berisi `1..maxLength` karakter. */
+fun isValidPostCaption(
+    caption: String,
+    maxLength: Int = POST_CAPTION_MAX_LENGTH,
+): Boolean {
+    if (maxLength <= 0) return false
+    return caption.trim().length in 1..maxLength
+}
+
+/**
+ * Membatasi input caption di editor agar tidak melebihi [maxLength], sambil tetap mengizinkan
+ * pengguna mengurangi panjang caption pada post lama (legacy) yang awalnya sudah melebihi batas.
+ */
+fun clampPostCaptionInput(
+    previous: String,
+    next: String,
+    maxLength: Int = POST_CAPTION_MAX_LENGTH,
+): String {
+    val safeMax = maxLength.coerceAtLeast(0)
+    if (next.length <= safeMax) return next
+    if (previous.length > safeMax) {
+        return if (next.length <= previous.length) next else previous
+    }
+    return next.take(safeMax)
+}
+
+/** Menentukan tingkat peringatan live counter berdasarkan panjang karakter [length]. */
+fun resolveCaptionCounterSeverity(
+    length: Int,
+    maxLength: Int = POST_CAPTION_MAX_LENGTH,
+    warningThreshold: Int = POST_CAPTION_WARNING_THRESHOLD,
+): CaptionCounterSeverity = when {
+    length >= maxLength -> CaptionCounterSeverity.AT_OR_OVER_LIMIT
+    length >= warningThreshold -> CaptionCounterSeverity.NEAR_LIMIT
+    else -> CaptionCounterSeverity.NORMAL
+}
+
 /** Pilihan topik cepat kanonis (disimpan ke `posts.category` di Firestore). */
 val DefaultPostCategories = listOf(
     "Makanan Sehat",
@@ -841,6 +894,11 @@ fun submitNewPost(
 ) {
     val trimmedCategory = category.trim()
     val feedStrings = AppStringsProvider.get(context).feed
+    val trimmedCaption = caption.trim()
+    if (trimmedCaption.length > POST_CAPTION_MAX_LENGTH) {
+        onError(feedStrings.formatPostCaptionTooLong(POST_CAPTION_MAX_LENGTH))
+        return
+    }
 
     fun savePostForUser(
         uid: String,

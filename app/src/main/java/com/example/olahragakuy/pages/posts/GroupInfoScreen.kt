@@ -1297,10 +1297,8 @@ fun GroupInfoScreen(
 
     // Dialog 3b: Konfirmasi Keluar Komunitas (Admin non-Creator, Anggota biasa, atau Anggota Terakhir)
     if (isCurrentUserActiveMember && showExitDialog) {
-        val exitMessage = when {
-            memberRows.size <= 1 -> chatStrings.exitCommunityLastMemberBody
-            else -> chatStrings.exitCommunityNormalBody
-        }
+        val isLastMember = memberRows.size <= 1
+        val exitTitleName = communityName.ifBlank { chatStrings.communityFallbackName }
         AlertDialog(
             onDismissRequest = { if (!isBusy) showExitDialog = false },
             containerColor = GroupInfoSurfaceBg,
@@ -1308,20 +1306,24 @@ fun GroupInfoScreen(
             textContentColor = HomeText,
             title = {
                 Text(
-                    text = chatStrings.exitCommunityDialogTitle,
+                    text = chatStrings.batchExitSingleCommunityTitle(exitTitleName),
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
                     fontSize = 17.sp,
                 )
             },
-            text = {
-                Text(
-                    text = exitMessage,
-                    fontFamily = Poppins,
-                    color = HomeText.copy(alpha = 0.85f),
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                )
+            text = if (isLastMember) {
+                {
+                    Text(
+                        text = chatStrings.exitCommunityLastMemberBody,
+                        fontFamily = Poppins,
+                        color = HomeText.copy(alpha = 0.85f),
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                    )
+                }
+            } else {
+                null
             },
             dismissButton = {
                 TextButton(
@@ -1496,21 +1498,13 @@ fun GroupInfoScreen(
             textContentColor = HomeText,
             title = {
                 Text(
-                    text = chatStrings.deleteArchiveDialogTitle,
+                    text = chatStrings.batchDeleteSingleTitle(safeCommunityName),
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
                     fontSize = 17.sp,
                 )
             },
-            text = {
-                Text(
-                    text = chatStrings.deleteArchiveDialogBody(safeCommunityName),
-                    fontFamily = Poppins,
-                    color = HomeText.copy(alpha = 0.85f),
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                )
-            },
+            text = null,
             dismissButton = {
                 TextButton(
                     enabled = !isBusy,

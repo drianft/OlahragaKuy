@@ -713,6 +713,8 @@ fun NotificationScreen(
                             onCommentClick = { activeCommentPostId = post.id },
                             onAuthorClick = { onUserProfileClick(post.authorId, post.authorDisplayName) },
                             onTaggedFriendClick = onUserProfileClick,
+                            onPostClick = null,
+                            maxCaptionLines = Int.MAX_VALUE,
                         )
                     }
                 }
