@@ -83,6 +83,9 @@ fun AdminProfileScreen(
         onError: (String) -> Unit,
     ) -> Unit)? = null,
     onTaggedFriendClick: ((userId: String, displayName: String) -> Unit)? = null,
+    currentUserId: String? = null,
+    onOpenPostDetail: ((postId: String) -> Unit)? = null,
+    onAuthorClick: ((userId: String, displayName: String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val isPreview = LocalInspectionMode.current
@@ -255,8 +258,63 @@ fun AdminProfileScreen(
                 unreadChatCount = unreadChatCount,
                 onProfileSavedWithResult = onProfileSavedWithResult,
                 onTaggedFriendClick = onTaggedFriendClick,
+                currentUserId = currentUserId,
+                onOpenPostDetail = onOpenPostDetail,
+                onAuthorClick = onAuthorClick,
             )
         }
+    }
+}
+
+@Preview(name = "Admin Profile - Photo Grid (ID)", showBackground = true, showSystemUi = true)
+@Composable
+private fun AdminProfileGridPreview() {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        val samplePosts = listOf(
+            UserPost(1, "Info event lari komunitas akhir pekan!", "2 jam lalu", imageUrl = "https://example.com/a1.jpg", likesCount = 19, commentsCount = 4),
+            UserPost(2, "Tips pemanasan untuk pemula", "1 hari lalu", imageUrl = "https://example.com/a2.jpg", likesCount = 14),
+            UserPost(3, "Pengumuman pemeliharaan jadwal", "2 hari lalu", imageUrl = null),
+            UserPost(4, "Dokumentasi jalan sehat bersama", "3 hari lalu", imageUrl = "https://example.com/a3.jpg", likesCount = 22),
+        )
+        AdminProfileScreen(
+            initialUsername = "admin.olahragakuy",
+            initialDisplayName = "Admin OlahragaKuy",
+            followers = 250,
+            following = 14,
+            initialBio = "Pengelola komunitas OlahragaKuy",
+            initialTab = 0,
+            feedPosts = samplePosts,
+            gridPosts = samplePosts,
+            onOpenAdminBusinessNameRequests = {},
+            previewPendingBusinessNameCount = 4,
+            unreadChatCount = 2,
+        )
+    }
+}
+
+@Preview(name = "Admin Profile - Photo Grid (EN)", showBackground = true, showSystemUi = true)
+@Composable
+private fun AdminProfileScreenEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        val samplePosts = listOf(
+            UserPost(1, "Morning 5K community run!", "2 jam lalu", imageUrl = "https://example.com/a1.jpg", category = "Kardio", likesCount = 19, commentsCount = 4),
+            UserPost(2, "Warm-up guide for beginners", "1 hari lalu", imageUrl = "https://example.com/a2.jpg", likesCount = 14),
+            UserPost(3, "Community schedule update", "2 hari lalu", imageUrl = null),
+            UserPost(4, "Weekend group walk highlights", "3 hari lalu", imageUrl = "https://example.com/a3.jpg", likesCount = 22),
+        )
+        AdminProfileScreen(
+            initialUsername = "admin.olahragakuy",
+            initialDisplayName = "OlahragaKuy Admin",
+            followers = 250,
+            following = 14,
+            initialBio = "Keeping the fitness community safe and supportive!",
+            initialTab = 0,
+            feedPosts = samplePosts,
+            gridPosts = samplePosts,
+            onOpenAdminBusinessNameRequests = {},
+            previewPendingBusinessNameCount = 4,
+            unreadChatCount = 2,
+        )
     }
 }
 
@@ -267,44 +325,10 @@ private fun AdminProfileFeedPreview() {
         AdminProfileScreen(
             initialUsername = "admin.olahragakuy",
             initialDisplayName = "Admin OlahragaKuy",
-            initialTab = 0,
-            onOpenAdminBusinessNameRequests = {},
-            previewPendingBusinessNameCount = 4,
-            unreadChatCount = 2,
-        )
-    }
-}
-
-@Preview(name = "Admin Profile - Feed (EN)", showBackground = true, showSystemUi = true)
-@Composable
-private fun AdminProfileScreenEnPreview() {
-    OlahragaKuyTheme(language = AppLanguage.EN) {
-        AdminProfileScreen(
-            initialUsername = "admin.olahragakuy",
-            initialDisplayName = "OlahragaKuy Admin",
-            initialBio = "Keeping the fitness community safe and supportive!",
-            initialTab = 0,
-            feedPosts = listOf(
-                UserPost(1, "Morning 5K run done!", "2 jam lalu", category = "Kardio"),
-            ),
-            gridPosts = listOf(
-                UserPost(1, "Morning 5K run done!", "2 jam lalu", category = "Kardio"),
-            ),
-            onOpenAdminBusinessNameRequests = {},
-            previewPendingBusinessNameCount = 4,
-            unreadChatCount = 2,
-        )
-    }
-}
-
-@Preview(name = "Admin Profile - Grid (ID)", showBackground = true, showSystemUi = true)
-@Composable
-private fun AdminProfileGridPreview() {
-    OlahragaKuyTheme(language = AppLanguage.ID) {
-        AdminProfileScreen(
-            initialUsername = "admin.olahragakuy",
-            initialDisplayName = "Admin OlahragaKuy",
             initialTab = 1,
+            onOpenAdminBusinessNameRequests = {},
+            previewPendingBusinessNameCount = 4,
+            unreadChatCount = 2,
         )
     }
 }

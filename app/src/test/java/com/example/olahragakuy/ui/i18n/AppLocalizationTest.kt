@@ -601,4 +601,84 @@ class AppLocalizationTest {
             assertNotEquals("Isi notifikasi ${type.name} harus berbeda ID vs EN", contentId.body, contentEn.body)
         }
     }
+
+    // =========================================================================
+    // 5. Fase 3.1: Auth ala X, Profile ala IG, PostDetailScreen & ImageViewer
+    // =========================================================================
+
+    @Test
+    fun phase31_authProfilePostDetailAndImageViewerStrings_localizeCleanly() {
+        val id = AppStringsProvider.get(AppLanguage.ID)
+        val en = AppStringsProvider.get(AppLanguage.EN)
+
+        // AuthStrings
+        assertEquals("atau", id.auth.orDivider)
+        assertEquals("or", en.auth.orDivider)
+        assertTrue(id.auth.continueWithGoogle.isNotBlank() && en.auth.continueWithGoogle.isNotBlank())
+        assertNotEquals(id.auth.continueWithGoogle, en.auth.continueWithGoogle)
+        assertEquals("Kembali", id.auth.authBackDesc)
+        assertEquals("Back", en.auth.authBackDesc)
+
+        // ProfileStrings: 3 tab baru, Business Dashboard strip & Share Profile
+        assertEquals("Foto", id.profile.tabPhotosLabel)
+        assertEquals("Photos", en.profile.tabPhotosLabel)
+        assertEquals("Feed", id.profile.tabFeedLabel)
+        assertEquals("Feed", en.profile.tabFeedLabel)
+        assertEquals("Ditandai", id.profile.tabTagLabel)
+        assertEquals("Tagged", en.profile.tabTagLabel)
+
+        assertEquals("Dashboard Bisnis", id.profile.businessDashboardTitle)
+        assertEquals("Business Dashboard", en.profile.businessDashboardTitle)
+        assertEquals("Kelola lokasi bisnismu", id.profile.businessDashboardVenueSummary(0))
+        assertEquals("Manage your business venues", en.profile.businessDashboardVenueSummary(0))
+        assertEquals("1 lokasi dikelola", id.profile.businessDashboardVenueSummary(1))
+        assertEquals("1 managed venue", en.profile.businessDashboardVenueSummary(1))
+        assertEquals("3 lokasi dikelola", id.profile.businessDashboardVenueSummary(3))
+        assertEquals("3 managed venues", en.profile.businessDashboardVenueSummary(3))
+
+        assertEquals("Bagikan Profil", id.profile.shareProfileChooserTitle)
+        assertEquals("Share Profile", en.profile.shareProfileChooserTitle)
+        assertEquals(
+            "Lihat profil Bibi Olahraga (@bibi.olahraga) di OlahragaKuy!",
+            id.profile.shareProfileText("Bibi Olahraga", "@bibi.olahraga"),
+        )
+        assertEquals(
+            "Check out Bibi Olahraga (@bibi.olahraga) on OlahragaKuy!",
+            en.profile.shareProfileText("Bibi Olahraga", "bibi.olahraga"),
+        )
+
+        // FeedStrings: PostDetailScreen
+        assertEquals("Postingan", id.feed.postDetailTitle)
+        assertEquals("Post", en.feed.postDetailTitle)
+        assertEquals("Komentar", id.feed.postDetailCommentsHeader)
+        assertEquals("Comments", en.feed.postDetailCommentsHeader)
+        assertEquals("Komentar (5)", id.feed.postDetailCommentsCount(5))
+        assertEquals("Comments (5)", en.feed.postDetailCommentsCount(5))
+        assertEquals("Komentar (0)", id.feed.postDetailCommentsCount(-2))
+        assertEquals("Comments (0)", en.feed.postDetailCommentsCount(-2))
+        assertTrue(id.feed.postDetailNotFoundTitle.isNotBlank() && en.feed.postDetailNotFoundTitle.isNotBlank())
+        assertNotEquals(id.feed.postDetailNotFoundTitle, en.feed.postDetailNotFoundTitle)
+        assertTrue(id.feed.postDetailNotFoundSubtitle.isNotBlank() && en.feed.postDetailNotFoundSubtitle.isNotBlank())
+        assertNotEquals(id.feed.postDetailNotFoundSubtitle, en.feed.postDetailNotFoundSubtitle)
+        assertTrue(id.feed.postDetailLoadError.isNotBlank() && en.feed.postDetailLoadError.isNotBlank())
+        assertNotEquals(id.feed.postDetailLoadError, en.feed.postDetailLoadError)
+        assertEquals("Kembali", id.feed.postDetailBackButton)
+        assertEquals("Go Back", en.feed.postDetailBackButton)
+        assertEquals("Postingan berhasil dihapus", id.feed.postDetailDeletedMessage)
+        assertEquals("Post deleted", en.feed.postDetailDeletedMessage)
+
+        // FeedStrings: KuyFullscreenImageViewer
+        assertEquals("Tutup tampilan gambar", id.feed.imageViewerCloseDesc)
+        assertEquals("Close image viewer", en.feed.imageViewerCloseDesc)
+        assertEquals("Foto postingan layar penuh", id.feed.imageViewerImageDesc)
+        assertEquals("Fullscreen post image", en.feed.imageViewerImageDesc)
+        assertEquals("Suka", id.feed.imageViewerLikeDesc)
+        assertEquals("Like", en.feed.imageViewerLikeDesc)
+        assertEquals("Batal suka", id.feed.imageViewerUnlikeDesc)
+        assertEquals("Unlike", en.feed.imageViewerUnlikeDesc)
+        assertEquals("Komentar", id.feed.imageViewerCommentDesc)
+        assertEquals("Comment", en.feed.imageViewerCommentDesc)
+        assertEquals("Bagikan", id.feed.imageViewerShareDesc)
+        assertEquals("Share", en.feed.imageViewerShareDesc)
+    }
 }

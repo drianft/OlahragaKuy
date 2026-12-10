@@ -1,14 +1,17 @@
 package com.example.olahragakuy.pages.profile.user
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -18,13 +21,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.PersonPin
+import androidx.compose.material.icons.outlined.AccountBox
+import androidx.compose.material.icons.outlined.GridOn
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,17 +46,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.olahragakuy.R
 import com.example.olahragakuy.pages.business.BusinessAccountBadge
+import com.example.olahragakuy.pages.business.BusinessDashboardStrip
 import com.example.olahragakuy.pages.business.BusinessVenueSummary
-import com.example.olahragakuy.pages.business.BusinessVenueSummaryCard
 import com.example.olahragakuy.ui.components.KuySubScreenTopBar
+import com.example.olahragakuy.ui.components.KuyUserAvatar
 import com.example.olahragakuy.ui.i18n.AppLanguage
 import com.example.olahragakuy.ui.i18n.LocalAppStrings
 import com.example.olahragakuy.ui.i18n.profile
 import com.example.olahragakuy.ui.theme.HomeNavy
+import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 
 private val AdminBadgeRed = Color(0xFFEF4444)
-private val ProfileHandleMutedColor = Color(0xFF9EB3C8)
+private val ProfileHandleMutedColor = Color(0xFF8FA6C0)
+private val ProfileActionDarkBg = Color(0xFF162C46)
+private val ProfileActionBorderColor = Color.White.copy(alpha = 0.14f)
+private val ProfileHairlineColor = Color.White.copy(alpha = 0.10f)
+private val ProfileStatLabelColor = Color.White.copy(alpha = 0.72f)
+private val ProfileTabInactiveTint = Color.White.copy(alpha = 0.48f)
 
 @Composable
 internal fun ProfileHeaderSection(
@@ -87,6 +98,8 @@ internal fun ProfileHeaderSection(
     isLoadingBusinessSummary: Boolean = false,
     onOpenVenueSettings: (() -> Unit)? = null,
     applyTopBarStatusBarsPadding: Boolean = false,
+    onFollowersClick: (() -> Unit)? = null,
+    onFollowingClick: (() -> Unit)? = null,
 ) {
     val strings = LocalAppStrings.current
     val profileStrings = strings.profile
@@ -96,6 +109,8 @@ internal fun ProfileHeaderSection(
         rawUsername = username,
         fallbackDisplayName = resolvedDisplayName,
     )
+    val isPrimaryFollowCta = !primaryActionSelected && primaryActionLabel == profileStrings.followButton
+    val actionButtonShape = RoundedCornerShape(8.dp)
 
     Column(
         modifier = modifier
@@ -121,165 +136,237 @@ internal fun ProfileHeaderSection(
                     )
                 },
             )
+        } else {
+            TopBar(
+                title = resolvedDisplayName,
+                onMenu = onMenu,
+                showMenu = showMenu,
+                showAdminDashboard = showAdminDashboard,
+                onAdminDashboardClick = onAdminDashboardClick,
+                showAdminBusinessNameButton = showAdminBusinessNameButton,
+                pendingBusinessNameRequestCount = pendingBusinessNameRequestCount,
+                onOpenAdminBusinessNameRequests = onOpenAdminBusinessNameRequests,
+            )
         }
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .padding(horizontal = 16.dp),
+            horizontalAlignment = Alignment.Start,
         ) {
-            if (showBackButton) {
-                Spacer(Modifier.height(12.dp))
-            } else {
-                TopBar(
-                    title = resolvedDisplayName,
-                    onMenu = onMenu,
-                    showMenu = showMenu,
-                    showAdminDashboard = showAdminDashboard,
-                    onAdminDashboardClick = onAdminDashboardClick,
-                    showAdminBusinessNameButton = showAdminBusinessNameButton,
-                    pendingBusinessNameRequestCount = pendingBusinessNameRequestCount,
-                    onOpenAdminBusinessNameRequests = onOpenAdminBusinessNameRequests,
-                )
-                Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(if (showBackButton) 6.dp else 10.dp))
+
+            // 1. Baris Atas Header ala Instagram: Avatar 80.dp kiri + 3 statistik putih bold kanan
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(80.dp)
+                        .clip(CircleShape)
+                        .border(1.5.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                        .padding(2.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    KuyUserAvatar(
+                        name = resolvedDisplayName,
+                        size = 76.dp,
+                        fontSize = 28.sp,
+                        photoUrl = photoUrl?.takeIf { it.isNotBlank() },
+                    )
+                }
+
+                Spacer(Modifier.width(16.dp))
+
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    StatItem(
+                        value = postsCount.toString(),
+                        label = profileStrings.statPostsLabel,
+                        modifier = Modifier.weight(1f),
+                    )
+                    StatItem(
+                        value = followers.toString(),
+                        label = profileStrings.statFollowersLabel,
+                        onClick = onFollowersClick,
+                        modifier = Modifier.weight(1f),
+                    )
+                    StatItem(
+                        value = following.toString(),
+                        label = profileStrings.statFollowingLabel,
+                        onClick = onFollowingClick,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
 
-            ProfileAvatar(size = 140.dp, photoUrl = photoUrl)
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
+
+            // 2. Identitas & Bio rata kiri
+            Text(
+                text = resolvedDisplayName,
+                color = Color.White,
+                fontFamily = Poppins,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+
             Text(
                 text = resolvedHandle,
                 color = ProfileHandleMutedColor,
                 fontFamily = Poppins,
-                fontWeight = FontWeight.Medium,
-                fontSize = 16.sp,
+                fontWeight = FontWeight.Normal,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
 
             if (isBusinessAccount) {
-                Spacer(Modifier.height(8.dp))
-                BusinessAccountBadge(businessName = businessName)
+                Spacer(Modifier.height(6.dp))
+                BusinessAccountBadge()
+                val cleanBusinessName = businessName.trim()
+                if (cleanBusinessName.isNotEmpty() &&
+                    !cleanBusinessName.equals(resolvedDisplayName, ignoreCase = true)
+                ) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = cleanBusinessName,
+                        color = TextWhite.copy(alpha = 0.80f),
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 12.5.sp,
+                        lineHeight = 17.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
 
-            Spacer(Modifier.height(24.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                StatItem(postsCount.toString(), profileStrings.statPostsLabel)
-                StatItem(followers.toString(), profileStrings.statFollowersLabel)
-                StatItem(following.toString(), profileStrings.statFollowingLabel)
+            if (bio.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = bio,
+                    color = TextWhite.copy(alpha = 0.92f),
+                    fontFamily = Poppins,
+                    fontSize = 13.5.sp,
+                    lineHeight = 19.sp,
+                    textAlign = TextAlign.Start,
+                )
             }
 
-            Spacer(Modifier.height(24.dp))
+            // 3. Strip Akun Bisnis kompak (khusus akun bisnis)
+            if (isBusinessAccount) {
+                Spacer(Modifier.height(10.dp))
+                BusinessDashboardStrip(
+                    summary = businessSummary ?: BusinessVenueSummary(),
+                    isLoading = isLoadingBusinessSummary,
+                    onOpenVenueSettings = { onOpenVenueSettings?.invoke() },
+                )
+            }
 
+            Spacer(Modifier.height(12.dp))
+
+            // 4. 2 Tombol Aksi Ramping ala IG (RoundedCornerShape 8.dp, tinggi 38.dp)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                val primaryShape = RoundedCornerShape(18.dp)
                 Button(
                     onClick = onEditProfile,
                     enabled = primaryActionEnabled,
                     modifier = Modifier
                         .weight(1f)
-                        .height(52.dp)
-                        .then(
-                            if (primaryActionSelected) {
-                                Modifier.border(2.dp, OrangeBright, primaryShape)
-                            } else {
-                                Modifier
-                            },
-                        ),
-                    shape = primaryShape,
+                        .height(38.dp),
+                    shape = actionButtonShape,
+                    border = if (isPrimaryFollowCta) null else BorderStroke(1.dp, ProfileActionBorderColor),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (primaryActionSelected) BlueTab else OrangeDark,
-                        disabledContainerColor = OrangeDark.copy(alpha = 0.6f),
+                        containerColor = if (isPrimaryFollowCta) HomeOrange else ProfileActionDarkBg,
+                        contentColor = Color.White,
+                        disabledContainerColor = if (isPrimaryFollowCta) {
+                            HomeOrange.copy(alpha = 0.45f)
+                        } else {
+                            ProfileActionDarkBg.copy(alpha = 0.55f)
+                        },
+                        disabledContentColor = Color.White.copy(alpha = 0.6f),
                     ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 ) {
                     Text(
                         text = primaryActionLabel,
-                        color = Color.White,
                         fontFamily = Poppins,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+
                 Button(
                     onClick = onShareProfile,
                     modifier = Modifier
                         .weight(1f)
-                        .height(52.dp)
-                        .border(2.dp, OrangeBright, RoundedCornerShape(18.dp)),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = GrayLight),
+                        .height(38.dp),
+                    shape = actionButtonShape,
+                    border = BorderStroke(1.dp, ProfileActionBorderColor),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ProfileActionDarkBg,
+                        contentColor = Color.White,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 ) {
                     Text(
                         text = secondaryActionLabel,
-                        color = OrangeBright,
                         fontFamily = Poppins,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
 
-            Spacer(Modifier.height(18.dp))
-            if (bio.isNotBlank()) {
-                Text(
-                    text = bio,
-                    color = TextWhite,
-                    fontFamily = Poppins,
-                    fontSize = 14.sp,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(16.dp))
-            }
-
-            if (isBusinessAccount) {
-                BusinessVenueSummaryCard(
-                    summary = businessSummary ?: BusinessVenueSummary(),
-                    isLoading = isLoadingBusinessSummary,
-                    onOpenVenueSettings = { onOpenVenueSettings?.invoke() },
-                )
-                Spacer(Modifier.height(16.dp))
-            }
-
-            // Tab Bar (Feed | Grid | Ditandai)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                ProfileTab(
-                    icon = Icons.Default.Image,
-                    contentDescription = ProfileContentTab.FEED.localizedLabel(strings),
-                    selected = selectedTab == ProfileContentTab.FEED,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onTabSelected(ProfileContentTab.FEED) },
-                )
-                ProfileTab(
-                    icon = Icons.Default.GridView,
-                    contentDescription = ProfileContentTab.GRID.localizedLabel(strings),
-                    selected = selectedTab == ProfileContentTab.GRID,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onTabSelected(ProfileContentTab.GRID) },
-                )
-                ProfileTab(
-                    icon = Icons.Default.PersonPin,
-                    contentDescription = ProfileContentTab.TAGGED.localizedLabel(strings),
-                    selected = selectedTab == ProfileContentTab.TAGGED,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onTabSelected(ProfileContentTab.TAGGED) },
-                )
-            }
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(14.dp))
         }
+
+        // 5. 3 Tab Ikon Penuh ala IG (Urutan: Foto | Feed | Tag) dengan garis indikator aktif
+        HorizontalDivider(thickness = 0.5.dp, color = ProfileHairlineColor)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(46.dp),
+        ) {
+            ProfileTab(
+                icon = Icons.Outlined.GridOn,
+                contentDescription = ProfileContentTab.GRID.localizedLabel(strings),
+                selected = selectedTab == ProfileContentTab.GRID,
+                modifier = Modifier.weight(1f),
+                onClick = { onTabSelected(ProfileContentTab.GRID) },
+            )
+            ProfileTab(
+                icon = Icons.AutoMirrored.Outlined.ViewList,
+                contentDescription = ProfileContentTab.FEED.localizedLabel(strings),
+                selected = selectedTab == ProfileContentTab.FEED,
+                modifier = Modifier.weight(1f),
+                onClick = { onTabSelected(ProfileContentTab.FEED) },
+            )
+            ProfileTab(
+                icon = Icons.Outlined.AccountBox,
+                contentDescription = ProfileContentTab.TAGGED.localizedLabel(strings),
+                selected = selectedTab == ProfileContentTab.TAGGED,
+                modifier = Modifier.weight(1f),
+                onClick = { onTabSelected(ProfileContentTab.TAGGED) },
+            )
+        }
+        HorizontalDivider(thickness = 0.5.dp, color = ProfileHairlineColor)
     }
 }
 
@@ -297,7 +384,7 @@ private fun TopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -344,7 +431,7 @@ private fun ProfileTopBarActions(
                 imageVector = Icons.Rounded.Storefront,
                 contentDescription = profileStrings.adminBusinessNameRequestsDesc,
                 tint = TextWhite,
-                modifier = Modifier.size(28.dp),
+                modifier = Modifier.size(26.dp),
             )
             if (pendingBusinessNameRequestCount > 0) {
                 Box(
@@ -383,7 +470,7 @@ private fun ProfileTopBarActions(
             contentDescription = profileStrings.adminDashboardDesc,
             tint = TextWhite,
             modifier = Modifier
-                .size(32.dp)
+                .size(28.dp)
                 .clickable(onClick = onAdminDashboardClick),
         )
         if (showMenu) {
@@ -396,27 +483,52 @@ private fun ProfileTopBarActions(
             contentDescription = profileStrings.menuDesc,
             tint = TextWhite,
             modifier = Modifier
-                .size(36.dp)
+                .size(30.dp)
                 .clickable(onClick = onMenu),
         )
     }
 }
 
 @Composable
-private fun StatItem(value: String, label: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+private fun StatItem(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
+    Column(
+        modifier = modifier
+            .then(
+                if (onClick != null) {
+                    Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onClick)
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = 2.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
         Text(
             text = value,
-            color = OrangeBright,
+            color = Color.White,
             fontFamily = Poppins,
             fontWeight = FontWeight.Bold,
-            fontSize = 44.sp,
+            fontSize = 18.sp,
+            lineHeight = 22.sp,
+            maxLines = 1,
         )
         Text(
             text = label,
-            color = TextWhite,
+            color = ProfileStatLabelColor,
             fontFamily = Poppins,
-            fontSize = 15.sp,
+            fontWeight = FontWeight.Normal,
+            fontSize = 12.sp,
+            lineHeight = 15.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -429,22 +541,27 @@ private fun ProfileTab(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(18.dp)
     Box(
         modifier = modifier
-            .height(52.dp)
-            .clip(shape)
-            .background(if (selected) BlueTab else GrayLight)
-            .then(if (selected) Modifier.border(2.dp, GrayLight, shape) else Modifier)
+            .fillMaxHeight()
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = if (selected) GrayLight else BlueTab,
-            modifier = Modifier.size(26.dp),
+            tint = if (selected) Color.White else ProfileTabInactiveTint,
+            modifier = Modifier.size(24.dp),
         )
+        if (selected) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .background(Color.White),
+            )
+        }
     }
 }
 
@@ -459,13 +576,15 @@ private fun ProfileHeaderOwnPreview() {
             followers = 42,
             following = 19,
             bio = "Pelan-pelan yang penting konsisten!",
-            selectedTab = ProfileContentTab.FEED,
+            selectedTab = ProfileContentTab.GRID,
             onTabSelected = {},
             onBack = {},
             onMenu = {},
             onEditProfile = {},
             onShareProfile = {},
             showBackButton = false,
+            onFollowersClick = {},
+            onFollowingClick = {},
         )
     }
 }
@@ -481,13 +600,15 @@ private fun ProfileHeaderOwnEnPreview() {
             followers = 42,
             following = 19,
             bio = "Slow and steady, consistency is key!",
-            selectedTab = ProfileContentTab.FEED,
+            selectedTab = ProfileContentTab.GRID,
             onTabSelected = {},
             onBack = {},
             onMenu = {},
             onEditProfile = {},
             onShareProfile = {},
             showBackButton = false,
+            onFollowersClick = {},
+            onFollowingClick = {},
         )
     }
 }
@@ -504,7 +625,7 @@ private fun ProfileHeaderOtherUserPreview() {
             followers = 128,
             following = 64,
             bio = "Jogging pagi tiap akhir pekan.",
-            selectedTab = ProfileContentTab.FEED,
+            selectedTab = ProfileContentTab.GRID,
             onTabSelected = {},
             onBack = {},
             onMenu = {},
@@ -555,7 +676,7 @@ private fun ProfileHeaderAdminTopBarPreview() {
             followers = 250,
             following = 14,
             bio = "Pengelola komunitas OlahragaKuy",
-            selectedTab = ProfileContentTab.FEED,
+            selectedTab = ProfileContentTab.GRID,
             onTabSelected = {},
             onBack = {},
             onMenu = {},
@@ -582,7 +703,7 @@ private fun ProfileHeaderAdminTopBarEnPreview() {
             followers = 250,
             following = 14,
             bio = "OlahragaKuy community manager",
-            selectedTab = ProfileContentTab.FEED,
+            selectedTab = ProfileContentTab.TAGGED,
             onTabSelected = {},
             onBack = {},
             onMenu = {},
@@ -594,6 +715,58 @@ private fun ProfileHeaderAdminTopBarEnPreview() {
             showAdminBusinessNameButton = true,
             pendingBusinessNameRequestCount = 3,
             onOpenAdminBusinessNameRequests = {},
+        )
+    }
+}
+
+@Preview(name = "Header Profil Bisnis (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun ProfileHeaderBusinessPreview() {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        ProfileHeaderSection(
+            username = "bolakuy.arena",
+            displayName = "BolaKuy Sport Club",
+            postsCount = 24,
+            followers = 510,
+            following = 32,
+            bio = "Lapangan futsal & badminton ramah pemula.",
+            selectedTab = ProfileContentTab.GRID,
+            onTabSelected = {},
+            onBack = {},
+            onMenu = {},
+            onEditProfile = {},
+            onShareProfile = {},
+            showBackButton = false,
+            isBusinessAccount = true,
+            businessName = "BolaKuy Sport Club",
+            businessSummary = BusinessVenueSummary(activeCount = 2, pendingCount = 1),
+            onOpenVenueSettings = {},
+        )
+    }
+}
+
+@Preview(name = "Business Profile Header (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Composable
+private fun ProfileHeaderBusinessEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        ProfileHeaderSection(
+            username = "bolakuy.arena",
+            displayName = "BolaKuy Sport Club",
+            postsCount = 24,
+            followers = 510,
+            following = 32,
+            bio = "Beginner-friendly futsal & badminton courts.",
+            selectedTab = ProfileContentTab.GRID,
+            onTabSelected = {},
+            onBack = {},
+            onMenu = {},
+            onEditProfile = {},
+            onShareProfile = {},
+            showBackButton = false,
+            isBusinessAccount = true,
+            businessName = "BolaKuy Sport Club",
+            businessSummary = BusinessVenueSummary(activeCount = 2, pendingCount = 1),
+            onOpenVenueSettings = {},
         )
     }
 }

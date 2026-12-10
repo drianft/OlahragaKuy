@@ -23,7 +23,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,6 +35,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.outlined.Photo
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -43,6 +46,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,9 +55,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
@@ -66,6 +73,8 @@ import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import com.example.olahragakuy.R
 import com.example.olahragakuy.pages.posts.FollowingFriend
+import com.example.olahragakuy.pages.posts.LocalLikedByIds
+import com.example.olahragakuy.pages.posts.currentUserOrNull
 import com.example.olahragakuy.pages.posts.formatCompactPostTimeFromRawLabel
 import com.example.olahragakuy.pages.posts.formatPostTopicHashtags
 import com.example.olahragakuy.pages.posts.formatTaggedFriendsSummary
@@ -78,6 +87,7 @@ import com.example.olahragakuy.ui.i18n.AppStringsProvider
 import com.example.olahragakuy.ui.i18n.LocalAppLanguage
 import com.example.olahragakuy.ui.i18n.LocalAppStrings
 import com.example.olahragakuy.ui.i18n.common
+import com.example.olahragakuy.ui.i18n.feed
 import com.example.olahragakuy.ui.i18n.profile
 import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
@@ -94,6 +104,84 @@ private val FeedAvatarPalette = listOf(
     Color(0xFFF2B84B),
     Color(0xFF7FA7E8),
 )
+
+private data class LivePostInteraction(
+    val isLiked: Boolean,
+    val likesCount: Int,
+    val commentsCount: Int,
+    val sharesCount: Int,
+)
+
+@Composable
+private fun rememberLivePostInteraction(
+    post: UserPost,
+    currentUserId: String?,
+    localFallbackLiked: Boolean?,
+): LivePostInteraction {
+    val isPreview = LocalInspectionMode.current
+    val effectiveUid = remember(currentUserId, isPreview) {
+        currentUserId?.trim()?.takeIf { it.isNotEmpty() }
+            ?: if (isPreview) null else currentUserOrNull()?.uid
+    }
+    val mergedLikedIds = if (isPreview) {
+        post.likedByIds
+    } else {
+        LocalLikedByIds[post.documentId] ?: post.likedByIds
+    }
+    val deltaLikes = mergedLikedIds.size - post.likedByIds.size
+    val syncedLikesCount = (post.likesCount + deltaLikes)
+        .coerceAtLeast(mergedLikedIds.size)
+        .coerceAtLeast(0)
+    val syncedLiked = if (effectiveUid != null) {
+        mergedLikedIds.contains(effectiveUid)
+    } else {
+        false
+    }
+    return if (localFallbackLiked != null) {
+        val fallbackDelta = when {
+            localFallbackLiked && !syncedLiked -> 1
+            !localFallbackLiked && syncedLiked -> -1
+            else -> 0
+        }
+        LivePostInteraction(
+            isLiked = localFallbackLiked,
+            likesCount = (syncedLikesCount + fallbackDelta).coerceAtLeast(0),
+            commentsCount = post.commentsCount.coerceAtLeast(0),
+            sharesCount = post.sharesCount.coerceAtLeast(0),
+        )
+    } else {
+        LivePostInteraction(
+            isLiked = syncedLiked,
+            likesCount = syncedLikesCount,
+            commentsCount = post.commentsCount.coerceAtLeast(0),
+            sharesCount = post.sharesCount.coerceAtLeast(0),
+        )
+    }
+}
+
+private fun launchProfilePostShareIntent(
+    context: Context,
+    authorDisplayName: String,
+    authorHandle: String,
+    post: UserPost,
+) {
+    val shareText = buildString {
+        append("$authorDisplayName ($authorHandle): ${post.caption}")
+        if (!post.imageUrl.isNullOrBlank()) {
+            append("\n${post.imageUrl}")
+        }
+    }
+    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, shareText)
+    }
+    context.startActivity(
+        Intent.createChooser(
+            shareIntent,
+            AppStringsProvider.get(context).profile.sharePostChooserTitle,
+        ),
+    )
+}
 
 /** Menyingkat label waktu postingan profil ke gaya ringkas ala X (mendukung epoch millis & format tanggal mentah). */
 internal fun toCompactProfilePostTime(
@@ -134,8 +222,14 @@ internal fun ProfileFeedContent(
     onReportPost: ((UserPost) -> Unit)? = null,
     onCommentPost: ((UserPost) -> Unit)? = null,
     onLikePost: ((UserPost) -> Unit)? = null,
+    onSharePost: ((UserPost) -> Unit)? = null,
     onTaggedFriendClick: ((userId: String, displayName: String) -> Unit)? = null,
-    header: @Composable () -> Unit,
+    emptyMessage: String = LocalAppStrings.current.profile.emptyPostsMessage,
+    listState: LazyListState = rememberLazyListState(),
+    currentUserId: String? = null,
+    onImageClick: ((UserPost) -> Unit)? = null,
+    onAuthorClick: ((userId: String, displayName: String) -> Unit)? = null,
+    header: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
@@ -158,6 +252,7 @@ internal fun ProfileFeedContent(
     }
 
     LazyColumn(
+        state = listState,
         modifier = modifier.background(HomeNavy),
         contentPadding = PaddingValues(bottom = 28.dp),
     ) {
@@ -172,7 +267,7 @@ internal fun ProfileFeedContent(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = profileStrings.emptyPostsMessage,
+                        text = emptyMessage,
                         color = HomeText.copy(alpha = 0.6f),
                         fontFamily = Poppins,
                         fontSize = 15.sp,
@@ -185,22 +280,16 @@ internal fun ProfileFeedContent(
             }
             items(posts, key = { it.documentId }) { post ->
                 val sharePost: () -> Unit = {
-                    val shareText = buildString {
-                        append("$resolvedDisplayName ($resolvedHandle): ${post.caption}")
-                        if (!post.imageUrl.isNullOrBlank()) {
-                            append("\n${post.imageUrl}")
-                        }
+                    if (onSharePost != null) {
+                        onSharePost(post)
+                    } else {
+                        launchProfilePostShareIntent(
+                            context = context,
+                            authorDisplayName = resolvedDisplayName,
+                            authorHandle = resolvedHandle,
+                            post = post,
+                        )
                     }
-                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, shareText)
-                    }
-                    context.startActivity(
-                        Intent.createChooser(
-                            shareIntent,
-                            AppStringsProvider.get(context).profile.sharePostChooserTitle,
-                        ),
-                    )
                 }
 
                 ProfilePostXItem(
@@ -208,7 +297,14 @@ internal fun ProfileFeedContent(
                     handleText = resolvedHandle,
                     photoUrl = photoUrl,
                     post = post,
+                    currentUserId = currentUserId,
                     onClick = { onPostClick(post) },
+                    onAuthorClick = if (onAuthorClick != null && post.authorId.isNotBlank()) {
+                        { onAuthorClick(post.authorId, resolvedDisplayName) }
+                    } else {
+                        null
+                    },
+                    onImageClick = onImageClick?.let { callback -> { callback(post) } },
                     canEdit = onOpenEditPost != null || onEditPost != null,
                     canDelete = onDeletePost != null,
                     onEditClick = {
@@ -319,13 +415,133 @@ internal fun ProfileFeedContent(
     }
 }
 
+/**
+ * Tab 3 (`Tag` — Opsi A): Feed list ringkas ala X untuk postingan yang menandai pengguna.
+ * Menampilkan pembuat asli postingan (bukan pemilik halaman profil) baik untuk post teks maupun foto,
+ * serta membuka detail postingan saat kartu ditekan.
+ */
+@Composable
+fun ProfileTaggedFeedContent(
+    posts: List<UserPost>,
+    onPostClick: (UserPost) -> Unit,
+    modifier: Modifier = Modifier,
+    onAuthorClick: ((userId: String, displayName: String) -> Unit)? = null,
+    onTaggedFriendClick: ((userId: String, displayName: String) -> Unit)? = null,
+    onLikePost: ((UserPost) -> Unit)? = null,
+    onCommentPost: ((UserPost) -> Unit)? = null,
+    onSharePost: ((UserPost) -> Unit)? = null,
+    currentUserId: String? = null,
+    emptyMessage: String = LocalAppStrings.current.profile.emptyTaggedPostsMessage,
+    listState: LazyListState = rememberLazyListState(),
+    header: @Composable () -> Unit = {},
+) {
+    val isPreview = LocalInspectionMode.current
+    val context = LocalContext.current
+    val profileStrings = LocalAppStrings.current.profile
+    val liveProfiles by LiveUserProfileCache.profiles.collectAsState()
+    LaunchedEffect(posts, isPreview) {
+        if (!isPreview) {
+            val uids = buildList {
+                posts.forEach { post ->
+                    if (post.authorId.isNotBlank()) add(post.authorId)
+                    post.taggedFriends.forEach { friend ->
+                        if (friend.uid.isNotBlank()) add(friend.uid)
+                    }
+                }
+            }
+            if (uids.isNotEmpty()) {
+                LiveUserProfileCache.ensureLoaded(uids)
+            }
+        }
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = modifier.background(HomeNavy),
+        contentPadding = PaddingValues(bottom = 28.dp),
+    ) {
+        item { header() }
+        if (posts.isEmpty()) {
+            item {
+                HorizontalDivider(thickness = 0.8.dp, color = FeedDividerColor)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 48.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = emptyMessage,
+                        color = HomeText.copy(alpha = 0.6f),
+                        fontFamily = Poppins,
+                        fontSize = 15.sp,
+                    )
+                }
+            }
+        } else {
+            item {
+                HorizontalDivider(thickness = 0.8.dp, color = FeedDividerColor)
+            }
+            items(posts, key = { it.documentId }) { rawPost ->
+                val hydratedPost = if (liveProfiles.isEmpty()) {
+                    rawPost
+                } else {
+                    hydrateUserPostWithLiveProfiles(rawPost, liveProfiles)
+                }
+                val resolvedAuthorName = normalizeDisplayName(hydratedPost.authorDisplayName)
+                    .ifEmpty {
+                        normalizeDisplayName(hydratedPost.authorUsername)
+                            .ifEmpty { profileStrings.defaultUserName }
+                    }
+                val resolvedAuthorHandle = formatUsernameHandle(
+                    rawUsername = hydratedPost.authorUsername.takeIf { it.isNotBlank() },
+                    fallbackDisplayName = resolvedAuthorName,
+                )
+                val resolvedAuthorPhoto = hydratedPost.authorPhotoUrl?.takeIf { it.isNotBlank() }
+
+                ProfileTaggedPostXItem(
+                    authorDisplayName = resolvedAuthorName,
+                    authorHandle = resolvedAuthorHandle,
+                    authorPhotoUrl = resolvedAuthorPhoto,
+                    post = hydratedPost,
+                    currentUserId = currentUserId,
+                    onClick = { onPostClick(hydratedPost) },
+                    onAuthorClick = if (onAuthorClick != null && hydratedPost.authorId.isNotBlank()) {
+                        { onAuthorClick(hydratedPost.authorId, resolvedAuthorName) }
+                    } else {
+                        null
+                    },
+                    onTaggedFriendClick = onTaggedFriendClick,
+                    onCommentClick = { (onCommentPost ?: onPostClick)(hydratedPost) },
+                    onLikeClick = onLikePost?.let { callback -> { callback(hydratedPost) } },
+                    onShareClick = {
+                        if (onSharePost != null) {
+                            onSharePost(hydratedPost)
+                        } else {
+                            launchProfilePostShareIntent(
+                                context = context,
+                                authorDisplayName = resolvedAuthorName,
+                                authorHandle = resolvedAuthorHandle,
+                                post = hydratedPost,
+                            )
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun ProfilePostXItem(
     displayName: String,
     handleText: String,
     photoUrl: String?,
     post: UserPost,
+    currentUserId: String? = null,
     onClick: () -> Unit = {},
+    onAuthorClick: (() -> Unit)? = null,
+    onImageClick: (() -> Unit)? = null,
     canEdit: Boolean = false,
     canDelete: Boolean = false,
     onEditClick: () -> Unit = {},
@@ -337,13 +553,19 @@ private fun ProfilePostXItem(
     onReportClick: () -> Unit = {},
     onTaggedFriendClick: ((userId: String, displayName: String) -> Unit)? = null,
 ) {
+    val isPreview = LocalInspectionMode.current
     val strings = LocalAppStrings.current
     val profileStrings = strings.profile
     val language = LocalAppLanguage.current
     var menuExpanded by remember { mutableStateOf(false) }
     var showTaggedFriendsSheet by remember { mutableStateOf(false) }
-    var localLiked by remember(post.documentId) { mutableStateOf(false) }
+    var localFallbackLiked by remember(post.documentId) { mutableStateOf<Boolean?>(null) }
 
+    val interaction = rememberLivePostInteraction(
+        post = post,
+        currentUserId = currentUserId,
+        localFallbackLiked = if (onLikeClick == null) localFallbackLiked else null,
+    )
     val compactTime = remember(post.time, post.createdAtMillis, post.compactTimeLabel, language) {
         toCompactProfilePostTime(
             rawTime = post.time,
@@ -383,15 +605,25 @@ private fun ProfilePostXItem(
             verticalAlignment = Alignment.Top,
         ) {
             // Kolom Kiri: Avatar penulis bulat 40.dp
-            if (!photoUrl.isNullOrBlank()) {
-                ProfileAvatar(size = 40.dp, photoUrl = photoUrl)
-            } else {
-                KuyUserAvatar(
-                    name = displayName,
-                    size = 40.dp,
-                    fontSize = 16.sp,
-                    backgroundColor = avatarColor,
-                )
+            Box(
+                modifier = if (onAuthorClick != null) {
+                    Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onAuthorClick)
+                } else {
+                    Modifier
+                },
+            ) {
+                if (!photoUrl.isNullOrBlank() && !isPreview) {
+                    ProfileAvatar(size = 40.dp, photoUrl = photoUrl)
+                } else {
+                    KuyUserAvatar(
+                        name = displayName,
+                        size = 40.dp,
+                        fontSize = 16.sp,
+                        backgroundColor = avatarColor,
+                    )
+                }
             }
 
             Spacer(Modifier.width(12.dp))
@@ -403,7 +635,17 @@ private fun ProfilePostXItem(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(modifier = Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .then(
+                                if (onAuthorClick != null) {
+                                    Modifier.clickable(onClick = onAuthorClick)
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    ) {
                         Text(
                             text = buildAnnotatedString {
                                 withStyle(
@@ -572,46 +814,65 @@ private fun ProfilePostXItem(
                 if (!post.imageUrl.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(8.dp))
                     val mediaShape = RoundedCornerShape(12.dp)
-                    SubcomposeAsyncImage(
-                        model = post.imageUrl,
-                        contentDescription = profileStrings.postPhotoByAuthorDesc(displayName),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 180.dp, max = 360.dp)
-                            .clip(mediaShape)
-                            .border(0.8.dp, HomeBlue, mediaShape),
-                        loading = {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(200.dp)
-                                    .background(HomeBlue.copy(alpha = 0.35f)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                CircularProgressIndicator(color = HomeOrange, modifier = Modifier.size(28.dp))
-                            }
-                        },
-                        error = {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(180.dp)
-                                    .background(HomeBlue.copy(alpha = 0.35f)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = profileStrings.postPhotoLoadFailed,
-                                    color = FeedMetaMutedColor,
-                                    fontFamily = Poppins,
-                                    fontSize = 12.sp,
+                    val mediaModifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 180.dp, max = 360.dp)
+                        .clip(mediaShape)
+                        .border(0.8.dp, HomeBlue, mediaShape)
+                        .then(
+                            if (onImageClick != null) {
+                                Modifier.clickable(
+                                    onClickLabel = strings.feed.imageViewerImageDesc,
+                                    onClick = onImageClick,
                                 )
-                            }
-                        },
-                    )
+                            } else {
+                                Modifier
+                            },
+                        )
+
+                    if (isPreview) {
+                        ProfilePostPreviewPhotoPlaceholder(
+                            contentDescription = profileStrings.postPhotoByAuthorDesc(displayName),
+                            modifier = mediaModifier.height(188.dp),
+                        )
+                    } else {
+                        SubcomposeAsyncImage(
+                            model = post.imageUrl,
+                            contentDescription = profileStrings.postPhotoByAuthorDesc(displayName),
+                            contentScale = ContentScale.Crop,
+                            modifier = mediaModifier,
+                            loading = {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(200.dp)
+                                        .background(HomeBlue.copy(alpha = 0.35f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    CircularProgressIndicator(color = HomeOrange, modifier = Modifier.size(28.dp))
+                                }
+                            },
+                            error = {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(180.dp)
+                                        .background(HomeBlue.copy(alpha = 0.35f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = profileStrings.postPhotoLoadFailed,
+                                        color = FeedMetaMutedColor,
+                                        fontFamily = Poppins,
+                                        fontSize = 12.sp,
+                                    )
+                                }
+                            },
+                        )
+                    }
                 }
 
-                // 5. Action Bar kompak ala X (tanpa baris "disukai oleh")
+                // 5. Action Bar kompak ala X dengan status & counter live
                 Spacer(modifier = Modifier.height(6.dp))
                 val mutedActionTint = HomeText.copy(alpha = 0.7f)
                 Row(
@@ -622,22 +883,31 @@ private fun ProfilePostXItem(
                     ProfilePostActionButton(
                         iconRes = R.drawable.ic_comment,
                         contentDescription = profileStrings.actionCommentDesc,
+                        count = interaction.commentsCount,
                         iconTint = mutedActionTint,
+                        textColor = mutedActionTint,
                         onClick = onCommentClick,
                     )
                     ProfilePostActionButton(
-                        iconRes = if (localLiked) R.drawable.ic_likes else R.drawable.ic_like,
+                        iconRes = if (interaction.isLiked) R.drawable.ic_likes else R.drawable.ic_like,
                         contentDescription = profileStrings.actionLikeDesc,
-                        iconTint = if (localLiked) HomeOrange else mutedActionTint,
+                        count = interaction.likesCount,
+                        iconTint = if (interaction.isLiked) HomeOrange else mutedActionTint,
+                        textColor = if (interaction.isLiked) HomeOrange else mutedActionTint,
                         onClick = {
-                            localLiked = !localLiked
-                            onLikeClick?.invoke()
+                            if (onLikeClick != null) {
+                                onLikeClick()
+                            } else {
+                                localFallbackLiked = !interaction.isLiked
+                            }
                         },
                     )
                     ProfilePostActionButton(
                         iconRes = R.drawable.ic_share,
                         contentDescription = profileStrings.actionShareDesc,
+                        count = interaction.sharesCount,
                         iconTint = mutedActionTint,
+                        textColor = mutedActionTint,
                         onClick = onShareClick,
                     )
                 }
@@ -661,14 +931,320 @@ private fun ProfilePostXItem(
 }
 
 @Composable
+private fun ProfileTaggedPostXItem(
+    authorDisplayName: String,
+    authorHandle: String,
+    authorPhotoUrl: String?,
+    post: UserPost,
+    currentUserId: String? = null,
+    onClick: () -> Unit,
+    onAuthorClick: (() -> Unit)? = null,
+    onTaggedFriendClick: ((userId: String, displayName: String) -> Unit)? = null,
+    onCommentClick: () -> Unit = {},
+    onLikeClick: (() -> Unit)? = null,
+    onShareClick: () -> Unit = {},
+) {
+    val isPreview = LocalInspectionMode.current
+    val strings = LocalAppStrings.current
+    val profileStrings = strings.profile
+    val language = LocalAppLanguage.current
+    var showTaggedFriendsSheet by remember { mutableStateOf(false) }
+    var localFallbackLiked by remember(post.documentId) { mutableStateOf<Boolean?>(null) }
+
+    val interaction = rememberLivePostInteraction(
+        post = post,
+        currentUserId = currentUserId,
+        localFallbackLiked = if (onLikeClick == null) localFallbackLiked else null,
+    )
+    val compactTime = remember(post.time, post.createdAtMillis, post.compactTimeLabel, language) {
+        toCompactProfilePostTime(
+            rawTime = post.time,
+            createdAtMillis = post.createdAtMillis,
+            compactTimeLabel = post.compactTimeLabel,
+            language = language,
+        )
+    }
+    val avatarColor = FeedAvatarPalette[authorDisplayName.hashCode().mod(FeedAvatarPalette.size)]
+    val topicHashtags = remember(post.category, strings) {
+        formatPostTopicHashtags(post.category, strings = strings)
+    }
+    val resolvedTaggedNames = remember(post.taggedFriends, post.taggedNames) {
+        if (post.taggedNames.isNotEmpty()) {
+            post.taggedNames
+        } else {
+            post.taggedFriends.map { it.displayName }
+        }
+    }
+    val taggedSummary = remember(resolvedTaggedNames, language) {
+        formatTaggedFriendsSummary(resolvedTaggedNames, language = language)
+    }
+    val taggedCount = remember(resolvedTaggedNames) {
+        resolvedTaggedNames.count { it.trim().isNotEmpty() }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(HomeNavy)
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Box(
+                modifier = if (onAuthorClick != null) {
+                    Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onAuthorClick)
+                } else {
+                    Modifier
+                },
+            ) {
+                KuyUserAvatar(
+                    name = authorDisplayName,
+                    size = 40.dp,
+                    fontSize = 16.sp,
+                    photoUrl = if (isPreview) null else authorPhotoUrl,
+                    backgroundColor = avatarColor,
+                )
+            }
+
+            Spacer(Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                // 1. Header 1 baris pembuat asli (authorDisplayName + @authorUsername + · waktu ringkas)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (onAuthorClick != null) {
+                                Modifier.clickable(onClick = onAuthorClick)
+                            } else {
+                                Modifier
+                            },
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = buildAnnotatedString {
+                            withStyle(
+                                SpanStyle(
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = Poppins,
+                                    fontSize = 14.sp,
+                                ),
+                            ) {
+                                append(authorDisplayName)
+                            }
+                            append(" ")
+                            withStyle(
+                                SpanStyle(
+                                    color = FeedMetaMutedColor,
+                                    fontWeight = FontWeight.Normal,
+                                    fontFamily = Poppins,
+                                    fontSize = 14.sp,
+                                ),
+                            ) {
+                                append(authorHandle)
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .alignByBaseline(),
+                        fontSize = 14.sp,
+                        lineHeight = 18.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (compactTime.isNotBlank()) {
+                        Text(
+                            text = " · $compactTime",
+                            color = FeedMetaMutedColor,
+                            fontFamily = Poppins,
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 14.sp,
+                            lineHeight = 18.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.alignByBaseline(),
+                        )
+                    }
+                }
+
+                // 2. Caption ringkas (adaptif, maks 4 baris)
+                if (post.caption.isNotBlank()) {
+                    val captionSpec = resolvePostCaptionTypography(post.caption, post.imageUrl)
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = post.caption,
+                        color = HomeText,
+                        fontFamily = Poppins,
+                        fontSize = captionSpec.fontSizeSp.sp,
+                        lineHeight = captionSpec.lineHeightSp.sp,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                // 3. Topik & Tag Teman
+                if (topicHashtags.isNotEmpty() || taggedSummary.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(5.dp))
+                    PostMetaTagsSection(
+                        topicHashtags = topicHashtags,
+                        taggedSummary = taggedSummary,
+                        taggedCount = taggedCount,
+                        onTaggedClick = { showTaggedFriendsSheet = true },
+                    )
+                }
+
+                // 4. Preview foto ringkas jika postingan bergambar
+                if (!post.imageUrl.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val mediaShape = RoundedCornerShape(10.dp)
+                    val mediaModifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 140.dp, max = 220.dp)
+                        .clip(mediaShape)
+                        .border(0.8.dp, HomeBlue, mediaShape)
+
+                    if (isPreview) {
+                        ProfilePostPreviewPhotoPlaceholder(
+                            contentDescription = profileStrings.postPhotoByAuthorDesc(authorDisplayName),
+                            modifier = mediaModifier.height(156.dp),
+                        )
+                    } else {
+                        SubcomposeAsyncImage(
+                            model = post.imageUrl,
+                            contentDescription = profileStrings.postPhotoByAuthorDesc(authorDisplayName),
+                            contentScale = ContentScale.Crop,
+                            modifier = mediaModifier,
+                            loading = {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(156.dp)
+                                        .background(HomeBlue.copy(alpha = 0.35f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    CircularProgressIndicator(color = HomeOrange, modifier = Modifier.size(24.dp))
+                                }
+                            },
+                            error = {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(140.dp)
+                                        .background(HomeBlue.copy(alpha = 0.35f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = profileStrings.postPhotoLoadFailed,
+                                        color = FeedMetaMutedColor,
+                                        fontFamily = Poppins,
+                                        fontSize = 12.sp,
+                                    )
+                                }
+                            },
+                        )
+                    }
+                }
+
+                // 5. Bar aksi/metrik kompak
+                Spacer(modifier = Modifier.height(6.dp))
+                val mutedActionTint = HomeText.copy(alpha = 0.7f)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                ) {
+                    ProfilePostActionButton(
+                        iconRes = R.drawable.ic_comment,
+                        contentDescription = profileStrings.actionCommentDesc,
+                        count = interaction.commentsCount,
+                        iconTint = mutedActionTint,
+                        textColor = mutedActionTint,
+                        onClick = onCommentClick,
+                    )
+                    ProfilePostActionButton(
+                        iconRes = if (interaction.isLiked) R.drawable.ic_likes else R.drawable.ic_like,
+                        contentDescription = profileStrings.actionLikeDesc,
+                        count = interaction.likesCount,
+                        iconTint = if (interaction.isLiked) HomeOrange else mutedActionTint,
+                        textColor = if (interaction.isLiked) HomeOrange else mutedActionTint,
+                        onClick = {
+                            if (onLikeClick != null) {
+                                onLikeClick()
+                            } else {
+                                localFallbackLiked = !interaction.isLiked
+                            }
+                        },
+                    )
+                    ProfilePostActionButton(
+                        iconRes = R.drawable.ic_share,
+                        contentDescription = profileStrings.actionShareDesc,
+                        count = interaction.sharesCount,
+                        iconTint = mutedActionTint,
+                        textColor = mutedActionTint,
+                        onClick = onShareClick,
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider(
+            thickness = 0.8.dp,
+            color = FeedDividerColor,
+        )
+    }
+
+    if (showTaggedFriendsSheet && taggedSummary.isNotEmpty()) {
+        PostTaggedFriendsBottomSheet(
+            taggedFriends = post.taggedFriends,
+            taggedNames = post.taggedNames,
+            onDismiss = { showTaggedFriendsSheet = false },
+            onFriendClick = onTaggedFriendClick,
+        )
+    }
+}
+
+@Composable
+private fun ProfilePostPreviewPhotoPlaceholder(
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier.background(
+            Brush.linearGradient(
+                colors = listOf(Color(0xFF1F3C5C), Color(0xFF10243A)),
+            ),
+        ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Photo,
+            contentDescription = contentDescription,
+            tint = Color.White.copy(alpha = 0.45f),
+            modifier = Modifier.size(34.dp),
+        )
+    }
+}
+
+@Composable
 private fun ProfilePostActionButton(
     @DrawableRes iconRes: Int,
     contentDescription: String,
+    count: Int = 0,
     iconTint: Color,
+    textColor: Color = iconTint,
     onClick: () -> Unit,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
             .clickable(role = Role.Button, onClick = onClick)
@@ -680,21 +1256,32 @@ private fun ProfilePostActionButton(
             tint = iconTint,
             modifier = Modifier.size(18.dp),
         )
+        if (count > 0) {
+            Text(
+                text = count.toString(),
+                color = textColor,
+                fontFamily = Poppins,
+                fontWeight = FontWeight.Medium,
+                fontSize = 12.sp,
+            )
+        }
     }
 }
 
-@Preview(name = "Feed Profil Gaya X (ID)", showBackground = true, widthDp = 393, heightDp = 540)
+@Preview(name = "Feed Profil Gaya X (ID)", showBackground = true, widthDp = 393, heightDp = 620)
 @Composable
 private fun ProfileFeedContentXStylePreview() {
     OlahragaKuyTheme(language = AppLanguage.ID) {
         ProfileFeedContent(
             username = "bibi.olahraga",
             displayName = "Bibi Olahraga",
+            currentUserId = "u-me",
             posts = listOf(
                 UserPost(
                     id = 1,
                     caption = "Olahraga bareng pagi ini seru banget, semua semangat sampai selesai!",
                     time = "Dec 4, 2026 11:14 PM",
+                    imageUrl = "https://example.com/jogging.jpg",
                     category = "Foto Orang, Kardio",
                     taggedNames = listOf("Evan", "Farel", "Nadia", "Bima"),
                     taggedFriends = listOf(
@@ -703,6 +1290,10 @@ private fun ProfileFeedContentXStylePreview() {
                         FollowingFriend("u-nadia", "Nadia", username = "nadia_k"),
                         FollowingFriend("u-bima", "Bima", username = "bima_gym"),
                     ),
+                    likesCount = 14,
+                    likedByIds = listOf("u-me", "u-evan"),
+                    commentsCount = 4,
+                    sharesCount = 2,
                 ),
                 UserPost(
                     id = 2,
@@ -711,14 +1302,12 @@ private fun ProfileFeedContentXStylePreview() {
                     category = "Lari",
                     taggedNames = listOf("Nadia"),
                     taggedFriends = listOf(FollowingFriend("u-nadia", "Nadia", username = "nadia_k")),
-                ),
-                UserPost(
-                    id = 3,
-                    caption = "Stretching 15 menit sore hari biar badan tetap segar.",
-                    time = "3 hari lalu",
+                    likesCount = 5,
+                    commentsCount = 1,
                 ),
             ),
             onPostClick = {},
+            onImageClick = {},
             onDeletePost = {},
             onEditPost = { _, _ -> },
             onTaggedFriendClick = { _, _ -> },
@@ -728,18 +1317,20 @@ private fun ProfileFeedContentXStylePreview() {
     }
 }
 
-@Preview(name = "Profile Feed X-Style (EN)", showBackground = true, widthDp = 393, heightDp = 540)
+@Preview(name = "Profile Feed X-Style (EN)", showBackground = true, widthDp = 393, heightDp = 620)
 @Composable
 private fun ProfileFeedContentXStyleEnPreview() {
     OlahragaKuyTheme(language = AppLanguage.EN) {
         ProfileFeedContent(
             username = "bibi.olahraga",
             displayName = "Bibi Olahraga",
+            currentUserId = "u-me",
             posts = listOf(
                 UserPost(
                     id = 1,
                     caption = "Morning workout with friends today, great energy from start to finish!",
                     time = "Dec 4, 2026 11:14 PM",
+                    imageUrl = "https://example.com/jogging.jpg",
                     category = "Foto Orang, Kardio",
                     taggedNames = listOf("Evan", "Farel", "Nadia", "Bima"),
                     taggedFriends = listOf(
@@ -748,6 +1339,10 @@ private fun ProfileFeedContentXStyleEnPreview() {
                         FollowingFriend("u-nadia", "Nadia", username = "nadia_k"),
                         FollowingFriend("u-bima", "Bima", username = "bima_gym"),
                     ),
+                    likesCount = 14,
+                    likedByIds = listOf("u-me", "u-evan"),
+                    commentsCount = 4,
+                    sharesCount = 2,
                 ),
                 UserPost(
                     id = 2,
@@ -756,19 +1351,121 @@ private fun ProfileFeedContentXStyleEnPreview() {
                     category = "Lari",
                     taggedNames = listOf("Nadia"),
                     taggedFriends = listOf(FollowingFriend("u-nadia", "Nadia", username = "nadia_k")),
-                ),
-                UserPost(
-                    id = 3,
-                    caption = "15-minute evening stretch to keep everything loose.",
-                    time = "3 hari lalu",
+                    likesCount = 5,
+                    commentsCount = 1,
                 ),
             ),
             onPostClick = {},
+            onImageClick = {},
             onDeletePost = {},
             onEditPost = { _, _ -> },
             onTaggedFriendClick = { _, _ -> },
             modifier = Modifier.fillMaxSize(),
             header = {},
+        )
+    }
+}
+
+@Preview(name = "Tab Ditandai Opsi A (ID)", showBackground = true, widthDp = 393, heightDp = 560)
+@Composable
+private fun ProfileTaggedFeedIdPreview() {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        ProfileTaggedFeedContent(
+            currentUserId = "u-me",
+            posts = listOf(
+                UserPost(
+                    id = 101,
+                    documentId = "tag_1",
+                    caption = "Jogging bareng pagi ini ditemani cuaca cerah!",
+                    time = "3 jam lalu",
+                    imageUrl = "https://example.com/tagged_run.jpg",
+                    category = "Lari, Kardio",
+                    taggedNames = listOf("Bibi Olahraga", "Nadia"),
+                    taggedFriends = listOf(
+                        FollowingFriend("u-me", "Bibi Olahraga", username = "bibi.olahraga"),
+                        FollowingFriend("u-nadia", "Nadia", username = "nadia_k"),
+                    ),
+                    authorId = "u-raka",
+                    authorDisplayName = "Raka Pratama",
+                    authorUsername = "rakapratama",
+                    likesCount = 9,
+                    likedByIds = listOf("u-me"),
+                    commentsCount = 3,
+                    sharesCount = 1,
+                ),
+                UserPost(
+                    id = 102,
+                    documentId = "tag_2",
+                    caption = "Makasih sudah nemenin pemanasan sebelum badminton tadi sore!",
+                    time = "1 hari lalu",
+                    category = "Badminton",
+                    taggedNames = listOf("Bibi Olahraga"),
+                    taggedFriends = listOf(
+                        FollowingFriend("u-me", "Bibi Olahraga", username = "bibi.olahraga"),
+                    ),
+                    authorId = "u-dina",
+                    authorDisplayName = "Dina Kusuma",
+                    authorUsername = "dinakusuma",
+                    likesCount = 4,
+                    commentsCount = 2,
+                ),
+            ),
+            onPostClick = {},
+            onAuthorClick = { _, _ -> },
+            onTaggedFriendClick = { _, _ -> },
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+@Preview(name = "Tagged Feed Option A (EN)", showBackground = true, widthDp = 393, heightDp = 560)
+@Composable
+private fun ProfileTaggedFeedEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        ProfileTaggedFeedContent(
+            currentUserId = "u-me",
+            posts = listOf(
+                UserPost(
+                    id = 101,
+                    documentId = "tag_1",
+                    caption = "Morning jog together with clear blue skies!",
+                    time = "3 jam lalu",
+                    imageUrl = "https://example.com/tagged_run.jpg",
+                    category = "Lari, Kardio",
+                    taggedNames = listOf("Bibi Olahraga", "Nadia"),
+                    taggedFriends = listOf(
+                        FollowingFriend("u-me", "Bibi Olahraga", username = "bibi.olahraga"),
+                        FollowingFriend("u-nadia", "Nadia", username = "nadia_k"),
+                    ),
+                    authorId = "u-raka",
+                    authorDisplayName = "Raka Pratama",
+                    authorUsername = "rakapratama",
+                    likesCount = 9,
+                    likedByIds = listOf("u-me"),
+                    commentsCount = 3,
+                    sharesCount = 1,
+                ),
+                UserPost(
+                    id = 102,
+                    documentId = "tag_2",
+                    caption = "Thanks for joining the warm-up before badminton this afternoon!",
+                    time = "1 hari lalu",
+                    category = "Badminton",
+                    taggedNames = listOf("Bibi Olahraga"),
+                    taggedFriends = listOf(
+                        FollowingFriend("u-me", "Bibi Olahraga", username = "bibi.olahraga"),
+                    ),
+                    authorId = "u-dina",
+                    authorDisplayName = "Dina Kusuma",
+                    authorUsername = "dinakusuma",
+                    likesCount = 4,
+                    commentsCount = 2,
+                ),
+            ),
+            onPostClick = {},
+            onAuthorClick = { _, _ -> },
+            onTaggedFriendClick = { _, _ -> },
+            modifier = Modifier.fillMaxSize(),
         )
     }
 }

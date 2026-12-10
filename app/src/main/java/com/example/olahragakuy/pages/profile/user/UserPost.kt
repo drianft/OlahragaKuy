@@ -13,4 +13,12 @@ data class UserPost(
     val taggedFriends: List<FollowingFriend> = emptyList(),
     val createdAtMillis: Long = 0L,
     val compactTimeLabel: String = "",
+    val authorId: String = "",
+    val authorDisplayName: String = "",
+    val authorUsername: String = "",
+    val authorPhotoUrl: String? = null,
+    val likesCount: Int = 0,
+    val likedByIds: List<String> = emptyList(),
+    val commentsCount: Int = 0,
+    val sharesCount: Int = 0,
 )

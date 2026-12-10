@@ -26,6 +26,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -33,12 +34,16 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.olahragakuy.R
-import com.example.olahragakuy.ui.components.KuyGoogleAuthButton
+import com.example.olahragakuy.pages.profile.user.ensureUserProfile
+import com.example.olahragakuy.ui.components.KuyAuthBackButton
+import com.example.olahragakuy.ui.components.KuyAuthGoogleButton
+import com.example.olahragakuy.ui.components.KuyAuthOrDivider
+import com.example.olahragakuy.ui.components.KuyAuthPrimaryButton
+import com.example.olahragakuy.ui.components.KuyAuthTextField
 import com.example.olahragakuy.ui.components.KuyPasswordVisibilityToggle
-import com.example.olahragakuy.ui.components.KuyPrimaryButton
 import com.example.olahragakuy.ui.components.KuySuccessPopupOverlay
-import com.example.olahragakuy.ui.components.KuyTextField
 import com.example.olahragakuy.ui.i18n.AppLanguage
 import com.example.olahragakuy.ui.i18n.AppStringsProvider
 import com.example.olahragakuy.ui.i18n.KuyLanguagePillSwitcher
@@ -52,10 +57,11 @@ import com.google.firebase.FirebaseTooManyRequestsException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
-import com.example.olahragakuy.pages.profile.user.ensureUserProfile
 import kotlinx.coroutines.launch
 
-/** Figma Login 5:2002. Android supplies its own status and navigation bars. */
+private val LoginDialogSurfaceColor = Color(0xFF12263E)
+
+/** Layar Masuk 1-layar langsung bergaya minimalis modern ala X di atas kanvas [HomeNavy]. */
 @Composable
 fun LoginScreen(
     onBack: () -> Unit = {},
@@ -255,156 +261,208 @@ fun LoginScreen(
     }
 
     Box(
-        Modifier.fillMaxSize().background(KuyNavy).testTag("login-screen")
-            .safeDrawingPadding().imePadding(),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(HomeNavy)
+            .testTag("login-screen")
+            .safeDrawingPadding()
+            .imePadding(),
         contentAlignment = Alignment.TopCenter,
     ) {
-        BoxWithConstraints(Modifier.widthIn(max = 440.dp).fillMaxSize()) {
-            val gapScale = ((maxHeight.value - 487f) / 419f).coerceIn(0.45f, 1.5f)
-            Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+        Column(
+            modifier = Modifier
+                .widthIn(max = 440.dp)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Spacer(Modifier.height((10 * gapScale).dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = KuyBlue, contentColor = KuyText, shadowElevation = 2.dp,
-                        modifier = Modifier.widthIn(min = 128.dp).heightIn(min = 40.dp).clickable(enabled = !busy, onClick = onBack),
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 17.5.dp),
-                            horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Image(painterResource(R.drawable.login_back), null, Modifier.size(18.dp))
-                            Text(strings.common.back, style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                    KuyLanguagePillSwitcher()
-                }
-                Spacer(Modifier.height((22 * gapScale).dp))
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.height(23.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Image(
-                            painterResource(R.drawable.login_wordmark), strings.nav.brandLogoDesc,
-                            Modifier.size((379f / 3f).dp, 19.dp), contentScale = ContentScale.Fit
-                        )
-                    }
-                    Spacer(Modifier.height(2.dp))
-                    Text(strings.auth.loginHeading, color = KuyOrange, style = MaterialTheme.typography.headlineLarge)
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        strings.auth.loginSubtitle,
-                        style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center
-                    )
-                }
-                Spacer(Modifier.height((43 * gapScale).dp))
-                Column(verticalArrangement = Arrangement.spacedBy(21.dp)) {
-                    KuyTextField(
-                        email,
-                        {
-                            if (!busy) {
-                                email = it.take(254)
-                                serverEmailError = null
-                                credentialsError = false
-                                error = null
-                            }
-                        },
-                        strings.auth.emailLabel,
-                        modifier = Modifier.testTag("username"),
-                        errorMessage = emailError ?: if (credentialsError) "" else null,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Email,
-                            autoCorrectEnabled = false,
-                            imeAction = ImeAction.Next,
-                        ),
-                        keyboardActions = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Down) }),
-                        contentType = ContentType.EmailAddress,
-                    )
-                    KuyTextField(
-                        password,
-                        {
-                            if (!busy) {
-                                password = it.take(128)
-                                credentialsError = false
-                                error = null
-                            }
-                        },
-                        strings.auth.passwordLabel,
-                        modifier = Modifier.testTag("password"),
-                        errorMessage = passwordError ?: if (credentialsError) "" else null,
-                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { submit() }),
-                        contentType = ContentType.Password,
-                        trailingContent = {
-                            KuyPasswordVisibilityToggle(
-                                visible = passwordVisible,
-                                onToggle = { if (!busy) passwordVisible = !passwordVisible },
-                                enabled = !busy,
-                                modifier = Modifier.testTag("password-toggle"),
-                            )
-                        },
-                    )
-                }
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    contentAlignment = Alignment.CenterEnd,
-                ) {
-                    Text(
-                        text = strings.auth.forgotPasswordLink,
-                        color = KuyOrange,
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier
-                            .testTag("forgot-password")
-                            .clickable(enabled = !busy) {
-                                resetEmail = email.trim()
-                                resetEmailError = null
-                                showForgotPasswordDialog = true
-                            },
-                    )
-                }
-                val validationMessage = emailError ?: passwordError ?: error
-                if (validationMessage != null) {
-                    Text(
-                        validationMessage, color = KuyError, style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }
-                    )
-                }
-                Spacer(Modifier.height((115 * gapScale).dp))
-                KuyPrimaryButton(
-                    if (loading) strings.common.processing else strings.auth.loginButton,
-                    submit,
-                    Modifier.testTag("login-submit"),
-                    enabled = !busy
-                )
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(strings.auth.noAccountPrompt, style = MaterialTheme.typography.bodySmall)
-                    Text(
-                        strings.auth.registerButton, color = KuyOrange, style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.clickable(enabled = !busy, onClick = onRegistered)
-                    )
-                }
-                Spacer(Modifier.height((69 * gapScale).dp))
-                Text(strings.auth.orLoginWith, style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.height(10.dp))
-                KuyGoogleAuthButton(
-                    onClick = submitGoogleSignIn,
-                    text = if (googleLoading) strings.common.processing else strings.auth.loginWithGoogle,
-                    modifier = Modifier.testTag("google-login"),
+                KuyAuthBackButton(
+                    onClick = onBack,
                     enabled = !busy,
                 )
-                Spacer(Modifier.height((136 * gapScale).dp))
+                KuyLanguagePillSwitcher()
             }
+
+            Spacer(Modifier.height(24.dp))
+            Image(
+                painter = painterResource(R.drawable.logo_olahragakuy_1),
+                contentDescription = strings.nav.brandLogoDesc,
+                modifier = Modifier.size(48.dp),
+                contentScale = ContentScale.Fit,
+            )
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = strings.auth.loginHeading,
+                color = Color.White,
+                fontFamily = Poppins,
+                fontWeight = FontWeight.Bold,
+                fontSize = 24.sp,
+                lineHeight = 30.sp,
+                letterSpacing = 0.4.sp,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = strings.auth.loginSubtitle,
+                color = Color.White.copy(alpha = 0.65f),
+                fontFamily = Poppins,
+                fontWeight = FontWeight.Normal,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                textAlign = TextAlign.Center,
+            )
+
+            Spacer(Modifier.height(28.dp))
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                KuyAuthTextField(
+                    value = email,
+                    onValueChange = {
+                        if (!busy) {
+                            email = it.take(254)
+                            serverEmailError = null
+                            credentialsError = false
+                            error = null
+                        }
+                    },
+                    label = strings.auth.emailLabel,
+                    modifier = Modifier.testTag("username"),
+                    isError = emailError != null || credentialsError,
+                    errorText = emailError,
+                    enabled = !busy,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Email,
+                        autoCorrectEnabled = false,
+                        imeAction = ImeAction.Next,
+                    ),
+                    keyboardActions = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Down) }),
+                    contentType = ContentType.EmailAddress,
+                )
+                KuyAuthTextField(
+                    value = password,
+                    onValueChange = {
+                        if (!busy) {
+                            password = it.take(128)
+                            credentialsError = false
+                            error = null
+                        }
+                    },
+                    label = strings.auth.passwordLabel,
+                    modifier = Modifier.testTag("password"),
+                    isError = passwordError != null || credentialsError,
+                    errorText = passwordError,
+                    enabled = !busy,
+                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                    contentType = ContentType.Password,
+                    trailingContent = {
+                        KuyPasswordVisibilityToggle(
+                            visible = passwordVisible,
+                            onToggle = { if (!busy) passwordVisible = !passwordVisible },
+                            enabled = !busy,
+                            modifier = Modifier.testTag("password-toggle"),
+                        )
+                    },
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Text(
+                    text = strings.auth.forgotPasswordLink,
+                    color = HomeOrange,
+                    fontFamily = Poppins,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .testTag("forgot-password")
+                        .clickable(enabled = !busy) {
+                            resetEmail = email.trim()
+                            resetEmailError = null
+                            showForgotPasswordDialog = true
+                        }
+                        .padding(vertical = 4.dp, horizontal = 2.dp),
+                )
+            }
+
+            error?.let { errMsg ->
+                Text(
+                    text = errMsg,
+                    color = KuyError,
+                    fontFamily = Poppins,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+
+            Spacer(Modifier.height(22.dp))
+            KuyAuthPrimaryButton(
+                text = if (loading) strings.common.processing else strings.auth.loginButton,
+                onClick = submit,
+                modifier = Modifier.testTag("login-submit"),
+                enabled = !busy,
+                isLoading = loading,
+            )
+
+            Spacer(Modifier.height(20.dp))
+            KuyAuthOrDivider()
+            Spacer(Modifier.height(20.dp))
+
+            KuyAuthGoogleButton(
+                onClick = submitGoogleSignIn,
+                text = if (googleLoading) strings.common.processing else strings.auth.continueWithGoogle,
+                modifier = Modifier.testTag("google-login"),
+                enabled = !busy,
+                isLoading = googleLoading,
+            )
+
+            Spacer(Modifier.height(26.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = strings.auth.noAccountPrompt,
+                    color = Color.White.copy(alpha = 0.68f),
+                    fontFamily = Poppins,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 13.sp,
+                )
+                Text(
+                    text = strings.auth.registerButton,
+                    color = HomeOrange,
+                    fontFamily = Poppins,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .clickable(enabled = !busy, onClick = onRegistered)
+                        .padding(vertical = 6.dp, horizontal = 4.dp),
+                )
+            }
+            Spacer(Modifier.height(28.dp))
         }
     }
     if (showForgotPasswordDialog) {
@@ -415,24 +473,29 @@ fun LoginScreen(
                     resetEmailError = null
                 }
             },
-            containerColor = KuyNavy,
+            containerColor = LoginDialogSurfaceColor,
             titleContentColor = Color.White,
-            textContentColor = KuyText,
+            textContentColor = HomeText,
+            shape = RoundedCornerShape(18.dp),
             title = {
                 Text(
                     text = strings.auth.forgotPasswordDialogTitle,
-                    color = KuyOrange,
-                    style = MaterialTheme.typography.titleLarge,
+                    color = Color.White,
+                    fontFamily = Poppins,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
                 )
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         text = strings.auth.forgotPasswordDialogMessage,
-                        color = KuyText,
-                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.75f),
+                        fontFamily = Poppins,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
                     )
-                    KuyTextField(
+                    KuyAuthTextField(
                         value = resetEmail,
                         onValueChange = {
                             if (!resetLoading) {
@@ -442,7 +505,8 @@ fun LoginScreen(
                         },
                         label = strings.auth.emailLabel,
                         modifier = Modifier.testTag("reset-email"),
-                        errorMessage = resetEmailError,
+                        errorText = resetEmailError,
+                        enabled = !resetLoading,
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Email,
                             autoCorrectEnabled = false,
@@ -451,14 +515,6 @@ fun LoginScreen(
                         keyboardActions = KeyboardActions(onDone = { submitResetPassword() }),
                         contentType = ContentType.EmailAddress,
                     )
-                    resetEmailError?.let { errMsg ->
-                        Text(
-                            text = errMsg,
-                            color = KuyError,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        )
-                    }
                 }
             },
             confirmButton = {
@@ -466,12 +522,16 @@ fun LoginScreen(
                     onClick = submitResetPassword,
                     enabled = !resetLoading,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = KuyButton,
-                        contentColor = KuyText,
+                        containerColor = HomeOrange,
+                        contentColor = Color.White,
                     ),
                     modifier = Modifier.testTag("reset-submit"),
                 ) {
-                    Text(if (resetLoading) strings.common.sending else strings.common.send)
+                    Text(
+                        text = if (resetLoading) strings.common.sending else strings.common.send,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             },
             dismissButton = {
@@ -481,9 +541,9 @@ fun LoginScreen(
                         resetEmailError = null
                     },
                     enabled = !resetLoading,
-                    colors = ButtonDefaults.textButtonColors(contentColor = KuyText),
+                    colors = ButtonDefaults.textButtonColors(contentColor = Color.White.copy(alpha = 0.78f)),
                 ) {
-                    Text(strings.common.cancel)
+                    Text(strings.common.cancel, fontFamily = Poppins)
                 }
             },
         )
@@ -491,16 +551,39 @@ fun LoginScreen(
     notice?.let { message ->
         AlertDialog(
             onDismissRequest = { notice = null },
-            containerColor = KuyNavy,
-            titleContentColor = KuyOrange,
-            textContentColor = KuyText,
-            title = { Text(noticeTitle ?: strings.common.information, color = KuyOrange, style = MaterialTheme.typography.titleLarge) },
-            text = { Text(message, color = KuyText, style = MaterialTheme.typography.bodySmall) },
+            containerColor = LoginDialogSurfaceColor,
+            titleContentColor = Color.White,
+            textContentColor = HomeText,
+            shape = RoundedCornerShape(18.dp),
+            title = {
+                Text(
+                    text = noticeTitle ?: strings.common.information,
+                    color = Color.White,
+                    fontFamily = Poppins,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                )
+            },
+            text = {
+                Text(
+                    text = message,
+                    color = Color.White.copy(alpha = 0.78f),
+                    fontFamily = Poppins,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = { notice = null },
-                    colors = ButtonDefaults.textButtonColors(contentColor = KuyOrange),
-                ) { Text(strings.common.gotIt) }
+                    colors = ButtonDefaults.textButtonColors(contentColor = HomeOrange),
+                ) {
+                    Text(
+                        text = strings.common.gotIt,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             },
         )
     }

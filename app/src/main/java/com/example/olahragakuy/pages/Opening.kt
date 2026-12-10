@@ -7,7 +7,6 @@ import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,9 +26,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -48,19 +47,19 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.olahragakuy.R
+import com.example.olahragakuy.ui.components.KuyAuthOutlinedButton
+import com.example.olahragakuy.ui.components.KuyAuthPrimaryButton
 import com.example.olahragakuy.ui.i18n.AppLanguage
 import com.example.olahragakuy.ui.i18n.KuyLanguagePillSwitcher
 import com.example.olahragakuy.ui.i18n.LocalAppStrings
 import com.example.olahragakuy.ui.i18n.auth
-import com.example.olahragakuy.ui.theme.KuyButton
-import com.example.olahragakuy.ui.theme.KuyNavy
-import com.example.olahragakuy.ui.theme.KuyOrange
+import com.example.olahragakuy.ui.theme.HomeNavy
+import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 import com.example.olahragakuy.ui.theme.Poppins
 
@@ -90,8 +89,6 @@ private const val DEFAULT_WORDMARK_ASPECT = 5f
 
 private val CtaSlideDistance = 24.dp
 private val OnboardingSlideDistance = 40.dp
-
-private val DaftarBackground = Color(0xFFEAEAEA)
 
 @Composable
 fun OpeningScreen(
@@ -146,7 +143,7 @@ private fun OpeningContent(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(KuyNavy),
+            .background(HomeNavy),
     ) {
         val centerX = maxWidth / 2
         val centerY = maxHeight / 2
@@ -303,22 +300,24 @@ private fun OpeningContent(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = safeDrawingBottom + 80.dp)
+                    .padding(bottom = safeDrawingBottom + 72.dp)
                     .offset { IntOffset(0, ctaOffsetY.roundToPx()) }
                     .graphicsLayer { alpha = ctaAlpha },
             ) {
                 Text(
                     text = strings.auth.openingStartJourneyCta,
-                    color = KuyOrange,
+                    color = HomeOrange,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 16.sp,
-                    textDecoration = TextDecoration.Underline,
-                    modifier = Modifier.clickable(
-                        enabled = step == OpeningStep.WORDMARK_SHOWN,
-                        role = Role.Button,
-                        onClick = onStartJourney,
-                    ),
+                    fontSize = 15.sp,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(
+                            enabled = step == OpeningStep.WORDMARK_SHOWN,
+                            role = Role.Button,
+                            onClick = onStartJourney,
+                        )
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
                 )
             }
         }
@@ -341,40 +340,49 @@ private fun OnboardingBody(
 ) {
     val strings = LocalAppStrings.current
 
-    Column(
-        modifier = modifier.padding(horizontal = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.TopCenter,
     ) {
-        // Reserve the space taken by the animated header row.
-        Spacer(Modifier.height(HeaderTopPadding + HeaderLogoSize))
-
         Column(
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
+                .widthIn(max = 440.dp)
+                .fillMaxSize()
+                .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
         ) {
-            Image(
-                painter = painterResource(R.drawable.amico_home),
-                contentDescription = strings.auth.openingIllustrationDesc,
-                modifier = Modifier.size(260.dp),
-            )
-            Spacer(Modifier.height(24.dp))
-            Text(
-                text = strings.auth.openingTagline,
-                color = Color.White,
-                fontFamily = Poppins,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 15.sp,
-                lineHeight = 22.sp,
-                textAlign = TextAlign.Center,
-            )
+            // Reserve the space taken by the animated header row.
+            Spacer(Modifier.height(HeaderTopPadding + HeaderLogoSize))
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.amico_home),
+                    contentDescription = strings.auth.openingIllustrationDesc,
+                    modifier = Modifier.size(228.dp),
+                )
+                Spacer(Modifier.height(28.dp))
+                Text(
+                    text = strings.auth.openingTagline,
+                    color = Color.White,
+                    fontFamily = Poppins,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 20.sp,
+                    lineHeight = 29.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            OnboardingButtons(onLoginClick = onLoginClick, onRegisterClick = onRegisterClick)
+
+            Spacer(Modifier.height(36.dp))
         }
-
-        OnboardingButtons(onLoginClick = onLoginClick, onRegisterClick = onRegisterClick)
-
-        Spacer(Modifier.height(48.dp))
     }
 }
 
@@ -384,46 +392,18 @@ private fun OnboardingButtons(
     onRegisterClick: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
-    val buttonShape = RoundedCornerShape(25.dp)
 
-    Button(
-        onClick = onLoginClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(50.dp),
-        shape = buttonShape,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = KuyButton,
-            contentColor = Color.White,
-        ),
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
+        KuyAuthPrimaryButton(
             text = strings.auth.loginButton,
-            fontFamily = Poppins,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 14.sp,
+            onClick = onLoginClick,
         )
-    }
-
-    Spacer(Modifier.height(12.dp))
-
-    Button(
-        onClick = onRegisterClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(50.dp),
-        shape = buttonShape,
-        border = BorderStroke(1.5.dp, KuyOrange),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = DaftarBackground,
-            contentColor = KuyOrange,
-        ),
-    ) {
-        Text(
+        KuyAuthOutlinedButton(
             text = strings.auth.registerButton,
-            fontFamily = Poppins,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 14.sp,
+            onClick = onRegisterClick,
         )
     }
 }

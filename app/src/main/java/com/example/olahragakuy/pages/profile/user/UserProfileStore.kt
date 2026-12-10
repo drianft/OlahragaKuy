@@ -344,6 +344,44 @@ internal fun parseAndSortUserPosts(
             val category = (data["category"] as? String)?.trim().orEmpty()
             val taggedNames = taggedFriendNamesFrom(data["taggedFriends"])
             val taggedFriends = taggedFriendsFrom(data["taggedFriends"])
+            val authorId = (data["authorId"] as? String)?.trim().orEmpty()
+            val authorDisplayName = (data["authorDisplayName"] as? String)
+                ?.let(::normalizeDisplayName)
+                ?.takeIf { it.isNotEmpty() }
+                ?: (data["authorName"] as? String)
+                    ?.let(::normalizeDisplayName)
+                    ?.takeIf { it.isNotEmpty() }
+                ?: ""
+            val rawAuthorUsername = (data["authorUsername"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+            val authorUsername = if (rawAuthorUsername != null || authorDisplayName.isNotEmpty()) {
+                resolveSafeUsernameFallback(
+                    rawUsername = rawAuthorUsername,
+                    rawDisplayName = authorDisplayName,
+                )
+            } else {
+                ""
+            }
+            val authorPhotoUrl = (data["authorPhotoUrl"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+            val likedByIds = ((data["likedByIds"] as? List<*>) ?: (data["likedBy"] as? List<*>))
+                .orEmpty()
+                .mapNotNull { (it as? String)?.trim()?.takeIf { s -> s.isNotEmpty() } }
+            val rawLikesCount = ((data["likes"] as? Number) ?: (data["likesCount"] as? Number))
+                ?.toInt()
+                ?.coerceAtLeast(0)
+                ?: 0
+            val likesCount = maxOf(rawLikesCount, likedByIds.size)
+            val commentsCount = ((data["comment"] as? Number)
+                ?: (data["commentsCount"] as? Number)
+                ?: (data["comments"] as? Number))
+                ?.toInt()
+                ?.coerceAtLeast(0)
+                ?: 0
+            val sharesCount = ((data["Share"] as? Number)
+                ?: (data["sharesCount"] as? Number)
+                ?: (data["shares"] as? Number))
+                ?.toInt()
+                ?.coerceAtLeast(0)
+                ?: 0
             val formattedTime = if (createdAtMillis > 0L) {
                 formatTime(createdAtMillis)
             } else {
@@ -375,12 +413,86 @@ internal fun parseAndSortUserPosts(
                     taggedFriends = taggedFriends,
                     createdAtMillis = createdAtMillis,
                     compactTimeLabel = compactTime,
+                    authorId = authorId,
+                    authorDisplayName = authorDisplayName,
+                    authorUsername = authorUsername,
+                    authorPhotoUrl = authorPhotoUrl,
+                    likesCount = likesCount,
+                    likedByIds = likedByIds,
+                    commentsCount = commentsCount,
+                    sharesCount = sharesCount,
                 ),
             )
         }
         .sortedByDescending { it.createdAtMillis }
         .map { it.post }
 }
+
+/**
+ * Menimpa identitas pembuat asli & teman yang ditandai pada [post] dengan profil live terkini
+ * dari [liveProfiles] (tanpa menimpa field yang kosong/blank).
+ */
+fun hydrateUserPostWithLiveProfiles(
+    post: UserPost,
+    liveProfiles: Map<String, LiveAuthorProfile>,
+): UserPost {
+    if (liveProfiles.isEmpty()) return post
+
+    val authorLive = post.authorId.trim().takeIf { it.isNotEmpty() }?.let { liveProfiles[it] }
+    val liveDisplayName = authorLive?.displayName?.trim()?.takeIf { it.isNotEmpty() }
+    val liveUsername = authorLive?.username?.trim()?.takeIf { it.isNotEmpty() }
+    val livePhotoUrl = authorLive?.photoUrl?.trim()?.takeIf { it.isNotEmpty() }
+
+    val updatedTaggedFriends = if (post.taggedFriends.isNotEmpty()) {
+        post.taggedFriends.map { friend ->
+            val friendLive = friend.uid.trim().takeIf { it.isNotEmpty() }?.let { liveProfiles[it] }
+            if (friendLive == null) {
+                friend
+            } else {
+                val nextDisplayName = friendLive.displayName.trim().ifEmpty { friend.displayName }
+                val nextUsername = friendLive.username.trim().ifEmpty { friend.username }
+                val nextPhotoUrl = friendLive.photoUrl.trim().takeIf { it.isNotEmpty() } ?: friend.photoUrl
+                friend.copy(
+                    displayName = nextDisplayName,
+                    username = nextUsername,
+                    photoUrl = nextPhotoUrl,
+                )
+            }
+        }
+    } else {
+        post.taggedFriends
+    }
+
+    val taggedNamesChanged = post.taggedFriends.zip(updatedTaggedFriends).any { (old, updated) ->
+        old.displayName != updated.displayName
+    }
+    val updatedTaggedNames = if (taggedNamesChanged) {
+        if (post.taggedNames.size == updatedTaggedFriends.size || post.taggedNames.isEmpty()) {
+            updatedTaggedFriends.map { it.displayName }
+        } else {
+            val renamedByOld = post.taggedFriends.zip(updatedTaggedFriends)
+                .filter { (old, updated) -> old.displayName != updated.displayName }
+                .associate { (old, updated) -> old.displayName to updated.displayName }
+            post.taggedNames.map { renamedByOld[it] ?: it }
+        }
+    } else {
+        post.taggedNames
+    }
+
+    return post.copy(
+        authorDisplayName = liveDisplayName ?: post.authorDisplayName,
+        authorUsername = liveUsername ?: post.authorUsername,
+        authorPhotoUrl = livePhotoUrl ?: post.authorPhotoUrl,
+        taggedFriends = updatedTaggedFriends,
+        taggedNames = updatedTaggedNames,
+    )
+}
+
+/**
+ * Menyaring hanya postingan yang memiliki URL gambar valid untuk Tab 1 — Foto (Grid) ala Instagram.
+ */
+fun filterPhotoGridPosts(posts: List<UserPost>): List<UserPost> =
+    posts.filter { !it.imageUrl.isNullOrBlank() }
 
 internal fun List<DocumentSnapshot>.toSortedUserPosts(
     language: AppLanguage = AppLanguageHolder.currentLanguage,

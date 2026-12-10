@@ -264,6 +264,11 @@ data class AuthStrings(
     val resetEmailSentMessageTemplate: String,
     val errorTooManyRequests: String,
     val errorResetPasswordFailedGeneric: String,
+
+    // Auth Modern Polish (Fase 3.1)
+    val orDivider: String,
+    val continueWithGoogle: String,
+    val authBackDesc: String,
 ) {
     fun resetEmailSentMessage(email: String): String =
         String.format(Locale.ROOT, resetEmailSentMessageTemplate, email)
@@ -352,6 +357,10 @@ val AuthStringsId = AuthStrings(
     resetEmailSentMessageTemplate = "Jika email terdaftar, tautan pemulihan kata sandi telah dikirim ke %s. Silakan periksa kotak masuk atau folder spam Anda.",
     errorTooManyRequests = "Terlalu banyak permintaan. Coba lagi nanti.",
     errorResetPasswordFailedGeneric = "Gagal mengirim email pemulihan. Periksa kembali email Anda.",
+
+    orDivider = "atau",
+    continueWithGoogle = "Lanjutkan dengan Google",
+    authBackDesc = "Kembali",
 )
 
 val AuthStringsEn = AuthStrings(
@@ -434,6 +443,10 @@ val AuthStringsEn = AuthStrings(
     resetEmailSentMessageTemplate = "If this email is registered, a password reset link has been sent to %s. Please check your inbox or spam folder.",
     errorTooManyRequests = "Too many requests. Please try again later.",
     errorResetPasswordFailedGeneric = "Failed to send recovery email. Please double-check your email.",
+
+    orDivider = "or",
+    continueWithGoogle = "Continue with Google",
+    authBackDesc = "Back",
 )
 
 val AppStrings.auth: AuthStrings
