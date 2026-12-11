@@ -3,6 +3,8 @@ package com.example.olahragakuy.pages.business
 import com.example.olahragakuy.pages.venuefinder.DefaultUsuCoordinate
 import com.example.olahragakuy.pages.venuefinder.GeoCoordinate
 import com.example.olahragakuy.pages.venuefinder.VenueSportFilter
+import com.example.olahragakuy.ui.i18n.AppLanguage
+import com.example.olahragakuy.ui.i18n.AppStringsProvider
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.GeoPoint
 import java.time.ZoneId
@@ -1398,5 +1400,119 @@ class BusinessAccountLogicTest {
         assertEquals("Moderator Utama", reject["reviewedByName"])
         assertEquals("Mohon lampirkan foto plang yang jelas.", reject["rejectionReason"])
         assertEquals(FieldValue.serverTimestamp(), reject["updatedAt"])
+    }
+
+    // -------------------------------------------------------------------------
+    // Fase 3.6: Filter & Perhitungan Status AdminBusinessNameModerationScreen
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun filterBusinessNameRequests_filtersByStatusCountsAndCaseInsensitiveQuery() {
+        val sample = listOf(
+            BusinessNameChangeRequest(
+                id = "req_pending_1",
+                userId = "u1",
+                userDisplayName = "Budi Santoso",
+                currentBusinessName = "BolaKuy Sport Club",
+                requestedBusinessName = "BolaKuy Arena Medan",
+                reason = "Rebranding resmi",
+                status = BusinessNameRequestStatus.PENDING,
+            ),
+            BusinessNameChangeRequest(
+                id = "req_pending_2",
+                userId = "u2",
+                userDisplayName = "Siti Rahmawati",
+                currentBusinessName = "Shuttle Hall USU",
+                requestedBusinessName = "Medan Shuttle Center",
+                reason = "",
+                status = BusinessNameRequestStatus.PENDING,
+            ),
+            BusinessNameChangeRequest(
+                id = "req_approved_1",
+                userId = "u3",
+                userDisplayName = "Andi Pratama",
+                currentBusinessName = "FitZone Studio",
+                requestedBusinessName = "FitZone Wellness Hub",
+                reason = "Penyesuaian nama usaha",
+                status = BusinessNameRequestStatus.APPROVED,
+                reviewedByName = "Admin Utama",
+            ),
+            BusinessNameChangeRequest(
+                id = "req_rejected_1",
+                userId = "u4",
+                userDisplayName = "Rina Wijaya",
+                currentBusinessName = "Court 88",
+                requestedBusinessName = "Promo Gratis 100%",
+                reason = "Promosi",
+                rejectionReason = "Mengandung kalimat promosi",
+                status = BusinessNameRequestStatus.REJECTED,
+                reviewedByName = "Admin Kedua",
+            ),
+        )
+
+        val counts = countBusinessNameRequestsByStatus(sample)
+        assertEquals(4, counts.all)
+        assertEquals(2, counts.pending)
+        assertEquals(1, counts.approved)
+        assertEquals(1, counts.rejected)
+        assertEquals(4, counts.forFilter(BusinessNameFilterStatus.ALL))
+        assertEquals(2, counts.forFilter(BusinessNameFilterStatus.PENDING))
+        assertEquals(1, counts.forFilter(BusinessNameFilterStatus.APPROVED))
+        assertEquals(1, counts.forFilter(BusinessNameFilterStatus.REJECTED))
+
+        // Default statusFilter harus PENDING
+        val defaultPending = filterBusinessNameRequests(sample)
+        assertEquals(listOf("req_pending_1", "req_pending_2"), defaultPending.map { it.id })
+
+        // Filter ALL / APPROVED / REJECTED
+        assertEquals(4, filterBusinessNameRequests(sample, BusinessNameFilterStatus.ALL).size)
+        assertEquals(
+            listOf("req_approved_1"),
+            filterBusinessNameRequests(sample, BusinessNameFilterStatus.APPROVED).map { it.id },
+        )
+        assertEquals(
+            listOf("req_rejected_1"),
+            filterBusinessNameRequests(sample, BusinessNameFilterStatus.REJECTED).map { it.id },
+        )
+
+        // Pencarian case-insensitive: nama lama, nama baru, pemohon, alasan/catatan
+        assertEquals(
+            listOf("req_pending_1"),
+            filterBusinessNameRequests(sample, BusinessNameFilterStatus.PENDING, "  sport club ").map { it.id },
+        )
+        assertEquals(
+            listOf("req_pending_2"),
+            filterBusinessNameRequests(sample, BusinessNameFilterStatus.PENDING, "SHUTTLE CENTER").map { it.id },
+        )
+        assertEquals(
+            listOf("req_approved_1"),
+            filterBusinessNameRequests(sample, BusinessNameFilterStatus.ALL, "andi pratama").map { it.id },
+        )
+        assertEquals(
+            listOf("req_rejected_1"),
+            filterBusinessNameRequests(sample, BusinessNameFilterStatus.ALL, "kalimat promosi").map { it.id },
+        )
+
+        // Whitespace query mengembalikan semua item pada status aktif
+        assertEquals(
+            listOf("req_pending_1", "req_pending_2"),
+            filterBusinessNameRequests(sample, BusinessNameFilterStatus.PENDING, "   ").map { it.id },
+        )
+
+        // Query tanpa kecocokan mengembalikan list kosong
+        assertTrue(
+            filterBusinessNameRequests(sample, BusinessNameFilterStatus.ALL, "tidak-ada-xyz").isEmpty(),
+        )
+
+        // Label filter dwibahasa ID <-> EN
+        val idStrings = AppStringsProvider.get(AppLanguage.ID)
+        val enStrings = AppStringsProvider.get(AppLanguage.EN)
+        BusinessNameFilterStatus.entries.forEach { filter ->
+            val idLabel = filter.localizedLabel(idStrings)
+            val enLabel = filter.localizedLabel(enStrings)
+            assertTrue(idLabel.isNotBlank())
+            assertTrue(enLabel.isNotBlank())
+            assertNotEquals(idLabel, enLabel)
+        }
     }
 }

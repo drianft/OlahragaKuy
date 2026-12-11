@@ -1,6 +1,7 @@
 package com.example.olahragakuy.pages.profile.admin
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -118,5 +119,79 @@ class AdminDashboardReportFilterTest {
             filter = AdminReportFilterState(onlyLastHour = true),
         )
         assertEquals(listOf("1"), combined.map { it.id })
+    }
+
+    @Test
+    fun adminReportItemDefaultsImageUrlsToEmptyAndPreservesMultiPhotoList() {
+        assertTrue(reports.first().imageUrls.isEmpty())
+
+        val multiPhotoReport = reports.first().copy(
+            thumbnailUrl = "https://example.com/photo1.jpg",
+            imageUrls = listOf(
+                "https://example.com/photo1.jpg",
+                "https://example.com/photo2.jpg",
+            ),
+        )
+        val filtered = filterAdminReports(
+            reports = listOf(multiPhotoReport),
+            query = "bibi",
+            filter = AdminReportFilterState(),
+        )
+        assertEquals(1, filtered.size)
+        assertEquals(2, filtered.first().imageUrls.size)
+    }
+
+    @Test
+    fun activeFilterHelpers_defaultStateHasZeroActiveCriteriaAndHidesTypeChips() {
+        val defaultState = AdminReportFilterState()
+        assertFalse(isSpecificReportTypeFilterActive(defaultState))
+        assertEquals(0, countActiveReportFilterCriteria(defaultState))
+    }
+
+    @Test
+    fun activeFilterHelpers_countSpecificTypesCategoriesAndLastHourAccurately() {
+        val oneType = AdminReportFilterState(selectedTypes = setOf(AdminReportType.POST))
+        assertTrue(isSpecificReportTypeFilterActive(oneType))
+        assertEquals(1, countActiveReportFilterCriteria(oneType))
+
+        val threeTypes = AdminReportFilterState(
+            selectedTypes = setOf(
+                AdminReportType.POST,
+                AdminReportType.COMMENT,
+                AdminReportType.LOCATION,
+            ),
+        )
+        assertTrue(isSpecificReportTypeFilterActive(threeTypes))
+        assertEquals(1, countActiveReportFilterCriteria(threeTypes))
+
+        val combined = AdminReportFilterState(
+            selectedTypes = setOf(AdminReportType.POST, AdminReportType.COMMENT),
+            selectedCategories = setOf("Aktivitas ilegal"),
+            onlyLastHour = true,
+        )
+        assertTrue(isSpecificReportTypeFilterActive(combined))
+        assertEquals(3, countActiveReportFilterCriteria(combined))
+
+        val onlyCategoryAndLastHour = AdminReportFilterState(
+            selectedCategories = setOf("Aktivitas ilegal"),
+            onlyLastHour = true,
+        )
+        assertFalse(isSpecificReportTypeFilterActive(onlyCategoryAndLastHour))
+        assertEquals(2, countActiveReportFilterCriteria(onlyCategoryAndLastHour))
+    }
+
+    @Test
+    fun removeSpecificReportTypeFilter_restoresAllTypesWhenRemovingLastActiveType() {
+        val twoTypes = AdminReportFilterState(
+            selectedTypes = setOf(AdminReportType.POST, AdminReportType.COMMENT),
+        )
+        val afterFirstRemove = removeSpecificReportTypeFilter(twoTypes, AdminReportType.POST)
+        assertEquals(setOf(AdminReportType.COMMENT), afterFirstRemove.selectedTypes)
+        assertTrue(isSpecificReportTypeFilterActive(afterFirstRemove))
+
+        val afterLastRemove = removeSpecificReportTypeFilter(afterFirstRemove, AdminReportType.COMMENT)
+        assertEquals(AdminReportType.entries.toSet(), afterLastRemove.selectedTypes)
+        assertFalse(isSpecificReportTypeFilterActive(afterLastRemove))
+        assertEquals(0, countActiveReportFilterCriteria(afterLastRemove))
     }
 }

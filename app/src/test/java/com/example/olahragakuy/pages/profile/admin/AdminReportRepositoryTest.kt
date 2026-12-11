@@ -510,5 +510,102 @@ class AdminReportRepositoryTest {
         )
         assertNotNull(history)
         assertEquals("https://example.com/first.jpg", history!!.report.thumbnailUrl)
+        assertEquals(
+            listOf("https://example.com/first.jpg", "https://example.com/second.jpg"),
+            history.report.imageUrls,
+        )
+    }
+
+    @Test
+    fun resolveNormalizedImageUrlsTrimsDeduplicatesAndFallsBackToThumbnail() {
+        val multi = resolveNormalizedImageUrls(
+            rawImageUrls = listOf(
+                "  https://example.com/1.jpg  ",
+                "",
+                "   ",
+                123,
+                "https://example.com/2.jpg",
+                "https://example.com/1.jpg",
+                " https://example.com/3.jpg ",
+            ),
+            fallbackThumbnailUrl = "https://example.com/thumb.jpg",
+        )
+        assertEquals(
+            listOf(
+                "https://example.com/1.jpg",
+                "https://example.com/2.jpg",
+                "https://example.com/3.jpg",
+            ),
+            multi,
+        )
+
+        val fallbackOnly = resolveNormalizedImageUrls(
+            rawImageUrls = listOf("", "   ", null),
+            fallbackThumbnailUrl = "  https://example.com/thumb.jpg  ",
+        )
+        assertEquals(listOf("https://example.com/thumb.jpg"), fallbackOnly)
+
+        val nullFallback = resolveNormalizedImageUrls(
+            rawImageUrls = null,
+            fallbackThumbnailUrl = "https://example.com/only.jpg",
+        )
+        assertEquals(listOf("https://example.com/only.jpg"), nullFallback)
+
+        val empty = resolveNormalizedImageUrls(
+            rawImageUrls = emptyList<String>(),
+            fallbackThumbnailUrl = "   ",
+        )
+        assertTrue(empty.isEmpty())
+    }
+
+    @Test
+    fun parseAdminReportItemPopulatesImageUrlsWithFallbackToThumbnail() {
+        val fromThumbnail = parseAdminReportItem(
+            id = "rep-thumb",
+            data = mapOf(
+                "type" to "POST",
+                "reportedUsername" to "BibiOlahraga",
+                "reporterUsername" to "PecintaJogging",
+                "thumbnailUrl" to "https://example.com/single.jpg",
+            ),
+        )
+        assertEquals(listOf("https://example.com/single.jpg"), fromThumbnail.imageUrls)
+
+        val fromMultiList = parseAdminReportItem(
+            id = "rep-multi",
+            data = mapOf(
+                "type" to "POST",
+                "reportedUsername" to "BibiOlahraga",
+                "reporterUsername" to "PecintaJogging",
+                "thumbnailUrl" to "https://example.com/1.jpg",
+                "imageUrls" to listOf(" https://example.com/1.jpg ", "https://example.com/2.jpg"),
+            ),
+        )
+        assertEquals(
+            listOf("https://example.com/1.jpg", "https://example.com/2.jpg"),
+            fromMultiList.imageUrls,
+        )
+    }
+
+    @Test
+    fun parseAdminActionHistoryItemExtractsLegacySingleBackupImageUrlIntoImageUrls() {
+        val history = parseAdminActionHistoryItem(
+            id = "hist-legacy-img",
+            data = mapOf(
+                "type" to "POST",
+                "status" to REPORT_STATUS_RESOLVED_DELETED,
+                "reportedUserId" to "uid-bibi",
+                "reportedUsername" to "BibiOlahraga",
+                "reporterUsername" to "PecintaJogging",
+                "reportCategory" to "Aktivitas ilegal",
+                "deletedPostBackup" to mapOf(
+                    "authorId" to "uid-bibi",
+                    "imageUrl" to "  https://example.com/legacy.jpg  ",
+                ),
+            ),
+        )
+        assertNotNull(history)
+        assertEquals("https://example.com/legacy.jpg", history!!.report.thumbnailUrl)
+        assertEquals(listOf("https://example.com/legacy.jpg"), history.report.imageUrls)
     }
 }

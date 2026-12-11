@@ -3,10 +3,7 @@ package com.example.olahragakuy.pages.business
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,19 +13,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FactCheck
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AddLocationAlt
 import androidx.compose.material.icons.rounded.EditLocationAlt
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,10 +37,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
@@ -60,29 +50,28 @@ import com.example.olahragakuy.pages.venuefinder.observeAllActiveVenuesForAdmin
 import com.example.olahragakuy.pages.venuefinder.observeAllVenueHistoriesForAdmin
 import com.example.olahragakuy.pages.venuefinder.observePendingVenueClaims
 import com.example.olahragakuy.pages.venuefinder.observePendingVenueRequests
+import com.example.olahragakuy.ui.components.AdminBadgeTone
+import com.example.olahragakuy.ui.components.AdminDangerAccent
+import com.example.olahragakuy.ui.components.AdminDangerContent
+import com.example.olahragakuy.ui.components.AdminSuiteMenuRow
+import com.example.olahragakuy.ui.components.AdminSuiteSectionDivider
+import com.example.olahragakuy.ui.components.AdminSurfaceTonal
 import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.components.LocalKuyRefresh
 import com.example.olahragakuy.ui.components.addRefreshableSnapshotListener
 import com.example.olahragakuy.ui.i18n.AppLanguage
 import com.example.olahragakuy.ui.i18n.AppLanguageHolder
 import com.example.olahragakuy.ui.i18n.AppStringsProvider
-import com.example.olahragakuy.ui.i18n.LocalAppLanguage
 import com.example.olahragakuy.ui.i18n.LocalAppStrings
 import com.example.olahragakuy.ui.i18n.business
+import com.example.olahragakuy.ui.i18n.businessVenueUi
 import com.example.olahragakuy.ui.i18n.common
-import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.HomeText
-import com.example.olahragakuy.ui.theme.KuyError
-import com.example.olahragakuy.ui.theme.KuyText
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 import com.example.olahragakuy.ui.theme.Poppins
 import com.google.firebase.firestore.FirebaseFirestore
-
-private val HubCardStart = Color(0xFF244872)
-private val HubCardEnd = Color(0xFF142B45)
-private val AdminPendingBadgeRed = Color(0xFFEF4444)
 
 /** Sub-layar internal di dalam hub `Venue Settings` / `Kelola Venue` agar navigasi cukup 1 route. */
 enum class BusinessSettingsSubScreen {
@@ -692,285 +681,151 @@ private fun BusinessVenueSettingsHubContent(
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalAppStrings.current
-    val language = LocalAppLanguage.current
-    Column(
+    val businessStrings = strings.business
+    val venueUiStrings = strings.businessVenueUi
+
+    Scaffold(
         modifier = modifier
             .fillMaxSize()
-            .background(HomeNavy)
             .navigationBarsPadding(),
-    ) {
-        KuySubScreenTopBar(
-            title = if (isAdmin) {
-                strings.business.manageLocationsTitle
-            } else {
-                strings.business.venueSettingsTitle
-            },
-            onBackClick = onBack,
-            containerColor = HomeNavy,
-            showDivider = true,
-            actions = {
-                if (isLoading) {
-                    CircularProgressIndicator(
-                        color = HomeOrange,
-                        strokeWidth = 2.2.dp,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            },
-        )
-
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
-        ) {
-            Spacer(Modifier.height(16.dp))
-
-            Text(
-                text = if (isAdmin) {
-                    if (language == AppLanguage.EN) {
-                        "Manage all active sports venues, review submissions, and track moderation history"
-                    } else {
-                        "Kelola seluruh lokasi olahraga aktif, tinjau pengajuan, dan pantau riwayat moderasi"
-                    }
+        containerColor = HomeNavy,
+        topBar = {
+            KuySubScreenTopBar(
+                title = if (isAdmin) {
+                    businessStrings.manageLocationsTitle
                 } else {
-                    if (language == AppLanguage.EN) {
-                        "Manage your business sports venues on the OlahragaKuy map"
-                    } else {
-                        "Kelola lokasi olahraga bisnis Anda di peta OlahragaKuy"
-                    }
+                    businessStrings.venueSettingsTitle
                 },
-                color = HomeText.copy(alpha = 0.78f),
-                fontFamily = Poppins,
-                fontSize = 13.5.sp,
-            )
-
-        if (!errorMessage.isNullOrBlank()) {
-            Spacer(Modifier.height(14.dp))
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = KuyError.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, KuyError.copy(alpha = 0.6f)),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = errorMessage,
-                        color = KuyError,
-                        fontFamily = Poppins,
-                        fontSize = 12.sp,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = onRetry) {
-                        Text(
-                            text = strings.common.retry,
+                onBackClick = onBack,
+                containerColor = HomeNavy,
+                showDivider = true,
+                actions = {
+                    if (isLoading) {
+                        CircularProgressIndicator(
                             color = HomeOrange,
-                            fontFamily = Poppins,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp,
+                            strokeWidth = 2.2.dp,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(24.dp))
-
-        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            if (isAdmin) {
-                VenueSettingsMenuCard(
-                    icon = Icons.Rounded.EditLocationAlt,
-                    title = strings.business.hubManageAndAddVenuesTitle,
-                    subtitle = if (language == AppLanguage.EN) {
-                        "Manage all active venues on the map and publish new venues right away."
-                    } else {
-                        "Kelola seluruh lokasi aktif di peta & tambah lokasi baru langsung aktif."
-                    },
-                    badgeCount = null,
-                    accentColor = HomeOrange,
-                    onClick = onOpenManagedLocations,
-                )
-
-                VenueSettingsMenuCard(
-                    icon = Icons.AutoMirrored.Rounded.FactCheck,
-                    title = strings.business.hubAdminRequestsTitle,
-                    subtitle = if (language == AppLanguage.EN) {
-                        "Review, approve, or reject venue and claim requests from business accounts."
-                    } else {
-                        "Tinjau, setujui (ACC), atau tolak pengajuan lokasi dari akun bisnis."
-                    },
-                    badgeCount = pendingModerationCount.takeIf { it > 0 },
-                    accentColor = HomeOrange,
-                    activeBadgeColor = AdminPendingBadgeRed,
-                    onClick = onOpenSubmissions,
-                )
-
-                VenueSettingsMenuCard(
-                    icon = Icons.Rounded.History,
-                    title = strings.business.hubModerationHistoryTitle,
-                    subtitle = if (language == AppLanguage.EN) {
-                        "Complete log of moderation actions, approvals, and venue updates."
-                    } else {
-                        "Riwayat seluruh aktivitas moderasi, persetujuan, dan CRUD lokasi."
-                    },
-                    badgeCount = null,
-                    accentColor = Color.White,
-                    onClick = onOpenHistory,
-                )
-            } else {
-                VenueSettingsMenuCard(
-                    icon = Icons.Rounded.EditLocationAlt,
-                    title = strings.business.hubManageVenuesTitle,
-                    subtitle = if (language == AppLanguage.EN) {
-                        "View, edit, or deactivate venues currently active on the map."
-                    } else {
-                        "Lihat, ubah, atau nonaktifkan lokasi yang sudah aktif di peta."
-                    },
-                    badgeCount = null,
-                    accentColor = HomeOrange,
-                    onClick = onOpenManagedLocations,
-                )
-
-                VenueSettingsMenuCard(
-                    icon = Icons.Rounded.AddLocationAlt,
-                    title = strings.business.hubSubmissionsTitle,
-                    subtitle = if (language == AppLanguage.EN) {
-                        "Submit new sports venues or track Admin approval status."
-                    } else {
-                        "Ajukan lokasi olahraga baru atau pantau status persetujuan Admin."
-                    },
-                    badgeCount = submissionCount.takeIf { it > 0 },
-                    accentColor = HomeOrange,
-                    onClick = onOpenSubmissions,
-                )
-
-                VenueSettingsMenuCard(
-                    icon = Icons.Rounded.History,
-                    title = strings.business.hubSubmissionHistoryTitle,
-                    subtitle = if (language == AppLanguage.EN) {
-                        "Chronological record of all submissions, approvals, and updates."
-                    } else {
-                        "Catatan kronologis seluruh pengajuan, persetujuan, dan perubahan."
-                    },
-                    badgeCount = null,
-                    accentColor = Color.White,
-                    onClick = onOpenHistory,
-                )
-            }
-        }
-
-            Spacer(Modifier.height(28.dp))
-        }
-    }
-}
-
-@Composable
-private fun VenueSettingsMenuCard(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    badgeCount: Int? = null,
-    accentColor: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    activeBadgeColor: Color = HomeOrange,
-) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(HubCardStart, HubCardEnd),
-                ),
+                },
             )
-            .border(1.2.dp, HomeBlue, RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 22.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+        },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(HomeNavy)
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState()),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(54.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(accentColor.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = title,
-                    tint = accentColor,
-                    modifier = Modifier.size(30.dp),
-                )
-            }
-
-            Spacer(Modifier.width(16.dp))
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+            if (!errorMessage.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = AdminSurfaceTonal,
+                    border = BorderStroke(1.dp, AdminDangerAccent.copy(alpha = 0.44f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                 ) {
-                    Text(
-                        text = title,
-                        color = Color.White,
-                        fontFamily = Poppins,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp,
-                    )
-                    if (badgeCount != null && badgeCount > 0) {
-                        Surface(
-                            shape = CircleShape,
-                            color = activeBadgeColor,
-                        ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = errorMessage,
+                            color = AdminDangerContent,
+                            fontFamily = Poppins,
+                            fontSize = 12.5.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = onRetry) {
                             Text(
-                                text = if (badgeCount > 99) "99+" else badgeCount.toString(),
-                                color = Color.White,
+                                text = strings.common.retry,
+                                color = HomeOrange,
                                 fontFamily = Poppins,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.5.sp,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.5.sp,
                             )
                         }
                     }
                 }
-
-                Text(
-                    text = subtitle,
-                    color = KuyText.copy(alpha = 0.78f),
-                    fontFamily = Poppins,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                )
             }
 
-            Spacer(Modifier.width(8.dp))
+            if (isAdmin) {
+                AdminSuiteMenuRow(
+                    icon = Icons.Rounded.EditLocationAlt,
+                    title = businessStrings.hubManageAndAddVenuesTitle,
+                    subtitle = venueUiStrings.hubManageAndAddVenuesSubtitle,
+                    iconTint = HomeOrange,
+                    onClick = onOpenManagedLocations,
+                )
+                AdminSuiteSectionDivider()
 
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = HomeOrange,
-                modifier = Modifier.size(26.dp),
-            )
+                AdminSuiteMenuRow(
+                    icon = Icons.AutoMirrored.Rounded.FactCheck,
+                    title = businessStrings.hubAdminRequestsTitle,
+                    subtitle = venueUiStrings.hubAdminRequestsSubtitle,
+                    badgeCount = pendingModerationCount,
+                    badgeTone = AdminBadgeTone.REJECTED_DANGER,
+                    iconTint = HomeOrange,
+                    onClick = onOpenSubmissions,
+                )
+                AdminSuiteSectionDivider()
+
+                AdminSuiteMenuRow(
+                    icon = Icons.Rounded.History,
+                    title = businessStrings.hubModerationHistoryTitle,
+                    subtitle = venueUiStrings.hubModerationHistorySubtitle,
+                    iconTint = HomeText,
+                    onClick = onOpenHistory,
+                )
+                AdminSuiteSectionDivider()
+            } else {
+                AdminSuiteMenuRow(
+                    icon = Icons.Rounded.EditLocationAlt,
+                    title = businessStrings.hubManageVenuesTitle,
+                    subtitle = venueUiStrings.hubManageVenuesSubtitle,
+                    iconTint = HomeOrange,
+                    onClick = onOpenManagedLocations,
+                )
+                AdminSuiteSectionDivider()
+
+                AdminSuiteMenuRow(
+                    icon = Icons.Rounded.AddLocationAlt,
+                    title = businessStrings.hubSubmissionsTitle,
+                    subtitle = venueUiStrings.hubSubmissionsSubtitle,
+                    badgeCount = submissionCount,
+                    badgeTone = AdminBadgeTone.PENDING_WARNING,
+                    iconTint = HomeOrange,
+                    onClick = onOpenSubmissions,
+                )
+                AdminSuiteSectionDivider()
+
+                AdminSuiteMenuRow(
+                    icon = Icons.Rounded.History,
+                    title = businessStrings.hubSubmissionHistoryTitle,
+                    subtitle = venueUiStrings.hubSubmissionHistorySubtitle,
+                    iconTint = HomeText,
+                    onClick = onOpenHistory,
+                )
+                AdminSuiteSectionDivider()
+            }
+
+            Spacer(Modifier.height(24.dp))
         }
     }
 }
 
-@Preview(name = "Venue Settings Hub - Business (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(
+    name = "Venue Settings Hub - Business (ID)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
 @Composable
 private fun BusinessVenueSettingsScreenPreview() {
     OlahragaKuyTheme(language = AppLanguage.ID) {
@@ -983,7 +838,13 @@ private fun BusinessVenueSettingsScreenPreview() {
     }
 }
 
-@Preview(name = "Venue Settings Hub - Business (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(
+    name = "Venue Settings Hub - Business (EN)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
 @Composable
 private fun BusinessVenueSettingsScreenEnPreview() {
     OlahragaKuyTheme(language = AppLanguage.EN) {
@@ -996,7 +857,13 @@ private fun BusinessVenueSettingsScreenEnPreview() {
     }
 }
 
-@Preview(name = "Kelola Lokasi Hub - Admin (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(
+    name = "Kelola Lokasi Hub - Admin (ID)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
 @Composable
 private fun BusinessVenueSettingsAdminPreview() {
     OlahragaKuyTheme(language = AppLanguage.ID) {
@@ -1013,7 +880,13 @@ private fun BusinessVenueSettingsAdminPreview() {
     }
 }
 
-@Preview(name = "Manage Venues Hub - Admin (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(
+    name = "Manage Venues Hub - Admin (EN)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
 @Composable
 private fun BusinessVenueSettingsAdminEnPreview() {
     OlahragaKuyTheme(language = AppLanguage.EN) {

@@ -956,4 +956,65 @@ class AppLocalizationTest {
             )
         }
     }
+
+    // =========================================================================
+    // 10. Fase 3.6: Admin Suite (BusinessClaimModerationStrings - ID ↔ EN)
+    // =========================================================================
+
+    @Test
+    fun phase36_adminBusinessNameModerationKeys_nonBlankAndDistinctBetweenIdAndEn() {
+        val id = AppStringsProvider.get(AppLanguage.ID).businessClaimModeration
+        val en = AppStringsProvider.get(AppLanguage.EN).businessClaimModeration
+
+        val pairs: List<Pair<String, Pair<String, String>>> = listOf(
+            "adminBusinessNameSearchPlaceholder" to (id.adminBusinessNameSearchPlaceholder to en.adminBusinessNameSearchPlaceholder),
+            "adminBusinessNameFilteredEmptyTitle" to (id.adminBusinessNameFilteredEmptyTitle to en.adminBusinessNameFilteredEmptyTitle),
+            "adminBusinessNameFilteredEmptyBody" to (id.adminBusinessNameFilteredEmptyBody to en.adminBusinessNameFilteredEmptyBody),
+            "adminBusinessNameDetailTitle" to (id.adminBusinessNameDetailTitle to en.adminBusinessNameDetailTitle),
+            "adminBusinessNameReviewedByTemplate" to (id.adminBusinessNameReviewedByTemplate to en.adminBusinessNameReviewedByTemplate),
+        )
+
+        assertEquals(5, pairs.size)
+        pairs.forEach { (keyName, pair) ->
+            val (idVal, enVal) = pair
+            assertTrue("Key ID '$keyName' tidak boleh kosong", idVal.isNotBlank())
+            assertTrue("Key EN '$keyName' tidak boleh kosong", enVal.isNotBlank())
+            assertNotEquals("Key '$keyName' harus berbeda antara ID dan EN", idVal, enVal)
+        }
+
+        val reviewedId = id.formatAdminBusinessNameReviewedBy("Admin OlahragaKuy")
+        val reviewedEn = en.formatAdminBusinessNameReviewedBy("Admin OlahragaKuy")
+        assertEquals("Ditinjau oleh Admin OlahragaKuy", reviewedId)
+        assertEquals("Reviewed by Admin OlahragaKuy", reviewedEn)
+        assertFalse(reviewedId.contains("%s"))
+        assertFalse(reviewedEn.contains("%s"))
+    }
+
+    // =========================================================================
+    // 11. Fase 3.7: Venue Management Minimalis & Top Bar Pill (ID ↔ EN)
+    // =========================================================================
+
+    @Test
+    fun phase37_businessVenueUiMinimalKeys_nonBlankAndDistinctBetweenIdAndEn() {
+        val id = AppStringsProvider.get(AppLanguage.ID).businessVenueUi
+        val en = AppStringsProvider.get(AppLanguage.EN).businessVenueUi
+
+        val pairs: List<Pair<String, Pair<String, String>>> = listOf(
+            "addLocationShortButton" to (id.addLocationShortButton to en.addLocationShortButton),
+            "hubManageAndAddVenuesSubtitle" to (id.hubManageAndAddVenuesSubtitle to en.hubManageAndAddVenuesSubtitle),
+            "hubAdminRequestsSubtitle" to (id.hubAdminRequestsSubtitle to en.hubAdminRequestsSubtitle),
+            "hubModerationHistorySubtitle" to (id.hubModerationHistorySubtitle to en.hubModerationHistorySubtitle),
+            "hubManageVenuesSubtitle" to (id.hubManageVenuesSubtitle to en.hubManageVenuesSubtitle),
+            "hubSubmissionsSubtitle" to (id.hubSubmissionsSubtitle to en.hubSubmissionsSubtitle),
+            "hubSubmissionHistorySubtitle" to (id.hubSubmissionHistorySubtitle to en.hubSubmissionHistorySubtitle),
+        )
+
+        assertEquals(7, pairs.size)
+        pairs.forEach { (keyName, pair) ->
+            val (idVal, enVal) = pair
+            assertTrue("Key ID '$keyName' tidak boleh kosong", idVal.isNotBlank())
+            assertTrue("Key EN '$keyName' tidak boleh kosong", enVal.isNotBlank())
+            assertNotEquals("Key '$keyName' harus berbeda antara ID dan EN", idVal, enVal)
+        }
+    }
 }

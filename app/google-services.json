@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "404054610431-of63gogbblvnthcedrli3pi01r0j8v1u.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.olahragakuy",
+            "certificate_hash": "9796665ed56661a26db7bfb493842a22cca4b7f6"
+          }
+        },
+        {
           "client_id": "404054610431-uhndtql4dv25rl5oe0pdjk8eenerou8h.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {

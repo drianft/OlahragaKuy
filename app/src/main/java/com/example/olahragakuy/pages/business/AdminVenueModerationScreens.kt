@@ -18,10 +18,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -30,16 +30,14 @@ import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.PersonOutline
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,9 +54,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -72,6 +70,24 @@ import com.example.olahragakuy.pages.venuefinder.approveVenueLocationRequest
 import com.example.olahragakuy.pages.venuefinder.declineVenueLocationRequest
 import com.example.olahragakuy.pages.venuefinder.localizedOperatingHoursLabel
 import com.example.olahragakuy.pages.venuefinder.localizedVenueCategoryLabel
+import com.example.olahragakuy.ui.components.AdminBadgeTone
+import com.example.olahragakuy.ui.components.AdminDangerAccent
+import com.example.olahragakuy.ui.components.AdminDangerContent
+import com.example.olahragakuy.ui.components.AdminDialogSurface
+import com.example.olahragakuy.ui.components.AdminInfoAccent
+import com.example.olahragakuy.ui.components.AdminInfoContent
+import com.example.olahragakuy.ui.components.AdminMutedText
+import com.example.olahragakuy.ui.components.AdminSubtleBorder
+import com.example.olahragakuy.ui.components.AdminSuiteBadgePill
+import com.example.olahragakuy.ui.components.AdminSuiteChevron
+import com.example.olahragakuy.ui.components.AdminSuiteEmptyState
+import com.example.olahragakuy.ui.components.AdminSuiteErrorState
+import com.example.olahragakuy.ui.components.AdminSuiteFeedbackBanner
+import com.example.olahragakuy.ui.components.AdminSuiteLoadingState
+import com.example.olahragakuy.ui.components.AdminSuiteSectionDivider
+import com.example.olahragakuy.ui.components.AdminSuiteTabItem
+import com.example.olahragakuy.ui.components.AdminSuiteUnderlineTabs
+import com.example.olahragakuy.ui.components.AdminSurfaceTonal
 import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.i18n.AppLanguage
 import com.example.olahragakuy.ui.i18n.AppLanguageHolder
@@ -82,28 +98,14 @@ import com.example.olahragakuy.ui.i18n.business
 import com.example.olahragakuy.ui.i18n.businessClaimModeration
 import com.example.olahragakuy.ui.i18n.businessVenueUi
 import com.example.olahragakuy.ui.i18n.common
-import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.HomeText
-import com.example.olahragakuy.ui.theme.KuyButton
-import com.example.olahragakuy.ui.theme.KuyError
-import com.example.olahragakuy.ui.theme.KuyNavy
-import com.example.olahragakuy.ui.theme.KuyOrange
-import com.example.olahragakuy.ui.theme.KuyText
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 import com.example.olahragakuy.ui.theme.Poppins
 
-private val ModerationCardStart = Color(0xFF1E3B5C)
-private val ModerationCardEnd = Color(0xFF122740)
-private val ModerationPendingAmber = Color(0xFFFBBF24)
-private val ModerationEditBlue = Color(0xFF38BDF8)
-private val ModerationBadgeRed = Color(0xFFEF4444)
-private val ModerationRejectRed = Color(0xFFE53935)
-private val ModerationDialogNavy = Color(0xFF162D48)
-
 /**
- * Layar **`Permintaan Lokasi`** khusus Admin dengan 2 tab simetris:
+ * Layar **`Permintaan Lokasi`** khusus Admin dengan 2 tab underline ala X:
  * 1. **`Lokasi & Edit`** — pengajuan lokasi baru & draft edit venue aktif.
  * 2. **`Klaim Lokasi`** — permintaan klaim kepemilikan venue dari akun bisnis.
  */
@@ -131,228 +133,120 @@ fun AdminVenueModerationListScreen(
     }
     var selectedTab by rememberSaveable { mutableIntStateOf(initialSelectedTab.coerceIn(0, 1)) }
 
-    Column(
+    Scaffold(
         modifier = modifier
             .fillMaxSize()
-            .background(HomeNavy)
             .navigationBarsPadding(),
-    ) {
-        KuySubScreenTopBar(
-            title = businessStrings.hubAdminRequestsTitle,
-            onBackClick = onBack,
-            containerColor = HomeNavy,
-            showDivider = true,
-            actions = {
-                if (totalPendingCount > 0) {
-                    Surface(
-                        shape = CircleShape,
-                        color = ModerationBadgeRed,
-                    ) {
-                        Text(
+        containerColor = HomeNavy,
+        topBar = {
+            KuySubScreenTopBar(
+                title = businessStrings.hubAdminRequestsTitle,
+                onBackClick = onBack,
+                containerColor = HomeNavy,
+                showDivider = false,
+                actions = {
+                    if (totalPendingCount > 0) {
+                        AdminSuiteBadgePill(
                             text = if (totalPendingCount > 99) "99+" else totalPendingCount.toString(),
-                            color = Color.White,
-                            fontFamily = Poppins,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
+                            tone = AdminBadgeTone.REJECTED_DANGER,
                         )
                     }
-                }
-            },
-        )
-
+                },
+            )
+        },
+    ) { innerPadding ->
         Column(
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp),
+                .fillMaxSize()
+                .background(HomeNavy)
+                .padding(innerPadding),
         ) {
-            Spacer(Modifier.height(16.dp))
-
-            Text(
-                text = if (totalPendingCount == 0) {
-                    moderationStrings.adminModerationSubtitleEmpty
-                } else {
-                    moderationStrings.formatAdminModerationPendingCount(totalPendingCount)
-                },
-                color = HomeText.copy(alpha = 0.78f),
-                fontFamily = Poppins,
-                fontSize = 13.sp,
+            AdminSuiteUnderlineTabs(
+                tabs = listOf(
+                    AdminSuiteTabItem(
+                        label = businessStrings.tabVenuesAndEdits,
+                        badgeCount = pendingRequests.size,
+                    ),
+                    AdminSuiteTabItem(
+                        label = businessStrings.tabVenueClaims,
+                        badgeCount = pendingClaims.size,
+                    ),
+                ),
+                selectedIndex = selectedTab,
+                onSelectTab = { selectedTab = it },
             )
 
-        Spacer(Modifier.height(14.dp))
-
-        AdminModerationTwoTabBar(
-            selectedTab = selectedTab,
-            locationRequestCount = pendingRequests.size,
-            claimRequestCount = pendingClaims.size,
-            onSelectTab = { selectedTab = it },
-        )
-
-        Spacer(Modifier.height(16.dp))
-
-        if (selectedTab == 0) {
-            when {
-                isLoading && pendingRequests.isEmpty() -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(color = HomeOrange)
+            if (selectedTab == 0) {
+                when {
+                    isLoading && pendingRequests.isEmpty() -> {
+                        AdminSuiteLoadingState(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                        )
                     }
-                }
 
-                !errorMessage.isNullOrBlank() && pendingRequests.isEmpty() -> {
-                    ModerationErrorState(
-                        message = errorMessage,
-                        onRetry = onRetry,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                    )
-                }
+                    !errorMessage.isNullOrBlank() && pendingRequests.isEmpty() -> {
+                        AdminSuiteErrorState(
+                            title = strings.common.genericError,
+                            message = errorMessage,
+                            retryLabel = strings.common.retry,
+                            onRetry = onRetry,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                        )
+                    }
 
-                pendingRequests.isEmpty() -> {
-                    ModerationEmptyState(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                    )
-                }
+                    pendingRequests.isEmpty() -> {
+                        AdminSuiteEmptyState(
+                            icon = Icons.AutoMirrored.Rounded.FactCheck,
+                            title = moderationStrings.adminModerationEmptyTitle,
+                            body = moderationStrings.adminModerationEmptyBody,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                        )
+                    }
 
-                else -> {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                        contentPadding = PaddingValues(bottom = 24.dp),
-                    ) {
-                        items(
-                            items = pendingRequests,
-                            key = { it.id },
-                        ) { request ->
-                            AdminVenueModerationCard(
-                                request = request,
-                                onClick = { onSelectRequest(request) },
-                            )
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentPadding = PaddingValues(bottom = 24.dp),
+                        ) {
+                            items(
+                                items = pendingRequests,
+                                key = { it.id },
+                            ) { request ->
+                                AdminVenueModerationRow(
+                                    request = request,
+                                    onClick = { onSelectRequest(request) },
+                                )
+                                AdminSuiteSectionDivider()
+                            }
                         }
                     }
                 }
-            }
-        } else {
-            AdminVenueClaimsTabContent(
-                pendingClaims = pendingClaims,
-                onSelectClaim = onSelectClaim,
-                isLoading = isClaimsLoading,
-                errorMessage = claimsErrorMessage,
-                onRetry = onRetryClaims,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-            )
-        }
-        }
-    }
-}
-
-@Composable
-private fun AdminModerationTwoTabBar(
-    selectedTab: Int,
-    locationRequestCount: Int,
-    claimRequestCount: Int,
-    onSelectTab: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val businessStrings = LocalAppStrings.current.business
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = KuyNavy,
-        border = BorderStroke(1.dp, HomeBlue.copy(alpha = 0.65f)),
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            AdminModerationTabPill(
-                title = businessStrings.tabVenuesAndEdits,
-                count = locationRequestCount,
-                selected = selectedTab == 0,
-                onClick = { onSelectTab(0) },
-                modifier = Modifier.weight(1f),
-            )
-            AdminModerationTabPill(
-                title = businessStrings.tabVenueClaims,
-                count = claimRequestCount,
-                selected = selectedTab == 1,
-                onClick = { onSelectTab(1) },
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
-
-@Composable
-private fun AdminModerationTabPill(
-    title: String,
-    count: Int,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        color = if (selected) HomeOrange else Color.Transparent,
-        modifier = modifier.height(42.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Text(
-                text = title,
-                color = if (selected) Color.White else HomeText.copy(alpha = 0.78f),
-                fontFamily = Poppins,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (count > 0) {
-                Spacer(Modifier.width(6.dp))
-                Surface(
-                    shape = CircleShape,
-                    color = if (selected) {
-                        Color.White.copy(alpha = 0.24f)
-                    } else {
-                        ModerationBadgeRed.copy(alpha = 0.85f)
-                    },
-                ) {
-                    Text(
-                        text = if (count > 99) "99+" else count.toString(),
-                        color = Color.White,
-                        fontFamily = Poppins,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                    )
-                }
+            } else {
+                AdminVenueClaimsTabContent(
+                    pendingClaims = pendingClaims,
+                    onSelectClaim = onSelectClaim,
+                    isLoading = isClaimsLoading,
+                    errorMessage = claimsErrorMessage,
+                    onRetry = onRetryClaims,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun AdminVenueModerationCard(
+private fun AdminVenueModerationRow(
     request: VenueLocationRequestUiModel,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -360,90 +254,86 @@ private fun AdminVenueModerationCard(
     val strings = LocalAppStrings.current
     val businessStrings = strings.business
     val moderationStrings = strings.businessClaimModeration
-    Column(
+    val badgeLabel = if (request.isEditRequest) {
+        businessStrings.editRequestBadge
+    } else {
+        businessStrings.statusPending
+    }
+    val badgeTone = if (request.isEditRequest) {
+        AdminBadgeTone.NEUTRAL_INFO
+    } else {
+        AdminBadgeTone.PENDING_WARNING
+    }
+    val metaLine = remember(request.requestedByName, request.operatingHours, strings) {
+        buildList {
+            add(request.requestedByName.ifBlank { businessStrings.businessAccountBadge })
+            if (request.operatingHours.isNotBlank()) {
+                add(localizedOperatingHoursLabel(request.operatingHours, strings))
+            }
+        }.joinToString(" • ")
+    }
+    val secondaryLine = remember(
+        request.isEditRequest,
+        request.originalVenueName,
+        request.name,
+        request.shortDescription,
+        request.description,
+        moderationStrings,
+    ) {
+        if (request.isEditRequest &&
+            request.originalVenueName.isNotBlank() &&
+            !request.originalVenueName.equals(request.name, ignoreCase = true)
+        ) {
+            moderationStrings.formatAdminPreviousNamePrefix(request.originalVenueName)
+        } else {
+            request.shortDescription.ifBlank { request.description }
+        }
+    }
+
+    Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(ModerationCardStart, ModerationCardEnd),
-                ),
-            )
-            .border(1.dp, HomeBlue, RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+        val thumbShape = RoundedCornerShape(12.dp)
+        BusinessVenueThumbnail(
+            imageUrl = request.imageUrl,
+            contentDescription = request.name,
+            modifier = Modifier
+                .size(60.dp)
+                .clip(thumbShape)
+                .border(0.8.dp, AdminSubtleBorder, thumbShape),
+        )
+
+        Spacer(Modifier.width(12.dp))
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            BusinessVenueThumbnail(
-                imageUrl = request.imageUrl,
-                contentDescription = request.name,
-                modifier = Modifier
-                    .size(84.dp)
-                    .clip(RoundedCornerShape(14.dp)),
+            // Baris 1: Lebar penuh untuk nama venue agar tidak terpotong oleh badge status
+            Text(
+                text = request.name,
+                color = HomeText,
+                fontFamily = Poppins,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
 
-            Spacer(Modifier.width(14.dp))
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+            // Baris 2: Badge status tonal + kategori olahraga beraksen HomeOrange
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = request.name,
-                        color = Color.White,
-                        fontFamily = Poppins,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    val badgeLabel = if (request.isEditRequest) {
-                        businessStrings.editRequestBadge
-                    } else {
-                        businessStrings.statusPending
-                    }
-                    val badgeColor = if (request.isEditRequest) ModerationEditBlue else ModerationPendingAmber
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = badgeColor.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.72f)),
-                    ) {
-                        Text(
-                            text = badgeLabel,
-                            color = badgeColor,
-                            fontFamily = Poppins,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 10.sp,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                        )
-                    }
-                }
-
-                if (request.isEditRequest &&
-                    request.originalVenueName.isNotBlank() &&
-                    !request.originalVenueName.equals(request.name, ignoreCase = true)
-                ) {
-                    Text(
-                        text = moderationStrings.formatAdminPreviousNamePrefix(request.originalVenueName),
-                        color = ModerationEditBlue.copy(alpha = 0.9f),
-                        fontFamily = Poppins,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-
+                AdminSuiteBadgePill(
+                    text = badgeLabel,
+                    tone = badgeTone,
+                )
                 Text(
                     text = localizedVenueCategoryLabel(request.sportCategory, strings),
                     color = HomeOrange,
@@ -452,67 +342,37 @@ private fun AdminVenueModerationCard(
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
+            }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.weight(1f, fill = false),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PersonOutline,
-                            contentDescription = null,
-                            tint = HomeText.copy(alpha = 0.65f),
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Text(
-                            text = request.requestedByName.ifBlank { businessStrings.businessAccountBadge },
-                            color = HomeText.copy(alpha = 0.82f),
-                            fontFamily = Poppins,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-
-                    if (request.operatingHours.isNotBlank()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Schedule,
-                                contentDescription = null,
-                                tint = HomeOrange,
-                                modifier = Modifier.size(13.dp),
-                            )
-                            Text(
-                                text = localizedOperatingHoursLabel(request.operatingHours, strings),
-                                color = HomeText.copy(alpha = 0.82f),
-                                fontFamily = Poppins,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-
+            // Baris 3: Metadata ringkas pemohon & jam operasional
+            if (metaLine.isNotBlank()) {
                 Text(
-                    text = request.shortDescription.ifBlank { request.description },
-                    color = KuyText.copy(alpha = 0.78f),
+                    text = metaLine,
+                    color = AdminMutedText,
                     fontFamily = Poppins,
                     fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    maxLines = 2,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            if (secondaryLine.isNotBlank()) {
+                Text(
+                    text = secondaryLine,
+                    color = AdminMutedText.copy(alpha = 0.85f),
+                    fontFamily = Poppins,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
+
+        Spacer(Modifier.width(8.dp))
+
+        AdminSuiteChevron()
     }
 }
 
@@ -601,438 +461,401 @@ fun AdminVenueModerationDetailScreen(
         )
     }
 
-    Column(
+    Scaffold(
         modifier = modifier
             .fillMaxSize()
-            .background(HomeNavy)
             .navigationBarsPadding(),
-    ) {
-        KuySubScreenTopBar(
-            title = if (request.isEditRequest) {
-                moderationStrings.adminReviewEditTitle
-            } else {
-                moderationStrings.adminReviewVenueTitle
-            },
-            onBackClick = { if (!isProcessing) onBack() },
-            backEnabled = !isProcessing,
-            containerColor = HomeNavy,
-            showDivider = true,
-        )
-
+        containerColor = HomeNavy,
+        topBar = {
+            KuySubScreenTopBar(
+                title = if (request.isEditRequest) {
+                    moderationStrings.adminReviewEditTitle
+                } else {
+                    moderationStrings.adminReviewVenueTitle
+                },
+                onBackClick = { if (!isProcessing) onBack() },
+                backEnabled = !isProcessing,
+                containerColor = HomeNavy,
+                showDivider = true,
+            )
+        },
+    ) { innerPadding ->
         Column(
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+                .fillMaxSize()
+                .background(HomeNavy)
+                .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 16.dp),
         ) {
-            Spacer(Modifier.height(16.dp))
-
-            Text(
-                text = if (request.isEditRequest) {
-                    moderationStrings.adminReviewEditSubtitle
-                } else {
-                    moderationStrings.adminReviewVenueSubtitle
-                },
-                color = HomeText.copy(alpha = 0.78f),
-                fontFamily = Poppins,
-                fontSize = 13.sp,
-            )
-
-        if (request.isEditRequest) {
-            Spacer(Modifier.height(14.dp))
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = ModerationEditBlue.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, ModerationEditBlue.copy(alpha = 0.65f)),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+            if (request.isEditRequest) {
+                Spacer(Modifier.height(14.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = AdminSurfaceTonal,
+                    border = BorderStroke(1.dp, AdminInfoAccent.copy(alpha = 0.44f)),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Info,
-                        contentDescription = null,
-                        tint = ModerationEditBlue,
-                        modifier = Modifier
-                            .padding(top = 1.dp)
-                            .size(18.dp),
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = moderationStrings.adminActiveEditBannerTitle,
-                            color = ModerationEditBlue,
-                            fontFamily = Poppins,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.5.sp,
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = AdminInfoContent,
+                            modifier = Modifier
+                                .padding(top = 1.dp)
+                                .size(18.dp),
                         )
-                        val renameInfo = if (request.originalVenueName.isNotBlank() &&
-                            !request.originalVenueName.equals(request.name, ignoreCase = true)
-                        ) {
-                            moderationStrings.formatAdminActiveEditRenamePrefix(request.originalVenueName)
-                        } else {
-                            ""
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = moderationStrings.adminActiveEditBannerTitle,
+                                color = AdminInfoContent,
+                                fontFamily = Poppins,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.5.sp,
+                            )
+                            val renameInfo = if (request.originalVenueName.isNotBlank() &&
+                                !request.originalVenueName.equals(request.name, ignoreCase = true)
+                            ) {
+                                moderationStrings.formatAdminActiveEditRenamePrefix(request.originalVenueName)
+                            } else {
+                                ""
+                            }
+                            Text(
+                                text = "$renameInfo${moderationStrings.adminActiveEditBannerBody}",
+                                color = HomeText,
+                                fontFamily = Poppins,
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp,
+                            )
                         }
-                        Text(
-                            text = "$renameInfo${moderationStrings.adminActiveEditBannerBody}",
-                            color = HomeText,
-                            fontFamily = Poppins,
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp,
-                        )
                     }
                 }
             }
-        }
 
-        Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
 
-        // Hero Foto Venue
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(216.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .border(1.dp, HomeBlue, RoundedCornerShape(16.dp)),
-        ) {
-            BusinessVenueThumbnail(
-                imageUrl = request.imageUrl,
-                contentDescription = request.name,
-                modifier = Modifier.fillMaxSize(),
-            )
-
+            // Hero Foto Venue
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.25f),
-                                HomeNavy.copy(alpha = 0.92f),
+                    .fillMaxWidth()
+                    .height(212.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .border(0.8.dp, AdminSubtleBorder, RoundedCornerShape(16.dp)),
+            ) {
+                BusinessVenueThumbnail(
+                    imageUrl = request.imageUrl,
+                    contentDescription = request.name,
+                    modifier = Modifier.fillMaxSize(),
+                )
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.25f),
+                                    HomeNavy.copy(alpha = 0.92f),
+                                ),
                             ),
                         ),
-                    ),
-            )
-
-            val heroBadgeColor = if (request.isEditRequest) ModerationEditBlue else ModerationPendingAmber
-            val heroBadgeText = if (request.isEditRequest) {
-                businessStrings.editRequestBadge
-            } else {
-                businessStrings.statusPending
-            }
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = HomeNavy.copy(alpha = 0.88f),
-                border = BorderStroke(1.dp, heroBadgeColor.copy(alpha = 0.85f)),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(12.dp),
-            ) {
-                Text(
-                    text = heroBadgeText,
-                    color = heroBadgeColor,
-                    fontFamily = Poppins,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                 )
+
+                val heroBadgeTone = if (request.isEditRequest) {
+                    AdminBadgeTone.NEUTRAL_INFO
+                } else {
+                    AdminBadgeTone.PENDING_WARNING
+                }
+                val heroBadgeText = if (request.isEditRequest) {
+                    businessStrings.editRequestBadge
+                } else {
+                    businessStrings.statusPending
+                }
+                AdminSuiteBadgePill(
+                    text = heroBadgeText,
+                    tone = heroBadgeTone,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(12.dp),
+                )
+
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    AdminSuiteBadgePill(
+                        text = localizedVenueCategoryLabel(request.sportCategory, strings),
+                        tone = AdminBadgeTone.PENDING_WARNING,
+                    )
+                    Text(
+                        text = request.name,
+                        color = Color.White,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
 
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+            Spacer(Modifier.height(16.dp))
+
+            // Tabel Detail Lengkap
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = AdminSurfaceTonal,
+                border = BorderStroke(0.8.dp, AdminSubtleBorder),
             ) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = HomeOrange.copy(alpha = 0.22f),
-                    border = BorderStroke(1.dp, HomeOrange),
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                 ) {
                     Text(
-                        text = localizedVenueCategoryLabel(request.sportCategory, strings),
-                        color = HomeOrange,
+                        text = if (request.isEditRequest) {
+                            moderationStrings.adminDetailEditHeader
+                        } else {
+                            moderationStrings.adminDetailVenueHeader
+                        },
+                        color = Color.White,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
+                        fontSize = 15.5.sp,
                     )
-                }
-                Text(
-                    text = request.name,
-                    color = Color.White,
-                    fontFamily = Poppins,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 21.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
 
-        Spacer(Modifier.height(18.dp))
+                    AdminSuiteSectionDivider(
+                        modifier = Modifier.padding(vertical = 10.dp),
+                    )
 
-        // Tabel Detail Lengkap
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            color = ModerationCardEnd,
-            border = BorderStroke(1.dp, HomeBlue),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-            ) {
-                Text(
-                    text = if (request.isEditRequest) {
-                        moderationStrings.adminDetailEditHeader
-                    } else {
-                        moderationStrings.adminDetailVenueHeader
-                    },
-                    color = Color.White,
-                    fontFamily = Poppins,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.5.sp,
-                )
-
-                HorizontalDivider(
-                    color = HomeBlue.copy(alpha = 0.75f),
-                    thickness = 1.dp,
-                    modifier = Modifier.padding(vertical = 10.dp),
-                )
-
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (request.isEditRequest &&
-                        request.originalVenueName.isNotBlank() &&
-                        !request.originalVenueName.equals(request.name, ignoreCase = true)
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (request.isEditRequest &&
+                            request.originalVenueName.isNotBlank() &&
+                            !request.originalVenueName.equals(request.name, ignoreCase = true)
+                        ) {
+                            ModerationDetailInfoRow(
+                                label = moderationStrings.adminDetailPreviousNameLabel,
+                                value = request.originalVenueName,
+                            )
+                        }
                         ModerationDetailInfoRow(
-                            label = moderationStrings.adminDetailPreviousNameLabel,
-                            value = request.originalVenueName,
+                            label = venueUiStrings.detailLabelVenueName,
+                            value = request.name,
+                        )
+                        ModerationDetailInfoRow(
+                            label = venueUiStrings.detailLabelCategory,
+                            value = localizedVenueCategoryLabel(request.sportCategory, strings),
+                        )
+                        ModerationDetailInfoRow(
+                            label = businessStrings.fieldOperatingHoursLabel,
+                            value = if (request.operatingHours.isBlank()) {
+                                "-"
+                            } else {
+                                localizedOperatingHoursLabel(request.operatingHours, strings)
+                            },
+                        )
+                        ModerationDetailInfoRow(
+                            label = moderationStrings.adminDetailSubmittedByLabel,
+                            value = request.requestedByName.ifBlank { businessStrings.businessAccountBadge },
+                        )
+                        ModerationDetailInfoRow(
+                            label = venueUiStrings.detailLabelAddress,
+                            value = request.address.ifBlank { "-" },
+                        )
+                        ModerationDetailInfoRow(
+                            label = venueUiStrings.detailLabelDescription,
+                            value = request.description.ifBlank { request.shortDescription.ifBlank { "-" } },
+                        )
+                        ModerationDetailInfoRow(
+                            label = venueUiStrings.detailLabelSubmittedAt,
+                            value = formatIndonesianDateTime(request.createdAtMillis, language = language),
                         )
                     }
-                    ModerationDetailInfoRow(
-                        label = venueUiStrings.detailLabelVenueName,
-                        value = request.name,
-                    )
-                    ModerationDetailInfoRow(
-                        label = venueUiStrings.detailLabelCategory,
-                        value = localizedVenueCategoryLabel(request.sportCategory, strings),
-                    )
-                    ModerationDetailInfoRow(
-                        label = businessStrings.fieldOperatingHoursLabel,
-                        value = if (request.operatingHours.isBlank()) {
-                            "-"
-                        } else {
-                            localizedOperatingHoursLabel(request.operatingHours, strings)
-                        },
-                    )
-                    ModerationDetailInfoRow(
-                        label = moderationStrings.adminDetailSubmittedByLabel,
-                        value = request.requestedByName.ifBlank { businessStrings.businessAccountBadge },
-                    )
-                    ModerationDetailInfoRow(
-                        label = venueUiStrings.detailLabelAddress,
-                        value = request.address.ifBlank { "-" },
-                    )
-                    ModerationDetailInfoRow(
-                        label = venueUiStrings.detailLabelDescription,
-                        value = request.description.ifBlank { request.shortDescription.ifBlank { "-" } },
-                    )
-                    ModerationDetailInfoRow(
-                        label = venueUiStrings.detailLabelSubmittedAt,
-                        value = formatIndonesianDateTime(request.createdAtMillis, language = language),
-                    )
                 }
             }
-        }
 
-        Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(18.dp))
 
-        // Pratinjau Peta Mini
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
+            // Pratinjau Peta Mini
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.LocationOn,
-                    contentDescription = null,
-                    tint = HomeOrange,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = businessStrings.fieldMapLocationLabel,
-                    color = Color.White,
-                    fontFamily = Poppins,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.5.sp,
-                )
-            }
-            Text(
-                text = formatBusinessCoordinate(request.coordinate),
-                color = KuyOrange,
-                fontFamily = Poppins,
-                fontWeight = FontWeight.Medium,
-                fontSize = 11.5.sp,
-            )
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        BusinessVenueMiniMap(
-            coordinate = request.coordinate,
-            height = 172.dp,
-        )
-
-        if (!actionError.isNullOrBlank()) {
-            Spacer(Modifier.height(14.dp))
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = KuyError.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, KuyError.copy(alpha = 0.6f)),
                 modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.LocationOn,
+                        contentDescription = null,
+                        tint = HomeOrange,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = businessStrings.fieldMapLocationLabel,
+                        color = Color.White,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.5.sp,
+                    )
+                }
                 Text(
-                    text = actionError.orEmpty(),
-                    color = KuyError,
+                    text = formatBusinessCoordinate(request.coordinate),
+                    color = HomeOrange,
                     fontFamily = Poppins,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 11.5.sp,
                 )
             }
-        }
 
-        Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(10.dp))
 
-        // Tombol 1: Setujui (ACC)
-        Button(
-            onClick = {
-                if (isProcessing) return@Button
-                actionError = null
-                if (isPreview) {
-                    onModerationCompleted()
-                    return@Button
+            BusinessVenueMiniMap(
+                coordinate = request.coordinate,
+                height = 172.dp,
+            )
+
+            if (!actionError.isNullOrBlank()) {
+                Spacer(Modifier.height(14.dp))
+                AdminSuiteFeedbackBanner(
+                    message = actionError.orEmpty(),
+                    tone = AdminBadgeTone.REJECTED_DANGER,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            Spacer(Modifier.height(22.dp))
+
+            // Tombol 1: Setujui (ACC)
+            Button(
+                onClick = {
+                    if (isProcessing) return@Button
+                    actionError = null
+                    if (isPreview) {
+                        onModerationCompleted()
+                        return@Button
+                    }
+                    isApproving = true
+                    val resolvedLanguage = AppLanguageHolder.resolve(context)
+                    val toastStrings = AppStringsProvider.get(resolvedLanguage).businessClaimModeration
+                    approveVenueLocationRequest(
+                        request = request,
+                        onSuccess = {
+                            isApproving = false
+                            Toast.makeText(
+                                context,
+                                if (request.isEditRequest) {
+                                    toastStrings.formatToastAdminEditApproved(request.name)
+                                } else {
+                                    toastStrings.formatToastAdminVenueApproved(request.name)
+                                },
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                            onModerationCompleted()
+                        },
+                        onError = { message ->
+                            isApproving = false
+                            actionError = message
+                        },
+                        onConflict = { conflictMessage ->
+                            isApproving = false
+                            actionError = null
+                            Toast.makeText(context, conflictMessage, Toast.LENGTH_LONG).show()
+                            onModerationCompleted()
+                        },
+                        language = resolvedLanguage,
+                    )
+                },
+                enabled = !isProcessing,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = HomeOrange,
+                    contentColor = Color.White,
+                    disabledContainerColor = HomeOrange.copy(alpha = 0.45f),
+                    disabledContentColor = Color.White.copy(alpha = 0.7f),
+                ),
+                contentPadding = PaddingValues(vertical = 12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+            ) {
+                if (isApproving) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 2.2.dp,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = moderationStrings.adminApprovingLabel,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = businessStrings.approveActionButton,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                    )
                 }
-                isApproving = true
-                val resolvedLanguage = AppLanguageHolder.resolve(context)
-                val toastStrings = AppStringsProvider.get(resolvedLanguage).businessClaimModeration
-                approveVenueLocationRequest(
-                    request = request,
-                    onSuccess = {
-                        isApproving = false
-                        Toast.makeText(
-                            context,
-                            if (request.isEditRequest) {
-                                toastStrings.formatToastAdminEditApproved(request.name)
-                            } else {
-                                toastStrings.formatToastAdminVenueApproved(request.name)
-                            },
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                        onModerationCompleted()
-                    },
-                    onError = { message ->
-                        isApproving = false
-                        actionError = message
-                    },
-                    onConflict = { conflictMessage ->
-                        isApproving = false
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // Tombol 2: Tolak
+            OutlinedButton(
+                onClick = {
+                    if (!isProcessing) {
                         actionError = null
-                        Toast.makeText(context, conflictMessage, Toast.LENGTH_LONG).show()
-                        onModerationCompleted()
-                    },
-                    language = resolvedLanguage,
-                )
-            },
-            enabled = !isProcessing,
-            shape = RoundedCornerShape(24.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = HomeOrange,
-                contentColor = Color.White,
-                disabledContainerColor = KuyButton.copy(alpha = 0.55f),
-                disabledContentColor = Color.White.copy(alpha = 0.7f),
-            ),
-            contentPadding = PaddingValues(vertical = 12.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(50.dp),
-        ) {
-            if (isApproving) {
-                CircularProgressIndicator(
-                    color = Color.White,
-                    strokeWidth = 2.2.dp,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = moderationStrings.adminApprovingLabel,
-                    fontFamily = Poppins,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.5.sp,
-                )
-            } else {
+                        rejectDialogError = null
+                        showRejectDialog = true
+                    }
+                },
+                enabled = !isProcessing,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, AdminDangerAccent.copy(alpha = 0.65f)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = AdminDangerAccent.copy(alpha = 0.10f),
+                    contentColor = AdminDangerContent,
+                ),
+                contentPadding = PaddingValues(vertical = 12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+            ) {
                 Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
+                    imageVector = Icons.Rounded.Cancel,
                     contentDescription = null,
-                    modifier = Modifier.size(19.dp),
+                    modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = businessStrings.approveActionButton,
+                    text = businessStrings.rejectActionButton,
                     fontFamily = Poppins,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
                 )
             }
-        }
 
-        Spacer(Modifier.height(12.dp))
-
-        // Tombol 2: Tolak
-        OutlinedButton(
-            onClick = {
-                if (!isProcessing) {
-                    actionError = null
-                    rejectDialogError = null
-                    showRejectDialog = true
-                }
-            },
-            enabled = !isProcessing,
-            shape = RoundedCornerShape(24.dp),
-            border = BorderStroke(1.4.dp, ModerationRejectRed.copy(alpha = 0.85f)),
-            colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = ModerationRejectRed,
-            ),
-            contentPadding = PaddingValues(vertical = 12.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(50.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Cancel,
-                contentDescription = null,
-                modifier = Modifier.size(19.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = businessStrings.rejectActionButton,
-                fontFamily = Poppins,
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.5.sp,
-            )
-        }
-
-        Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(28.dp))
         }
     }
 }
@@ -1053,7 +876,7 @@ private fun AdminRejectVenueDialog(
     val trimmedReason = reason.trim()
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Box(
@@ -1063,15 +886,18 @@ private fun AdminRejectVenueDialog(
             contentAlignment = Alignment.Center,
         ) {
             Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = ModerationDialogNavy,
-                border = BorderStroke(1.dp, HomeBlue),
-                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                color = AdminDialogSurface,
+                border = BorderStroke(1.dp, AdminSubtleBorder),
+                shadowElevation = 18.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(min = 280.dp, max = 380.dp),
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 22.dp),
+                        .padding(horizontal = 20.dp, vertical = 20.dp),
                 ) {
                     Text(
                         text = if (isEditRequest) {
@@ -1082,7 +908,7 @@ private fun AdminRejectVenueDialog(
                         color = Color.White,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
+                        fontSize = 16.5.sp,
                     )
 
                     Spacer(Modifier.height(6.dp))
@@ -1093,7 +919,7 @@ private fun AdminRejectVenueDialog(
                         } else {
                             moderationStrings.formatAdminRejectVenueDialogMessage(venueName)
                         },
-                        color = HomeText.copy(alpha = 0.84f),
+                        color = AdminMutedText,
                         fontFamily = Poppins,
                         fontSize = 12.5.sp,
                         lineHeight = 18.sp,
@@ -1116,7 +942,7 @@ private fun AdminRejectVenueDialog(
                         placeholder = {
                             Text(
                                 text = moderationStrings.adminRejectVenuePlaceholder,
-                                color = KuyText.copy(alpha = 0.45f),
+                                color = AdminMutedText.copy(alpha = 0.7f),
                                 fontFamily = Poppins,
                                 fontSize = 13.sp,
                             )
@@ -1132,46 +958,45 @@ private fun AdminRejectVenueDialog(
                                     } else {
                                         ""
                                     },
-                                    color = KuyError,
+                                    color = AdminDangerContent,
                                     fontFamily = Poppins,
                                     fontSize = 11.sp,
                                     modifier = Modifier.weight(1f),
                                 )
                                 Text(
                                     text = "${trimmedReason.length}/$ADMIN_VENUE_REJECTION_REASON_MAX_LENGTH",
-                                    color = KuyText.copy(alpha = 0.6f),
+                                    color = AdminMutedText,
                                     fontFamily = Poppins,
                                     fontSize = 11.sp,
                                 )
                             }
                         },
                         textStyle = TextStyle(
-                            color = Color.White,
+                            color = HomeText,
                             fontFamily = Poppins,
-                            fontSize = 13.5.sp,
+                            fontSize = 13.sp,
                         ),
                         shape = RoundedCornerShape(14.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = HomeOrange,
-                            unfocusedBorderColor = HomeBlue,
-                            errorBorderColor = KuyError,
-                            focusedContainerColor = KuyNavy.copy(alpha = 0.72f),
-                            unfocusedContainerColor = KuyNavy.copy(alpha = 0.55f),
-                            errorContainerColor = KuyNavy.copy(alpha = 0.65f),
+                            unfocusedBorderColor = AdminSubtleBorder,
+                            errorBorderColor = AdminDangerAccent,
+                            focusedContainerColor = AdminSurfaceTonal,
+                            unfocusedContainerColor = AdminSurfaceTonal,
+                            errorContainerColor = AdminSurfaceTonal,
                             cursorColor = HomeOrange,
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
+                            focusedTextColor = HomeText,
+                            unfocusedTextColor = HomeText,
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     )
 
                     if (!serverError.isNullOrBlank()) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = serverError,
-                            color = KuyError,
-                            fontFamily = Poppins,
-                            fontSize = 12.sp,
+                        Spacer(Modifier.height(10.dp))
+                        AdminSuiteFeedbackBanner(
+                            message = serverError,
+                            tone = AdminBadgeTone.REJECTED_DANGER,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
 
@@ -1179,23 +1004,29 @@ private fun AdminRejectVenueDialog(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         OutlinedButton(
                             onClick = onDismiss,
                             enabled = !isSubmitting,
-                            shape = RoundedCornerShape(20.dp),
-                            border = BorderStroke(1.4.dp, HomeBlue),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = HomeText),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, AdminSubtleBorder),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = AdminSurfaceTonal,
+                                contentColor = HomeText,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp),
+                                .height(44.dp),
                         ) {
                             Text(
                                 text = strings.common.cancel,
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.5.sp,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
 
@@ -1208,14 +1039,16 @@ private fun AdminRejectVenueDialog(
                                 }
                             },
                             enabled = !isSubmitting,
-                            shape = RoundedCornerShape(20.dp),
+                            shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = ModerationRejectRed,
+                                containerColor = AdminDangerAccent,
                                 contentColor = Color.White,
+                                disabledContainerColor = AdminDangerAccent.copy(alpha = 0.55f),
                             ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp),
+                                .height(44.dp),
                         ) {
                             if (isSubmitting) {
                                 CircularProgressIndicator(
@@ -1227,8 +1060,10 @@ private fun AdminRejectVenueDialog(
                                 Text(
                                     text = moderationStrings.adminSendRejectShortButton,
                                     fontFamily = Poppins,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -1250,7 +1085,7 @@ private fun ModerationDetailInfoRow(
     ) {
         Text(
             text = label,
-            color = HomeText.copy(alpha = 0.68f),
+            color = AdminMutedText,
             fontFamily = Poppins,
             fontWeight = FontWeight.Medium,
             fontSize = 12.5.sp,
@@ -1258,14 +1093,14 @@ private fun ModerationDetailInfoRow(
         )
         Text(
             text = ":",
-            color = HomeText.copy(alpha = 0.55f),
+            color = AdminMutedText.copy(alpha = 0.6f),
             fontFamily = Poppins,
             fontSize = 12.5.sp,
             modifier = Modifier.padding(end = 8.dp),
         )
         Text(
             text = value,
-            color = Color.White,
+            color = HomeText,
             fontFamily = Poppins,
             fontWeight = FontWeight.Normal,
             fontSize = 13.sp,
@@ -1275,91 +1110,18 @@ private fun ModerationDetailInfoRow(
     }
 }
 
-@Composable
-private fun ModerationEmptyState(modifier: Modifier = Modifier) {
-    val moderationStrings = LocalAppStrings.current.businessClaimModeration
-    Column(
-        modifier = modifier.padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(66.dp)
-                .clip(CircleShape)
-                .background(HomeBlue.copy(alpha = 0.45f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.FactCheck,
-                contentDescription = null,
-                tint = HomeOrange,
-                modifier = Modifier.size(32.dp),
-            )
-        }
-        Spacer(Modifier.height(14.dp))
-        Text(
-            text = moderationStrings.adminModerationEmptyTitle,
-            color = Color.White,
-            fontFamily = Poppins,
-            fontWeight = FontWeight.Bold,
-            fontSize = 16.5.sp,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = moderationStrings.adminModerationEmptyBody,
-            color = HomeText.copy(alpha = 0.72f),
-            fontFamily = Poppins,
-            fontSize = 13.sp,
-            lineHeight = 19.sp,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
-@Composable
-private fun ModerationErrorState(
-    message: String,
-    onRetry: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val commonStrings = LocalAppStrings.current.common
-    Column(
-        modifier = modifier.padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            text = message,
-            color = KuyError,
-            fontFamily = Poppins,
-            fontSize = 13.5.sp,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(14.dp))
-        Button(
-            onClick = onRetry,
-            shape = RoundedCornerShape(20.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = HomeOrange),
-        ) {
-            Text(
-                text = commonStrings.retry,
-                color = Color.White,
-                fontFamily = Poppins,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
-            )
-        }
-    }
-}
-
-@Preview(name = "Permintaan Lokasi - Tab Lokasi & Edit (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(
+    name = "Permintaan Lokasi - Tab Lokasi & Edit (ID)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
 @Composable
 private fun AdminVenueModerationListScreenPreview() {
     val sampleWithEdit = listOf(
         SampleVenueLocationRequests.first().copy(
-            name = "BolaKuy Arena Premium",
+            name = "BolaKuy Battle Royale",
             isEditRequest = true,
             originalVenueName = "BolaKuy",
         ),
@@ -1378,12 +1140,18 @@ private fun AdminVenueModerationListScreenPreview() {
     }
 }
 
-@Preview(name = "Venue Requests - Venues & Edits Tab (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(
+    name = "Venue Requests - Venues & Edits Tab (EN)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
 @Composable
 private fun AdminVenueModerationListScreenEnPreview() {
     val sampleWithEdit = listOf(
         SampleVenueLocationRequests.first().copy(
-            name = "BolaKuy Arena Premium",
+            name = "BolaKuy Battle Royale",
             isEditRequest = true,
             originalVenueName = "BolaKuy",
         ),
@@ -1402,7 +1170,13 @@ private fun AdminVenueModerationListScreenEnPreview() {
     }
 }
 
-@Preview(name = "Permintaan Lokasi - Tab Klaim Lokasi (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(
+    name = "Permintaan Lokasi - Tab Klaim Lokasi (ID)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
 @Composable
 private fun AdminVenueModerationListClaimsTabPreview() {
     val samplePendingClaims = SampleVenueClaimRequests.filter {
@@ -1420,7 +1194,13 @@ private fun AdminVenueModerationListClaimsTabPreview() {
     }
 }
 
-@Preview(name = "Venue Requests - Venue Claims Tab (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(
+    name = "Venue Requests - Venue Claims Tab (EN)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
 @Composable
 private fun AdminVenueModerationListClaimsTabEnPreview() {
     val samplePendingClaims = SampleVenueClaimRequests.filter {
@@ -1438,7 +1218,13 @@ private fun AdminVenueModerationListClaimsTabEnPreview() {
     }
 }
 
-@Preview(name = "Permintaan Lokasi - Kosong (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(
+    name = "Permintaan Lokasi - Kosong (ID)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
 @Composable
 private fun AdminVenueModerationListEmptyPreview() {
     OlahragaKuyTheme(language = AppLanguage.ID) {
@@ -1452,7 +1238,13 @@ private fun AdminVenueModerationListEmptyPreview() {
     }
 }
 
-@Preview(name = "Tinjau Permintaan - Detail (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(
+    name = "Tinjau Permintaan - Detail (ID)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
 @Composable
 private fun AdminVenueModerationDetailScreenPreview() {
     OlahragaKuyTheme(language = AppLanguage.ID) {
@@ -1464,13 +1256,19 @@ private fun AdminVenueModerationDetailScreenPreview() {
     }
 }
 
-@Preview(name = "Tinjau Pengajuan Edit - Detail (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(
+    name = "Tinjau Pengajuan Edit - Detail (ID)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
 @Composable
 private fun AdminVenueModerationEditDetailPreview() {
     OlahragaKuyTheme(language = AppLanguage.ID) {
         AdminVenueModerationDetailScreen(
             request = SampleVenueLocationRequests.first().copy(
-                name = "BolaKuy Arena Premium",
+                name = "BolaKuy Battle Royale",
                 isEditRequest = true,
                 originalVenueName = "BolaKuy",
             ),
@@ -1480,13 +1278,19 @@ private fun AdminVenueModerationEditDetailPreview() {
     }
 }
 
-@Preview(name = "Review Edit Request - Detail (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(
+    name = "Review Edit Request - Detail (EN)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
 @Composable
 private fun AdminVenueModerationEditDetailEnPreview() {
     OlahragaKuyTheme(language = AppLanguage.EN) {
         AdminVenueModerationDetailScreen(
             request = SampleVenueLocationRequests.first().copy(
-                name = "BolaKuy Arena Premium",
+                name = "BolaKuy Battle Royale",
                 isEditRequest = true,
                 originalVenueName = "BolaKuy",
             ),
