@@ -40,6 +40,133 @@ const val POST_CAPTION_WARNING_THRESHOLD = 450
 /** Jumlah baris maksimal caption pada kartu postingan mode feed (Home, Search, Profil Feed). */
 const val FEED_CAPTION_MAX_LINES = 3
 
+/** Jumlah maksimal foto yang dapat dilampirkan dalam satu postingan (Fase 3.3). */
+const val POST_MAX_IMAGES = 5
+
+/** Batas panjang maksimal setiap URL foto postingan sesuai validasi Firestore Rules. */
+const val POST_IMAGE_URL_MAX_LENGTH = 1000
+
+/** Hasil penggabungan daftar foto baru ke daftar foto terpilih dengan batas maksimal. */
+data class PhotoSelectionMergeResult<T>(
+    val items: List<T>,
+    val addedCount: Int,
+    val droppedCount: Int,
+    val reachedLimit: Boolean,
+)
+
+/**
+ * Menyelesaikan daftar URL foto efektif untuk satu postingan (100% backward-compatible):
+ * - Membersihkan [imageUrls] (trim, buang blank & URL > [POST_IMAGE_URL_MAX_LENGTH], deduplikasi exact, maks. [maxImages]).
+ * - Jika [imageUrls] bersih tidak kosong, kembalikan daftar tersebut.
+ * - Jika [imageUrls] kosong/null, fallback ke [imageUrl] (dokumen legacy).
+ */
+fun resolvePostImageUrls(
+    imageUrl: String?,
+    imageUrls: List<String>? = null,
+    maxImages: Int = POST_MAX_IMAGES,
+): List<String> {
+    val safeMax = maxImages.coerceAtLeast(0)
+    if (safeMax == 0) return emptyList()
+
+    val cleanedList = imageUrls
+        .orEmpty()
+        .asSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && it.length <= POST_IMAGE_URL_MAX_LENGTH }
+        .distinct()
+        .take(safeMax)
+        .toList()
+    if (cleanedList.isNotEmpty()) return cleanedList
+
+    val fallbackSingle = imageUrl
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() && it.length <= POST_IMAGE_URL_MAX_LENGTH }
+    return if (fallbackSingle != null) listOf(fallbackSingle) else emptyList()
+}
+
+/**
+ * Ekstraksi defensif daftar URL foto dari raw field Firestore (`imageUrl` & `imageUrls`),
+ * aman terhadap tipe campuran atau nilai `null`.
+ */
+fun parsePostImageUrlsFromRaw(
+    rawImageUrl: Any?,
+    rawImageUrls: Any?,
+    maxImages: Int = POST_MAX_IMAGES,
+): List<String> {
+    val legacyUrl = rawImageUrl as? String
+    val listUrls = (rawImageUrls as? List<*>)?.mapNotNull { it as? String }
+    return resolvePostImageUrls(
+        imageUrl = legacyUrl,
+        imageUrls = listUrls,
+        maxImages = maxImages,
+    )
+}
+
+/**
+ * Menggabungkan foto baru [incoming] ke [existing] hingga batas [maxImages],
+ * melewati duplikat exact serta menghitung jumlah foto yang ditambahkan dan dilewati.
+ */
+fun <T> mergeSelectedPostPhotos(
+    existing: List<T>,
+    incoming: List<T>,
+    maxImages: Int = POST_MAX_IMAGES,
+): PhotoSelectionMergeResult<T> {
+    val safeMax = maxImages.coerceAtLeast(0)
+    val merged = existing.take(safeMax).toMutableList()
+    var addedCount = 0
+    var droppedCount = 0
+    for (item in incoming) {
+        if (item in merged) continue
+        if (merged.size < safeMax) {
+            merged.add(item)
+            addedCount++
+        } else {
+            droppedCount++
+        }
+    }
+    return PhotoSelectionMergeResult(
+        items = merged.toList(),
+        addedCount = addedCount,
+        droppedCount = droppedCount,
+        reachedLimit = merged.size >= safeMax,
+    )
+}
+
+/** Menghapus foto pada posisi [index] secara aman; mengembalikan [existing] bila indeks di luar batas. */
+fun <T> removeSelectedPostPhotoAt(
+    existing: List<T>,
+    index: Int,
+): List<T> {
+    if (index !in existing.indices) return existing
+    return existing.filterIndexed { i, _ -> i != index }
+}
+
+/**
+ * Menyusun field gambar payload Firestore untuk `posts/{postId}` (selaras `firestore.rules`):
+ * - Post teks tanpa foto -> hanya `"imageUrl" to ""` (tanpa key `"imageUrls"`).
+ * - Post bergambar (1..5 foto) -> `"imageUrl" to resolved.first()` (backward-compat) dan
+ *   `"imageUrls" to resolved`.
+ */
+fun buildPostImagePayloadFields(
+    imageUrl: String?,
+    imageUrls: List<String> = emptyList(),
+    maxImages: Int = POST_MAX_IMAGES,
+): Map<String, Any> {
+    val resolved = resolvePostImageUrls(
+        imageUrl = imageUrl,
+        imageUrls = imageUrls,
+        maxImages = maxImages,
+    )
+    return if (resolved.isEmpty()) {
+        mapOf("imageUrl" to "")
+    } else {
+        linkedMapOf(
+            "imageUrl" to resolved.first(),
+            "imageUrls" to resolved,
+        )
+    }
+}
+
 /** Tingkat penyorotan warna live counter panjang caption. */
 enum class CaptionCounterSeverity {
     NORMAL,
@@ -169,7 +296,14 @@ data class PostUiModel(
     ),
     val compactTimeLabel: String = time,
     val authorPhotoUrl: String = "",
-)
+    val imageUrls: List<String> = emptyList(),
+) {
+    val effectiveImageUrls: List<String>
+        get() = resolvePostImageUrls(imageUrl = imageUrl, imageUrls = imageUrls)
+
+    val primaryImageUrl: String?
+        get() = effectiveImageUrls.firstOrNull()
+}
 
 /**
  * Menimpa informasi penulis & teman yang ditandai pada [post] dengan profil live terkini
@@ -534,7 +668,11 @@ fun parsePostUiModel(
         rawDisplayName = authorDisplayName,
     )
     val caption = (data["caption"] as? String) ?: "(Tanpa caption)"
-    val imageUrl = (data["imageUrl"] as? String)?.takeIf { it.isNotBlank() }
+    val resolvedImageUrls = parsePostImageUrlsFromRaw(
+        rawImageUrl = data["imageUrl"],
+        rawImageUrls = data["imageUrls"],
+    )
+    val imageUrl = resolvedImageUrls.firstOrNull()
     val category = (data["category"] as? String)?.trim().orEmpty()
     val storedKeywords = (data["searchKeywords"] as? List<*>)
         .orEmpty()
@@ -567,6 +705,7 @@ fun parsePostUiModel(
         authorUsername = authorUsername,
         compactTimeLabel = compactTime.ifBlank { formattedTime.ifBlank { "Baru" } },
         authorPhotoUrl = (data["authorPhotoUrl"] as? String)?.trim().orEmpty(),
+        imageUrls = resolvedImageUrls,
     )
 }
 
@@ -634,7 +773,7 @@ fun matchesPostQuery(post: PostUiModel, rawQuery: String): Boolean {
         }
         post.taggedNames.forEach { append(it.lowercase()).append(' ') }
         post.searchKeywords.forEach { append(it.lowercase()).append(' ') }
-        if (post.imageUrl != null) append("foto gambar ")
+        if (post.effectiveImageUrls.isNotEmpty()) append("foto gambar ")
     }
 
     if (searchableBlob.contains(normalizedQuery)) return true
@@ -891,6 +1030,9 @@ fun submitNewPost(
     onSuccess: () -> Unit,
     onError: (String) -> Unit,
     authorUsername: String? = null,
+    photoUris: List<Uri> = emptyList(),
+    onUploadProgress: (current: Int, total: Int) -> Unit = { _, _ -> },
+    imageUrls: List<String> = emptyList(),
 ) {
     val trimmedCategory = category.trim()
     val feedStrings = AppStringsProvider.get(context).feed
@@ -918,38 +1060,52 @@ fun submitNewPost(
                 LocalPostCategories[postRef.id] = trimmedCategory
             }
             taggedFriends.forEach { friend ->
-                sendPostNotification(
-                    db = db,
-                    recipientUid = friend.uid,
-                    actorId = uid,
-                    actorName = safeDisplayName,
-                    postId = postRef.id,
-                    type = NotificationType.TAG,
-                    deterministicId = "tag_${postRef.id}_${friend.uid}",
-                )
+                if (shouldSendOrShowSocialNotification(NotificationType.TAG, uid, friend.uid)) {
+                    sendPostNotification(
+                        db = db,
+                        recipientUid = friend.uid,
+                        actorId = uid,
+                        actorName = safeDisplayName,
+                        postId = postRef.id,
+                        type = NotificationType.TAG,
+                        deterministicId = "tag_${postRef.id}_${friend.uid}",
+                    )
+                }
             }
             onSuccess()
         }
 
-        fun writeDocument(imageUrl: String? = null) {
+        fun writeDocument(
+            primaryImageUrl: String? = null,
+            finalImageUrls: List<String> = emptyList(),
+        ) {
+            val resolvedImageUrls = resolvePostImageUrls(
+                imageUrl = primaryImageUrl,
+                imageUrls = finalImageUrls,
+            )
+            val imageFields = buildPostImagePayloadFields(
+                imageUrl = primaryImageUrl,
+                imageUrls = finalImageUrls,
+            )
             val keywords = buildSearchKeywords(
                 caption = caption,
                 category = trimmedCategory,
                 authorName = safeDisplayName,
                 taggedFriends = taggedFriends,
-                hasPhoto = imageUrl != null,
+                hasPhoto = resolvedImageUrls.isNotEmpty(),
                 authorUsername = safeUsername.orEmpty(),
             )
             val basePost = hashMapOf<String, Any>(
                 "authorId" to uid,
                 "authorName" to safeDisplayName,
                 "caption" to caption,
+                "imageUrl" to resolvedImageUrls.firstOrNull().orEmpty(),
                 "createdAt" to FieldValue.serverTimestamp(),
             )
-            if (imageUrl != null) basePost["imageUrl"] = imageUrl
             basePost.putAll(taggedFriendsFields(taggedFriends))
 
             val fullPost = HashMap(basePost).apply {
+                putAll(imageFields)
                 put("authorDisplayName", safeDisplayName)
                 if (safeUsername != null) put("authorUsername", safeUsername)
                 put("searchKeywords", keywords)
@@ -965,7 +1121,7 @@ fun submitNewPost(
                         FirebaseFirestoreException.Code.PERMISSION_DENIED ||
                         error.message?.contains("PERMISSION_DENIED", ignoreCase = true) == true
                     if (isPermissionDenied) {
-                        // Fallback jika Firestore Rules di server belum mengizinkan field baru
+                        // Fallback jika Firestore Rules di server belum mengizinkan field baru (mis. imageUrls)
                         postRef.set(basePost)
                             .addOnSuccessListener { notifyTaggedFriendsAndComplete() }
                             .addOnFailureListener { fallbackError ->
@@ -977,17 +1133,39 @@ fun submitNewPost(
                 }
         }
 
-        if (photoUri == null) {
-            writeDocument()
+        val targetUris = buildList {
+            if (photoUris.isNotEmpty()) {
+                addAll(photoUris)
+            } else if (photoUri != null) {
+                add(photoUri)
+            }
+        }.take(POST_MAX_IMAGES)
+
+        if (targetUris.isEmpty()) {
+            val preResolvedUrls = resolvePostImageUrls(imageUrl = null, imageUrls = imageUrls)
+            writeDocument(
+                primaryImageUrl = preResolvedUrls.firstOrNull(),
+                finalImageUrls = preResolvedUrls,
+            )
             return
         }
 
-        PostPhotoUploader.upload(
+        PostPhotoUploader.uploadMultiple(
             context = context,
-            uri = photoUri,
-            onSuccess = { url -> writeDocument(url) },
+            uris = targetUris,
+            onProgress = onUploadProgress,
+            onWaiting = { _, _ -> onWaitingUpload() },
+            onSuccess = { uploaded ->
+                val combinedUrls = resolvePostImageUrls(
+                    imageUrl = null,
+                    imageUrls = imageUrls + uploaded,
+                )
+                writeDocument(
+                    primaryImageUrl = combinedUrls.firstOrNull(),
+                    finalImageUrls = combinedUrls,
+                )
+            },
             onError = onError,
-            onWaiting = onWaitingUpload,
         )
     }
 

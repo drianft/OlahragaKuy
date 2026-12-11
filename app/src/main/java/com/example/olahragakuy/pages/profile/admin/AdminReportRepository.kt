@@ -4,8 +4,11 @@ import com.example.olahragakuy.pages.posts.LocalNotifications
 import com.example.olahragakuy.pages.posts.NotificationType
 import com.example.olahragakuy.pages.posts.NotificationUiModel
 import com.example.olahragakuy.pages.posts.PostUiModel
+import com.example.olahragakuy.pages.posts.buildPostImagePayloadFields
 import com.example.olahragakuy.pages.posts.currentUserOrNull
+import com.example.olahragakuy.pages.posts.parsePostImageUrlsFromRaw
 import com.example.olahragakuy.pages.posts.resolveDisplayName
+import com.example.olahragakuy.pages.posts.resolvePostImageUrls
 import com.example.olahragakuy.pages.profile.user.UserPost
 import com.example.olahragakuy.pages.profile.user.isValidUsernameFormat
 import com.example.olahragakuy.pages.profile.user.normalizeDisplayName
@@ -312,11 +315,23 @@ internal fun parseAdminActionHistoryItem(
         ?.mapNotNull { (k, v) -> (k as? String)?.let { key -> key to v } }
         ?.toMap()
 
+    val backupThumbnail = deletedPostBackup?.let { backup ->
+        parsePostImageUrlsFromRaw(
+            rawImageUrl = backup["imageUrl"],
+            rawImageUrls = backup["imageUrls"],
+        ).firstOrNull()
+    }
+    val resolvedReport = if (report.thumbnailUrl == null && !backupThumbnail.isNullOrBlank()) {
+        report.copy(thumbnailUrl = backupThumbnail)
+    } else {
+        report
+    }
+
     return AdminActionHistoryItem(
         id = id,
-        report = report,
+        report = resolvedReport,
         actionStatus = status,
-        actionLabel = formatAdminActionLabel(status, report.type, language),
+        actionLabel = formatAdminActionLabel(status, resolvedReport.type, language),
         actionDateShort = formatReportDateShort(resolvedAtMillis, effectiveLanguage),
         actionDateLong = formatReportDateIndonesian(resolvedAtMillis, effectiveLanguage),
         actionTimestampMillis = resolvedAtMillis,
@@ -417,17 +432,25 @@ internal fun buildResolveReportPayload(
 
 internal fun sanitizePostBackupMap(raw: Map<String, Any?>?): Map<String, Any>? {
     if (raw.isNullOrEmpty()) return null
-    val allowedKeys = setOf(
+    val allowedNonImageKeys = setOf(
         "authorId", "authorName", "authorDisplayName", "authorUsername",
         "caption", "category", "searchKeywords",
-        "imageUrl", "taggedFriendIds", "taggedFriends",
+        "taggedFriendIds", "taggedFriends",
         "likes", "likedByIds", "likedByNames", "comment", "Share",
+    )
+    val resolvedImages = parsePostImageUrlsFromRaw(
+        rawImageUrl = raw["imageUrl"],
+        rawImageUrls = raw["imageUrls"],
     )
     return buildMap {
         raw.forEach { (key, value) ->
-            if (key in allowedKeys && value != null) {
+            if (key in allowedNonImageKeys && value != null) {
                 put(key, value)
             }
+        }
+        if (resolvedImages.isNotEmpty()) {
+            put("imageUrl", resolvedImages.first())
+            put("imageUrls", resolvedImages)
         }
     }.takeIf { it.isNotEmpty() }
 }
@@ -475,11 +498,18 @@ internal fun buildRestorePostPayload(
             ?.take(100)
             ?.takeIf { it.isNotEmpty() }
             ?.let { put("searchKeywords", it) }
-        val imageUrl = ((backup?.get("imageUrl") as? String)?.takeIf { it.isNotBlank() })
-            ?: item.report.thumbnailUrl
-        if (!imageUrl.isNullOrBlank()) {
-            put("imageUrl", imageUrl.take(1000))
+        val resolvedImages = parsePostImageUrlsFromRaw(
+            rawImageUrl = backup?.get("imageUrl"),
+            rawImageUrls = backup?.get("imageUrls"),
+        ).ifEmpty {
+            resolvePostImageUrls(imageUrl = item.report.thumbnailUrl)
         }
+        putAll(
+            buildPostImagePayloadFields(
+                imageUrl = resolvedImages.firstOrNull(),
+                imageUrls = resolvedImages,
+            ),
+        )
         (backup?.get("taggedFriendIds") as? List<*>)
             ?.mapNotNull { it as? String }
             ?.take(50)
@@ -858,7 +888,7 @@ fun submitPostReport(
         reportCategory = reportCategory,
         reportDescription = reportDescription,
         contentPreview = post.caption,
-        thumbnailUrl = post.imageUrl,
+        thumbnailUrl = post.primaryImageUrl,
         postDocumentId = post.id,
         postTime = post.time,
         likesCount = post.likesCount.toInt(),
@@ -912,7 +942,7 @@ fun submitUserPostReport(
         reportCategory = reportCategory,
         reportDescription = reportDescription,
         contentPreview = post.caption,
-        thumbnailUrl = post.imageUrl,
+        thumbnailUrl = post.effectiveImageUrls.firstOrNull(),
         postDocumentId = post.documentId,
         postTime = post.time,
         language = language,

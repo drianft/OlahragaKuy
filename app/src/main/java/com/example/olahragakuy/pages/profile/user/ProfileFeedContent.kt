@@ -7,7 +7,6 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,9 +33,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.outlined.Photo
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -55,9 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
@@ -70,7 +64,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.SubcomposeAsyncImage
 import com.example.olahragakuy.R
 import com.example.olahragakuy.pages.posts.FEED_CAPTION_MAX_LINES
 import com.example.olahragakuy.pages.posts.FollowingFriend
@@ -80,6 +73,7 @@ import com.example.olahragakuy.pages.posts.formatCompactPostTimeFromRawLabel
 import com.example.olahragakuy.pages.posts.formatPostTopicHashtags
 import com.example.olahragakuy.pages.posts.formatTaggedFriendsSummary
 import com.example.olahragakuy.ui.components.KuyUserAvatar
+import com.example.olahragakuy.ui.components.PostImageCarousel
 import com.example.olahragakuy.ui.components.PostMetaTagsSection
 import com.example.olahragakuy.ui.components.PostTaggedFriendsBottomSheet
 import com.example.olahragakuy.ui.components.resolvePostCaptionTypography
@@ -168,8 +162,9 @@ private fun launchProfilePostShareIntent(
 ) {
     val shareText = buildString {
         append("$authorDisplayName ($authorHandle): ${post.caption}")
-        if (!post.imageUrl.isNullOrBlank()) {
-            append("\n${post.imageUrl}")
+        val shareImageUrl = post.effectiveImageUrls.firstOrNull()
+        if (!shareImageUrl.isNullOrBlank()) {
+            append("\n$shareImageUrl")
         }
     }
     val shareIntent = Intent(Intent.ACTION_SEND).apply {
@@ -231,6 +226,7 @@ internal fun ProfileFeedContent(
     onImageClick: ((UserPost) -> Unit)? = null,
     onAuthorClick: ((userId: String, displayName: String) -> Unit)? = null,
     header: @Composable () -> Unit = {},
+    onImageClickAt: ((UserPost, Int) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
@@ -306,6 +302,7 @@ internal fun ProfileFeedContent(
                         null
                     },
                     onImageClick = onImageClick?.let { callback -> { callback(post) } },
+                    onImageClickAt = onImageClickAt?.let { callback -> { index -> callback(post, index) } },
                     canEdit = onOpenEditPost != null || onEditPost != null,
                     canDelete = onDeletePost != null,
                     onEditClick = {
@@ -435,6 +432,7 @@ fun ProfileTaggedFeedContent(
     emptyMessage: String = LocalAppStrings.current.profile.emptyTaggedPostsMessage,
     listState: LazyListState = rememberLazyListState(),
     header: @Composable () -> Unit = {},
+    onImageClickAt: ((UserPost, Int) -> Unit)? = null,
 ) {
     val isPreview = LocalInspectionMode.current
     val context = LocalContext.current
@@ -527,6 +525,7 @@ fun ProfileTaggedFeedContent(
                             )
                         }
                     },
+                    onImageClickAt = onImageClickAt?.let { callback -> { index -> callback(hydratedPost, index) } },
                 )
             }
         }
@@ -543,6 +542,7 @@ private fun ProfilePostXItem(
     onClick: () -> Unit = {},
     onAuthorClick: (() -> Unit)? = null,
     onImageClick: (() -> Unit)? = null,
+    onImageClickAt: ((Int) -> Unit)? = null,
     canEdit: Boolean = false,
     canDelete: Boolean = false,
     onEditClick: () -> Unit = {},
@@ -788,8 +788,9 @@ private fun ProfilePostXItem(
                 }
 
                 // 2. Caption menempel rapat langsung di bawah Header (Adaptive Typography + 3 baris di feed)
+                val postImages = remember(post.imageUrl, post.imageUrls) { post.effectiveImageUrls }
                 if (post.caption.isNotBlank()) {
-                    val captionSpec = resolvePostCaptionTypography(post.caption, post.imageUrl)
+                    val captionSpec = resolvePostCaptionTypography(post.caption, postImages)
                     var hasCaptionOverflow by remember(post.documentId, post.id, post.caption, isPreview) {
                         mutableStateOf(
                             isPreview &&
@@ -838,66 +839,18 @@ private fun ProfilePostXItem(
                     )
                 }
 
-                // 4. Media / Foto Postingan
-                if (!post.imageUrl.isNullOrBlank()) {
+                // 4. Media / Foto Postingan (1 foto atau carousel 2..5 foto via PostImageCarousel)
+                if (postImages.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    val mediaShape = RoundedCornerShape(12.dp)
-                    val mediaModifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 180.dp, max = 360.dp)
-                        .clip(mediaShape)
-                        .border(0.8.dp, HomeBlue, mediaShape)
-                        .then(
-                            if (onImageClick != null) {
-                                Modifier.clickable(
-                                    onClickLabel = strings.feed.imageViewerImageDesc,
-                                    onClick = onImageClick,
-                                )
-                            } else {
-                                Modifier
-                            },
-                        )
-
-                    if (isPreview) {
-                        ProfilePostPreviewPhotoPlaceholder(
-                            contentDescription = profileStrings.postPhotoByAuthorDesc(displayName),
-                            modifier = mediaModifier.height(188.dp),
-                        )
-                    } else {
-                        SubcomposeAsyncImage(
-                            model = post.imageUrl,
-                            contentDescription = profileStrings.postPhotoByAuthorDesc(displayName),
-                            contentScale = ContentScale.Crop,
-                            modifier = mediaModifier,
-                            loading = {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(200.dp)
-                                        .background(HomeBlue.copy(alpha = 0.35f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    CircularProgressIndicator(color = HomeOrange, modifier = Modifier.size(28.dp))
-                                }
-                            },
-                            error = {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(180.dp)
-                                        .background(HomeBlue.copy(alpha = 0.35f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = profileStrings.postPhotoLoadFailed,
-                                        color = FeedMetaMutedColor,
-                                        fontFamily = Poppins,
-                                        fontSize = 12.sp,
-                                    )
-                                }
-                            },
-                        )
-                    }
+                    PostImageCarousel(
+                        imageUrls = postImages,
+                        contentDescription = strings.feed.imageViewerImageDesc,
+                        onImageClick = if (onImageClickAt != null || onImageClick != null) {
+                            { index -> onImageClickAt?.invoke(index) ?: onImageClick?.invoke() }
+                        } else {
+                            null
+                        },
+                    )
                 }
 
                 // 5. Action Bar kompak ala X dengan status & counter live
@@ -971,6 +924,7 @@ private fun ProfileTaggedPostXItem(
     onCommentClick: () -> Unit = {},
     onLikeClick: (() -> Unit)? = null,
     onShareClick: () -> Unit = {},
+    onImageClickAt: ((Int) -> Unit)? = null,
 ) {
     val isPreview = LocalInspectionMode.current
     val strings = LocalAppStrings.current
@@ -1104,8 +1058,9 @@ private fun ProfileTaggedPostXItem(
                 }
 
                 // 2. Caption ringkas (adaptif, maks 3 baris + "Lihat selengkapnya")
+                val postImages = remember(post.imageUrl, post.imageUrls) { post.effectiveImageUrls }
                 if (post.caption.isNotBlank()) {
-                    val captionSpec = resolvePostCaptionTypography(post.caption, post.imageUrl)
+                    val captionSpec = resolvePostCaptionTypography(post.caption, postImages)
                     var hasCaptionOverflow by remember(post.documentId, post.id, post.caption, isPreview) {
                         mutableStateOf(
                             isPreview &&
@@ -1154,56 +1109,17 @@ private fun ProfileTaggedPostXItem(
                     )
                 }
 
-                // 4. Preview foto ringkas jika postingan bergambar
-                if (!post.imageUrl.isNullOrBlank()) {
+                // 4. Preview foto ringkas (1 foto atau carousel 2..5 foto via PostImageCarousel)
+                if (postImages.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    val mediaShape = RoundedCornerShape(10.dp)
-                    val mediaModifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 140.dp, max = 220.dp)
-                        .clip(mediaShape)
-                        .border(0.8.dp, HomeBlue, mediaShape)
-
-                    if (isPreview) {
-                        ProfilePostPreviewPhotoPlaceholder(
-                            contentDescription = profileStrings.postPhotoByAuthorDesc(authorDisplayName),
-                            modifier = mediaModifier.height(156.dp),
-                        )
-                    } else {
-                        SubcomposeAsyncImage(
-                            model = post.imageUrl,
-                            contentDescription = profileStrings.postPhotoByAuthorDesc(authorDisplayName),
-                            contentScale = ContentScale.Crop,
-                            modifier = mediaModifier,
-                            loading = {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(156.dp)
-                                        .background(HomeBlue.copy(alpha = 0.35f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    CircularProgressIndicator(color = HomeOrange, modifier = Modifier.size(24.dp))
-                                }
-                            },
-                            error = {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(140.dp)
-                                        .background(HomeBlue.copy(alpha = 0.35f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = profileStrings.postPhotoLoadFailed,
-                                        color = FeedMetaMutedColor,
-                                        fontFamily = Poppins,
-                                        fontSize = 12.sp,
-                                    )
-                                }
-                            },
-                        )
-                    }
+                    PostImageCarousel(
+                        imageUrls = postImages,
+                        contentDescription = strings.feed.imageViewerImageDesc,
+                        minImageHeight = 140.dp,
+                        maxImageHeight = 220.dp,
+                        carouselAspectRatio = 1.45f,
+                        onImageClick = onImageClickAt,
+                    )
                 }
 
                 // 5. Bar aksi/metrik kompak
@@ -1265,28 +1181,6 @@ private fun ProfileTaggedPostXItem(
 }
 
 @Composable
-private fun ProfilePostPreviewPhotoPlaceholder(
-    contentDescription: String,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier.background(
-            Brush.linearGradient(
-                colors = listOf(Color(0xFF1F3C5C), Color(0xFF10243A)),
-            ),
-        ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = Icons.Outlined.Photo,
-            contentDescription = contentDescription,
-            tint = Color.White.copy(alpha = 0.45f),
-            modifier = Modifier.size(34.dp),
-        )
-    }
-}
-
-@Composable
 private fun ProfilePostActionButton(
     @DrawableRes iconRes: Int,
     contentDescription: String,
@@ -1334,7 +1228,12 @@ private fun ProfileFeedContentXStylePreview() {
                     id = 1,
                     caption = "Olahraga bareng pagi ini seru banget, semua semangat sampai selesai!",
                     time = "Dec 4, 2026 11:14 PM",
-                    imageUrl = "https://example.com/jogging.jpg",
+                    imageUrl = "https://example.com/jogging-1.jpg",
+                    imageUrls = listOf(
+                        "https://example.com/jogging-1.jpg",
+                        "https://example.com/jogging-2.jpg",
+                        "https://example.com/jogging-3.jpg",
+                    ),
                     category = "Foto Orang, Kardio",
                     taggedNames = listOf("Evan", "Farel", "Nadia", "Bima"),
                     taggedFriends = listOf(
@@ -1383,7 +1282,12 @@ private fun ProfileFeedContentXStyleEnPreview() {
                     id = 1,
                     caption = "Morning workout with friends today, great energy from start to finish!",
                     time = "Dec 4, 2026 11:14 PM",
-                    imageUrl = "https://example.com/jogging.jpg",
+                    imageUrl = "https://example.com/jogging-1.jpg",
+                    imageUrls = listOf(
+                        "https://example.com/jogging-1.jpg",
+                        "https://example.com/jogging-2.jpg",
+                        "https://example.com/jogging-3.jpg",
+                    ),
                     category = "Foto Orang, Kardio",
                     taggedNames = listOf("Evan", "Farel", "Nadia", "Bima"),
                     taggedFriends = listOf(
@@ -1431,7 +1335,12 @@ private fun ProfileTaggedFeedIdPreview() {
                     documentId = "tag_1",
                     caption = "Jogging bareng pagi ini ditemani cuaca cerah!",
                     time = "3 jam lalu",
-                    imageUrl = "https://example.com/tagged_run.jpg",
+                    imageUrl = "https://example.com/tagged_run_1.jpg",
+                    imageUrls = listOf(
+                        "https://example.com/tagged_run_1.jpg",
+                        "https://example.com/tagged_run_2.jpg",
+                        "https://example.com/tagged_run_3.jpg",
+                    ),
                     category = "Lari, Kardio",
                     taggedNames = listOf("Bibi Olahraga", "Nadia"),
                     taggedFriends = listOf(
@@ -1483,7 +1392,12 @@ private fun ProfileTaggedFeedEnPreview() {
                     documentId = "tag_1",
                     caption = "Morning jog together with clear blue skies!",
                     time = "3 jam lalu",
-                    imageUrl = "https://example.com/tagged_run.jpg",
+                    imageUrl = "https://example.com/tagged_run_1.jpg",
+                    imageUrls = listOf(
+                        "https://example.com/tagged_run_1.jpg",
+                        "https://example.com/tagged_run_2.jpg",
+                        "https://example.com/tagged_run_3.jpg",
+                    ),
                     category = "Lari, Kardio",
                     taggedNames = listOf("Bibi Olahraga", "Nadia"),
                     taggedFriends = listOf(

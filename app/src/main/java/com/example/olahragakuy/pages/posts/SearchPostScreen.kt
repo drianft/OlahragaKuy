@@ -169,8 +169,8 @@ fun filterSearchPostsByTab(
     tab: SearchSubTab,
 ): List<PostUiModel> = when (tab) {
     SearchSubTab.SEMUA -> posts
-    SearchSubTab.TEKS -> posts.filter { it.imageUrl.isNullOrBlank() }
-    SearchSubTab.FOTO -> posts.filter { !it.imageUrl.isNullOrBlank() }
+    SearchSubTab.TEKS -> posts.filter { it.effectiveImageUrls.isEmpty() }
+    SearchSubTab.FOTO -> posts.filter { it.effectiveImageUrls.isNotEmpty() }
     SearchSubTab.AKUN -> emptyList()
 }
 
@@ -200,9 +200,9 @@ data class SearchExploreAllSections(
 /**
  * Membentuk struktur 3 seksi terpisah untuk tab `Semua` pada mode Explore:
  * - Seksi 1: akun hingga [accountLimit], `hasMoreAccounts = accounts.size > accountLimit`.
- * - Seksi 2: postingan *text-only* (`imageUrl.isNullOrBlank()`) hingga [textPostLimit],
+ * - Seksi 2: postingan *text-only* (`effectiveImageUrls.isEmpty()`) hingga [textPostLimit],
  *   `hasMoreTextPosts = allTextPosts.size > textPostLimit`.
- * - Seksi 3: seluruh postingan bergambar (`!imageUrl.isNullOrBlank()`) tanpa batas.
+ * - Seksi 3: seluruh postingan bergambar (`effectiveImageUrls.isNotEmpty()`) tanpa batas.
  */
 fun buildSearchExploreAllSections(
     accounts: List<SearchAccountItem>,
@@ -213,9 +213,9 @@ fun buildSearchExploreAllSections(
     val safeAccountLimit = accountLimit.coerceAtLeast(0)
     val safeTextLimit = textPostLimit.coerceAtLeast(0)
     val topAccounts = accounts.take(safeAccountLimit)
-    val allTextPosts = posts.filter { it.imageUrl.isNullOrBlank() }
+    val allTextPosts = posts.filter { it.effectiveImageUrls.isEmpty() }
     val topTextPosts = allTextPosts.take(safeTextLimit)
-    val allPhotoPosts = posts.filter { !it.imageUrl.isNullOrBlank() }
+    val allPhotoPosts = posts.filter { it.effectiveImageUrls.isNotEmpty() }
     return SearchExploreAllSections(
         accounts = topAccounts,
         hasMoreAccounts = accounts.size > safeAccountLimit,
@@ -351,6 +351,11 @@ private val PreviewSearchPosts = listOf(
         compactTimeLabel = "4j",
         caption = "Selesai jogging pagi 4 km bareng komunitas, segar banget rasanya.",
         imageUrl = "preview://local-photo-1",
+        imageUrls = listOf(
+            "preview://local-photo-1",
+            "preview://local-photo-2",
+            "preview://local-photo-3",
+        ),
         category = "Lari, Kardio",
         searchKeywords = listOf("lari", "kardio", "jogging", "manusia.biasa"),
         likesCount = 24L,
@@ -453,6 +458,7 @@ fun SearchPostScreen(
     var notice by rememberSaveable { mutableStateOf<String?>(null) }
     var activeCommentPostId by remember { mutableStateOf<String?>(null) }
     var activeImageViewerPostId by remember { mutableStateOf<String?>(null) }
+    var activeImageViewerInitialPage by remember { mutableIntStateOf(0) }
 
     DisposableEffect(isPreview, postsRetry) {
         var listener: ListenerRegistration? = null
@@ -686,8 +692,9 @@ fun SearchPostScreen(
     val handleSharePost: (PostUiModel) -> Unit = { targetPost ->
         val shareText = buildString {
             append("${targetPost.authorDisplayName}: ${targetPost.caption}")
-            if (!targetPost.imageUrl.isNullOrBlank()) {
-                append("\n${targetPost.imageUrl}")
+            val shareImageUrl = targetPost.primaryImageUrl
+            if (!shareImageUrl.isNullOrBlank()) {
+                append("\n$shareImageUrl")
             }
         }
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
@@ -704,14 +711,14 @@ fun SearchPostScreen(
 
     val activeViewerPost = activeImageViewerPostId?.let { targetId ->
         effectivePosts.firstOrNull { it.id == targetId }
-            ?.takeIf { !it.imageUrl.isNullOrBlank() }
+            ?.takeIf { it.effectiveImageUrls.isNotEmpty() }
     }
 
     val renderPostCard: @Composable (PostUiModel) -> Unit = { post ->
         HomePostCard(
             post = post,
             isLiked = currentUser?.uid != null && currentUser.uid in post.likedByIds,
-            preparedImage = if (isPreview && !post.imageUrl.isNullOrBlank()) {
+            preparedImage = if (isPreview && post.effectiveImageUrls.size == 1) {
                 ColorPainter(HomeBlue)
             } else {
                 null
@@ -722,7 +729,10 @@ fun SearchPostScreen(
             onCommentClick = { activeCommentPostId = post.id },
             onAuthorClick = { openProfile(post.authorId, post.authorDisplayName) },
             onTaggedFriendClick = { uid, name -> openProfile(uid, name) },
-            onImageClick = { activeImageViewerPostId = post.id },
+            onImageClickAt = { pageIndex ->
+                activeImageViewerPostId = post.id
+                activeImageViewerInitialPage = pageIndex
+            },
             onPostClick = { onOpenPostDetail(post.id) },
         )
     }
@@ -1087,16 +1097,21 @@ fun SearchPostScreen(
         // Overlay penampil gambar layar penuh di lapisan teratas (di luar nestedScroll & setelah BackHandler pencarian aktif)
         activeViewerPost?.let { viewerPost ->
             KuyFullscreenImageViewer(
-                imageUrl = viewerPost.imageUrl.orEmpty(),
+                imageUrls = viewerPost.effectiveImageUrls,
+                initialPage = activeImageViewerInitialPage,
                 caption = viewerPost.caption,
                 isLiked = currentUser?.uid != null && currentUser.uid in viewerPost.likedByIds,
                 likesCount = viewerPost.likesCount.toInt(),
                 commentsCount = viewerPost.commentsCount.toInt(),
                 sharesCount = viewerPost.sharesCount.toInt(),
-                onDismiss = { activeImageViewerPostId = null },
+                onDismiss = {
+                    activeImageViewerPostId = null
+                    activeImageViewerInitialPage = 0
+                },
                 onLikeClick = { handleLikePost(viewerPost) },
                 onCommentClick = {
                     activeImageViewerPostId = null
+                    activeImageViewerInitialPage = 0
                     activeCommentPostId = viewerPost.id
                 },
                 onShareClick = { handleSharePost(viewerPost) },

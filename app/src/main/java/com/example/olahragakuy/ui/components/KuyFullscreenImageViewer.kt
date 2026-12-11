@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -38,6 +40,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -137,6 +140,18 @@ fun clampImagePanOffset(
 /** Swipe-down untuk menutup viewer hanya aktif saat gambar belum di-zoom (`scale <= 1.01f`). */
 fun canSwipeDownToDismiss(scale: Float): Boolean = scale <= SWIPE_DISMISS_SCALE_TOLERANCE
 
+/** Swipe horizontal antar-halaman pager hanya aktif saat gambar berada di skala normal (`<= 1.05f`). */
+fun canSwipePagerAtScale(
+    scale: Float,
+    maxScaleForSwipe: Float = 1.05f,
+): Boolean = scale <= maxScaleForSwipe
+
+/** Menjamin halaman awal viewer berada pada indeks valid `0 until pageCount`. */
+fun coerceViewerInitialPage(
+    initialPage: Int,
+    pageCount: Int,
+): Int = if (pageCount <= 0) 0 else initialPage.coerceIn(0, pageCount - 1)
+
 /** Menentukan apakah pelepasan jari pada swipe-down harus menutup viewer. */
 fun shouldDismissImageViewer(
     scale: Float,
@@ -158,9 +173,8 @@ fun computeViewerScrimAlpha(
 }
 
 /**
- * Overlay penampil foto layar penuh bergaya X untuk Home, Search, Profile, dan PostDetail.
- * Mendukung pinch-to-zoom (`1f..4f`), double-tap zoom (`1f ↔ 2.5f`), pan ter-clamp,
- * swipe-down untuk menutup pada skala `1f`, serta single-tap untuk toggle chrome.
+ * Overload kompatibel mundur untuk penampil 1 foto layar penuh.
+ * Mendelegasikan langsung ke overload multi-foto dengan `imageUrls = listOf(imageUrl)`.
  */
 @Composable
 fun KuyFullscreenImageViewer(
@@ -176,20 +190,73 @@ fun KuyFullscreenImageViewer(
     onShareClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    KuyFullscreenImageViewer(
+        imageUrls = listOf(imageUrl),
+        initialPage = 0,
+        caption = caption,
+        isLiked = isLiked,
+        likesCount = likesCount,
+        commentsCount = commentsCount,
+        sharesCount = sharesCount,
+        onDismiss = onDismiss,
+        onLikeClick = onLikeClick,
+        onCommentClick = onCommentClick,
+        onShareClick = onShareClick,
+        modifier = modifier,
+    )
+}
+
+/**
+ * Overlay penampil foto layar penuh bergaya X untuk Home, Search, Profile, dan PostDetail.
+ * Mendukung 1..5 foto dengan `HorizontalPager` (swipe kiri/kanan pada skala normal),
+ * pinch-to-zoom (`1f..4f`), double-tap zoom (`1f ↔ 2.5f`), pan ter-clamp,
+ * swipe-down untuk menutup pada skala `1f`, serta single-tap untuk toggle chrome.
+ */
+@Composable
+fun KuyFullscreenImageViewer(
+    imageUrls: List<String>,
+    initialPage: Int = 0,
+    caption: String = "",
+    isLiked: Boolean = false,
+    likesCount: Int = 0,
+    commentsCount: Int = 0,
+    sharesCount: Int = 0,
+    onDismiss: () -> Unit,
+    onLikeClick: (() -> Unit)? = null,
+    onCommentClick: (() -> Unit)? = null,
+    onShareClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val safeUrls = remember(imageUrls) {
+        imageUrls.map { it.trim() }.filter { it.isNotEmpty() }
+    }
+    if (safeUrls.isEmpty()) return
+
     val isPreview = LocalInspectionMode.current
     val context = LocalContext.current
     val density = LocalDensity.current
     val feedStrings = LocalAppStrings.current.feed
     val currentOnDismiss by rememberUpdatedState(onDismiss)
 
-    var scale by remember(imageUrl) { mutableFloatStateOf(IMAGE_VIEWER_MIN_SCALE) }
-    var panOffset by remember(imageUrl) { mutableStateOf(Offset.Zero) }
-    var dragOffsetY by remember(imageUrl) { mutableFloatStateOf(0f) }
-    var showChrome by remember(imageUrl) { mutableStateOf(true) }
-    var isGesturing by remember(imageUrl) { mutableStateOf(false) }
+    val safeInitialPage = coerceViewerInitialPage(initialPage, safeUrls.size)
+    val pagerState = rememberPagerState(
+        initialPage = safeInitialPage,
+        pageCount = { safeUrls.size },
+    )
+
+    var scale by remember(safeUrls) { mutableFloatStateOf(IMAGE_VIEWER_MIN_SCALE) }
+    var panOffset by remember(safeUrls) { mutableStateOf(Offset.Zero) }
+    var dragOffsetY by remember(safeUrls) { mutableFloatStateOf(0f) }
+    var showChrome by remember(safeUrls) { mutableStateOf(true) }
+    var isGesturing by remember(safeUrls) { mutableStateOf(false) }
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
-    var isImageLoading by remember(imageUrl) { mutableStateOf(!isPreview) }
-    var isImageError by remember(imageUrl) { mutableStateOf(false) }
+
+    LaunchedEffect(pagerState.currentPage) {
+        isGesturing = false
+        scale = IMAGE_VIEWER_MIN_SCALE
+        panOffset = Offset.Zero
+        dragOffsetY = 0f
+    }
 
     BackHandler(enabled = true) {
         currentOnDismiss()
@@ -225,226 +292,286 @@ fun KuyFullscreenImageViewer(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = scrimAlpha))
-            .onSizeChanged { viewportSize = it }
-            .pointerInput(imageUrl) {
-                detectTapGestures(
-                    onTap = {
-                        showChrome = !showChrome
-                    },
-                    onDoubleTap = {
-                        isGesturing = false
-                        val nextScale = toggleDoubleTapZoomScale(scale)
-                        scale = nextScale
-                        dragOffsetY = 0f
-                        if (canSwipeDownToDismiss(nextScale)) {
-                            panOffset = Offset.Zero
-                        } else {
-                            val (clampedX, clampedY) = clampImagePanOffset(
-                                offsetX = panOffset.x,
-                                offsetY = panOffset.y,
-                                scale = nextScale,
-                                viewportWidthPx = viewportSize.width.toFloat(),
-                                viewportHeightPx = viewportSize.height.toFloat(),
-                            )
-                            panOffset = Offset(clampedX, clampedY)
-                        }
-                    },
-                )
-            }
-            .pointerInput(imageUrl) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    val touchSlop = viewConfiguration.touchSlop
-                    var gestureStarted = false
-                    var isSwipingDown = false
-                    var accumulatedDx = 0f
-                    var accumulatedDy = 0f
+            .onSizeChanged { viewportSize = it },
+        contentAlignment = Alignment.Center,
+    ) {
+        HorizontalPager(
+            state = pagerState,
+            userScrollEnabled = canSwipePagerAtScale(scale),
+            modifier = Modifier.fillMaxSize(),
+        ) { page ->
+            val pageUrl = safeUrls[page]
+            val isCurrentPage = page == pagerState.currentPage
+            var isImageLoading by remember(pageUrl) { mutableStateOf(!isPreview) }
+            var isImageError by remember(pageUrl) { mutableStateOf(false) }
 
-                    try {
-                        do {
-                            val event = awaitPointerEvent()
-                            val activeChanges = event.changes.filter { it.pressed }
-                            if (activeChanges.isEmpty()) break
+            val pageScale = if (isCurrentPage) animatedScale else IMAGE_VIEWER_MIN_SCALE
+            val pageTranslationX = if (isCurrentPage) animatedTranslationX else 0f
+            val pageTranslationY = if (isCurrentPage) animatedTranslationY else 0f
 
-                            val pressedCount = activeChanges.size
-                            if (pressedCount >= 2) {
-                                // Multi-touch pinch zoom + pan
-                                val zoomChange = event.calculateZoom()
-                                val panChange = event.calculatePan()
-                                val nextScale = clampImageViewerScale(scale * zoomChange)
-                                val (clampedX, clampedY) = clampImagePanOffset(
-                                    offsetX = panOffset.x + panChange.x,
-                                    offsetY = panOffset.y + panChange.y,
-                                    scale = nextScale,
-                                    viewportWidthPx = viewportSize.width.toFloat(),
-                                    viewportHeightPx = viewportSize.height.toFloat(),
-                                )
-                                gestureStarted = true
-                                isSwipingDown = false
-                                isGesturing = true
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(pageUrl, page) {
+                        detectTapGestures(
+                            onTap = {
+                                showChrome = !showChrome
+                            },
+                            onDoubleTap = {
+                                if (page != pagerState.currentPage) return@detectTapGestures
+                                isGesturing = false
+                                val nextScale = toggleDoubleTapZoomScale(scale)
                                 scale = nextScale
-                                panOffset = Offset(clampedX, clampedY)
                                 dragOffsetY = 0f
-                                activeChanges.forEach { change ->
-                                    if (change.positionChanged()) change.consume()
+                                if (canSwipeDownToDismiss(nextScale)) {
+                                    panOffset = Offset.Zero
+                                } else {
+                                    val (clampedX, clampedY) = clampImagePanOffset(
+                                        offsetX = panOffset.x,
+                                        offsetY = panOffset.y,
+                                        scale = nextScale,
+                                        viewportWidthPx = viewportSize.width.toFloat(),
+                                        viewportHeightPx = viewportSize.height.toFloat(),
+                                    )
+                                    panOffset = Offset(clampedX, clampedY)
                                 }
-                            } else {
-                                val panChange = event.calculatePan()
-                                accumulatedDx += panChange.x
-                                accumulatedDy += panChange.y
+                            },
+                        )
+                    }
+                    .pointerInput(pageUrl, page) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            val touchSlop = viewConfiguration.touchSlop
+                            var gestureStarted = false
+                            var isSwipingDown = false
+                            var isHorizontalPagerDrag = false
+                            var accumulatedDx = 0f
+                            var accumulatedDy = 0f
 
-                                if (!canSwipeDownToDismiss(scale)) {
-                                    // Pan saat gambar sedang di-zoom
-                                    if (!gestureStarted &&
-                                        (abs(accumulatedDx) > touchSlop || abs(accumulatedDy) > touchSlop)
-                                    ) {
-                                        gestureStarted = true
-                                        isGesturing = true
-                                    }
-                                    if (gestureStarted) {
+                            try {
+                                do {
+                                    val event = awaitPointerEvent()
+                                    val activeChanges = event.changes.filter { it.pressed }
+                                    if (activeChanges.isEmpty()) break
+                                    if (page != pagerState.currentPage) break
+
+                                    val pressedCount = activeChanges.size
+                                    if (pressedCount >= 2) {
+                                        // Multi-touch pinch zoom + pan
+                                        val zoomChange = event.calculateZoom()
+                                        val panChange = event.calculatePan()
+                                        val nextScale = clampImageViewerScale(scale * zoomChange)
                                         val (clampedX, clampedY) = clampImagePanOffset(
                                             offsetX = panOffset.x + panChange.x,
                                             offsetY = panOffset.y + panChange.y,
-                                            scale = scale,
+                                            scale = nextScale,
                                             viewportWidthPx = viewportSize.width.toFloat(),
                                             viewportHeightPx = viewportSize.height.toFloat(),
                                         )
+                                        gestureStarted = true
+                                        isSwipingDown = false
+                                        isHorizontalPagerDrag = false
+                                        isGesturing = true
+                                        scale = nextScale
                                         panOffset = Offset(clampedX, clampedY)
                                         dragOffsetY = 0f
                                         activeChanges.forEach { change ->
                                             if (change.positionChanged()) change.consume()
                                         }
-                                    }
-                                } else {
-                                    // Swipe-down untuk tutup hanya bila gerak dominan vertikal ke bawah
-                                    if (!isSwipingDown &&
-                                        accumulatedDy > touchSlop &&
-                                        abs(accumulatedDy) > abs(accumulatedDx)
-                                    ) {
-                                        isSwipingDown = true
-                                        gestureStarted = true
-                                        isGesturing = true
-                                    }
-                                    if (isSwipingDown) {
-                                        dragOffsetY = (dragOffsetY + panChange.y).coerceAtLeast(0f)
-                                        activeChanges.forEach { change ->
-                                            if (change.positionChanged()) change.consume()
+                                    } else {
+                                        val panChange = event.calculatePan()
+                                        accumulatedDx += panChange.x
+                                        accumulatedDy += panChange.y
+
+                                        if (!canSwipeDownToDismiss(scale)) {
+                                            // Pan saat gambar sedang di-zoom
+                                            if (!gestureStarted &&
+                                                (abs(accumulatedDx) > touchSlop || abs(accumulatedDy) > touchSlop)
+                                            ) {
+                                                gestureStarted = true
+                                                isGesturing = true
+                                            }
+                                            if (gestureStarted) {
+                                                val (clampedX, clampedY) = clampImagePanOffset(
+                                                    offsetX = panOffset.x + panChange.x,
+                                                    offsetY = panOffset.y + panChange.y,
+                                                    scale = scale,
+                                                    viewportWidthPx = viewportSize.width.toFloat(),
+                                                    viewportHeightPx = viewportSize.height.toFloat(),
+                                                )
+                                                panOffset = Offset(clampedX, clampedY)
+                                                dragOffsetY = 0f
+                                                activeChanges.forEach { change ->
+                                                    if (change.positionChanged()) change.consume()
+                                                }
+                                            }
+                                        } else {
+                                            // Biarkan swipe horizontal diteruskan ke HorizontalPager
+                                            if (!isSwipingDown && !isHorizontalPagerDrag) {
+                                                if (abs(accumulatedDx) > touchSlop &&
+                                                    abs(accumulatedDx) > abs(accumulatedDy)
+                                                ) {
+                                                    isHorizontalPagerDrag = true
+                                                } else if (accumulatedDy > touchSlop &&
+                                                    abs(accumulatedDy) > abs(accumulatedDx)
+                                                ) {
+                                                    isSwipingDown = true
+                                                    gestureStarted = true
+                                                    isGesturing = true
+                                                }
+                                            }
+                                            if (isSwipingDown) {
+                                                dragOffsetY = (dragOffsetY + panChange.y).coerceAtLeast(0f)
+                                                activeChanges.forEach { change ->
+                                                    if (change.positionChanged()) change.consume()
+                                                }
+                                            }
                                         }
+                                    }
+                                } while (event.changes.any { it.pressed })
+                            } finally {
+                                if (isSwipingDown) {
+                                    if (shouldDismissImageViewer(scale, dragOffsetY, dismissThresholdPx)) {
+                                        currentOnDismiss()
+                                    } else {
+                                        isGesturing = false
+                                        dragOffsetY = 0f
+                                    }
+                                } else if (gestureStarted) {
+                                    isGesturing = false
+                                    if (canSwipeDownToDismiss(scale)) {
+                                        scale = IMAGE_VIEWER_MIN_SCALE
+                                        panOffset = Offset.Zero
                                     }
                                 }
                             }
-                        } while (event.changes.any { it.pressed })
-                    } finally {
-                        if (isSwipingDown) {
-                            if (shouldDismissImageViewer(scale, dragOffsetY, dismissThresholdPx)) {
-                                currentOnDismiss()
-                            } else {
-                                isGesturing = false
-                                dragOffsetY = 0f
-                            }
-                        } else if (gestureStarted) {
-                            isGesturing = false
-                            if (canSwipeDownToDismiss(scale)) {
-                                scale = IMAGE_VIEWER_MIN_SCALE
-                                panOffset = Offset.Zero
-                            }
                         }
-                    }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                // Konten Foto Utama (aman di @Preview lewat LocalInspectionMode)
+                if (isPreview) {
+                    PreviewSamplePhoto(
+                        pageIndex = page,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(4f / 5f)
+                            .graphicsLayer {
+                                scaleX = pageScale
+                                scaleY = pageScale
+                                translationX = pageTranslationX
+                                translationY = pageTranslationY
+                            },
+                    )
+                } else {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context)
+                            .data(pageUrl)
+                            .crossfade(true)
+                            .build(),
+                        contentDescription = feedStrings.imageViewerImageDesc,
+                        contentScale = ContentScale.Fit,
+                        onLoading = {
+                            isImageLoading = true
+                            isImageError = false
+                        },
+                        onSuccess = {
+                            isImageLoading = false
+                            isImageError = false
+                        },
+                        onError = {
+                            isImageLoading = false
+                            isImageError = true
+                        },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = pageScale
+                                scaleY = pageScale
+                                translationX = pageTranslationX
+                                translationY = pageTranslationY
+                            },
+                    )
                 }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        // Konten Foto Utama (aman di @Preview lewat LocalInspectionMode)
-        if (isPreview) {
-            PreviewSamplePhoto(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(4f / 5f)
-                    .graphicsLayer {
-                        scaleX = animatedScale
-                        scaleY = animatedScale
-                        translationX = animatedTranslationX
-                        translationY = animatedTranslationY
-                    },
-            )
-        } else {
-            AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(imageUrl)
-                    .crossfade(true)
-                    .build(),
-                contentDescription = feedStrings.imageViewerImageDesc,
-                contentScale = ContentScale.Fit,
-                onLoading = {
-                    isImageLoading = true
-                    isImageError = false
-                },
-                onSuccess = {
-                    isImageLoading = false
-                    isImageError = false
-                },
-                onError = {
-                    isImageLoading = false
-                    isImageError = true
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = animatedScale
-                        scaleY = animatedScale
-                        translationX = animatedTranslationX
-                        translationY = animatedTranslationY
-                    },
-            )
-        }
 
-        if (isImageLoading && !isPreview) {
-            CircularProgressIndicator(
-                color = HomeOrange,
-                strokeWidth = 2.5.dp,
-                modifier = Modifier.size(32.dp),
-            )
-        }
+                if (isImageLoading && !isPreview) {
+                    CircularProgressIndicator(
+                        color = HomeOrange,
+                        strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(32.dp),
+                    )
+                }
 
-        if (isImageError && !isPreview) {
-            Text(
-                text = feedStrings.postPhotoLoadFailed,
-                color = Color.White.copy(alpha = 0.78f),
-                fontFamily = Poppins,
-                fontSize = 13.sp,
-            )
+                if (isImageError && !isPreview) {
+                    Text(
+                        text = feedStrings.postPhotoLoadFailed,
+                        color = Color.White.copy(alpha = 0.78f),
+                        fontFamily = Poppins,
+                        fontSize = 13.sp,
+                    )
+                }
+            }
         }
 
         val chromeVisible = showChrome && dragOffsetY <= 1f
 
-        // Chrome Atas: Tombol Tutup (×) di kiri atas
+        // Chrome Atas: Tombol Tutup (×) di kiri atas + Indikator halaman ("2 / 3") di tengah bila >1 foto
         AnimatedVisibility(
             visible = chromeVisible,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
-                .align(Alignment.TopStart)
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
                 .statusBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .clickable(
-                        role = Role.Button,
-                        onClickLabel = feedStrings.imageViewerCloseDesc,
-                        onClick = onDismiss,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = feedStrings.imageViewerCloseDesc,
-                    tint = Color.White,
-                    modifier = Modifier.size(22.dp),
-                )
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = feedStrings.imageViewerCloseDesc,
+                            onClick = onDismiss,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = feedStrings.imageViewerCloseDesc,
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+
+                if (safeUrls.size > 1) {
+                    val currentPageNumber = pagerState.currentPage + 1
+                    val positionDesc = feedStrings.formatPhotoPosition(currentPageNumber, safeUrls.size)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.Black.copy(alpha = 0.58f))
+                            .semantics {
+                                contentDescription = positionDesc
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "$currentPageNumber / ${safeUrls.size}",
+                            color = Color.White,
+                            fontFamily = Poppins,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 13.sp,
+                            lineHeight = 16.sp,
+                        )
+                    }
+                }
             }
         }
 
@@ -568,15 +695,20 @@ private fun ViewerActionStatButton(
     }
 }
 
+private val ViewerPreviewGradients = listOf(
+    listOf(HomeBlue, HomeNavy, Color(0xFF173554)),
+    listOf(Color(0xFF284B6E), HomeNavy, Color(0xFF1B3C5E)),
+    listOf(Color(0xFF1A3A59), Color(0xFF10243B), Color(0xFF2B5278)),
+)
+
 @Composable
-private fun PreviewSamplePhoto(modifier: Modifier = Modifier) {
+private fun PreviewSamplePhoto(
+    pageIndex: Int = 0,
+    modifier: Modifier = Modifier,
+) {
+    val colors = ViewerPreviewGradients[pageIndex.coerceAtLeast(0) % ViewerPreviewGradients.size]
     Box(
-        modifier = modifier
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(HomeBlue, HomeNavy, Color(0xFF173554)),
-                ),
-            ),
+        modifier = modifier.background(Brush.linearGradient(colors = colors)),
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -629,6 +761,54 @@ private fun KuyFullscreenImageViewerEnPreview() {
             isLiked = false,
             likesCount = 18,
             commentsCount = 4,
+            sharesCount = 2,
+            onDismiss = {},
+            onLikeClick = {},
+            onCommentClick = {},
+            onShareClick = {},
+        )
+    }
+}
+
+@Preview(name = "Fullscreen Image Viewer Multi-Foto (ID)", widthDp = 393, heightDp = 851, showBackground = true)
+@Composable
+private fun KuyFullscreenImageViewerMultiPhotoIdPreview() {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        KuyFullscreenImageViewer(
+            imageUrls = listOf(
+                "https://example.com/sample-run-1.jpg",
+                "https://example.com/sample-run-2.jpg",
+                "https://example.com/sample-run-3.jpg",
+            ),
+            initialPage = 1,
+            caption = "Dokumentasi lari santai akhir pekan bareng teman-teman pemula: pemanasan, jalan santai, lalu pendinginan bersama.",
+            isLiked = true,
+            likesCount = 31,
+            commentsCount = 9,
+            sharesCount = 4,
+            onDismiss = {},
+            onLikeClick = {},
+            onCommentClick = {},
+            onShareClick = {},
+        )
+    }
+}
+
+@Preview(name = "Fullscreen Image Viewer Multi-Photo (EN)", widthDp = 393, heightDp = 851, showBackground = true)
+@Composable
+private fun KuyFullscreenImageViewerMultiPhotoEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        KuyFullscreenImageViewer(
+            imageUrls = listOf(
+                "https://example.com/sample-run-1.jpg",
+                "https://example.com/sample-run-2.jpg",
+                "https://example.com/sample-run-3.jpg",
+            ),
+            initialPage = 1,
+            caption = "Weekend beginner run highlights with friends: warm-up, easy jog around the park, and cool-down stretch together.",
+            isLiked = false,
+            likesCount = 22,
+            commentsCount = 6,
             sharesCount = 2,
             onDismiss = {},
             onLikeClick = {},

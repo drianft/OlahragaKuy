@@ -2,6 +2,7 @@ package com.example.olahragakuy.pages.profile.user
 
 import com.example.olahragakuy.pages.posts.formatCompactPostTime
 import com.example.olahragakuy.pages.posts.formatCompactPostTimeFromRawLabel
+import com.example.olahragakuy.pages.posts.parsePostImageUrlsFromRaw
 import com.example.olahragakuy.pages.posts.taggedFriendNamesFrom
 import com.example.olahragakuy.pages.posts.taggedFriendsFrom
 import com.example.olahragakuy.ui.i18n.AppLanguage
@@ -340,7 +341,11 @@ internal fun parseAndSortUserPosts(
             }
             val caption = (data["caption"] as? String)?.takeIf { it.isNotBlank() }
                 ?: profileStrings.noCaptionFallback
-            val imageUrl = (data["imageUrl"] as? String)?.takeIf { it.isNotBlank() }
+            val resolvedImageUrls = parsePostImageUrlsFromRaw(
+                rawImageUrl = data["imageUrl"],
+                rawImageUrls = data["imageUrls"],
+            )
+            val imageUrl = resolvedImageUrls.firstOrNull()
             val category = (data["category"] as? String)?.trim().orEmpty()
             val taggedNames = taggedFriendNamesFrom(data["taggedFriends"])
             val taggedFriends = taggedFriendsFrom(data["taggedFriends"])
@@ -421,6 +426,7 @@ internal fun parseAndSortUserPosts(
                     likedByIds = likedByIds,
                     commentsCount = commentsCount,
                     sharesCount = sharesCount,
+                    imageUrls = resolvedImageUrls,
                 ),
             )
         }
@@ -492,7 +498,7 @@ fun hydrateUserPostWithLiveProfiles(
  * Menyaring hanya postingan yang memiliki URL gambar valid untuk Tab 1 — Foto (Grid) ala Instagram.
  */
 fun filterPhotoGridPosts(posts: List<UserPost>): List<UserPost> =
-    posts.filter { !it.imageUrl.isNullOrBlank() }
+    posts.filter { it.effectiveImageUrls.isNotEmpty() }
 
 internal fun List<DocumentSnapshot>.toSortedUserPosts(
     language: AppLanguage = AppLanguageHolder.currentLanguage,

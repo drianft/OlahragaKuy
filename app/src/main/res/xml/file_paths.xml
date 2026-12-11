@@ -3,4 +3,7 @@
     <cache-path
         name="step_share_cards"
         path="step_share/" />
+    <cache-path
+        name="post_photos"
+        path="post_photos/" />
 </paths>

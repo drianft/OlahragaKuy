@@ -452,6 +452,7 @@ internal fun OtherUserProfileContent(
     val taggedListState = rememberLazyListState()
 
     var activeImageViewerPostId by remember { mutableStateOf<String?>(null) }
+    var activeImageViewerInitialPage by remember { mutableIntStateOf(0) }
     var activeCommentPostId by remember { mutableStateOf<String?>(null) }
 
     val liveProfiles by LiveUserProfileCache.profiles.collectAsState()
@@ -490,7 +491,8 @@ internal fun OtherUserProfileContent(
                 authorName = effectiveAuthorName,
                 time = targetPost.time,
                 caption = targetPost.caption,
-                imageUrl = targetPost.imageUrl,
+                imageUrl = targetPost.effectiveImageUrls.firstOrNull(),
+                imageUrls = targetPost.effectiveImageUrls,
                 category = targetPost.category,
                 taggedNames = targetPost.taggedNames,
                 taggedFriends = targetPost.taggedFriends,
@@ -510,10 +512,11 @@ internal fun OtherUserProfileContent(
         if (!isPreview) {
             val authorName = normalizeDisplayName(targetPost.authorDisplayName)
                 .ifEmpty { resolvedDisplayName }
+            val primaryImageUrl = targetPost.effectiveImageUrls.firstOrNull()
             val shareText = buildString {
                 append("$authorName: ${targetPost.caption}")
-                if (!targetPost.imageUrl.isNullOrBlank()) {
-                    append("\n${targetPost.imageUrl}")
+                if (!primaryImageUrl.isNullOrBlank()) {
+                    append("\n$primaryImageUrl")
                 }
             }
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
@@ -610,8 +613,9 @@ internal fun OtherUserProfileContent(
                     onTaggedFriendClick = onTaggedFriendClick,
                     listState = feedListState,
                     currentUserId = resolvedCurrentUserId,
-                    onImageClick = { post ->
+                    onImageClickAt = { post, pageIndex ->
                         activeImageViewerPostId = resolveOtherProfilePostId(post)
+                        activeImageViewerInitialPage = pageIndex.coerceAtLeast(0)
                     },
                     onAuthorClick = onTaggedFriendClick,
                     modifier = contentModifier,
@@ -635,12 +639,17 @@ internal fun OtherUserProfileContent(
                     listState = taggedListState,
                     modifier = contentModifier,
                     header = header,
+                    onImageClickAt = { post, pageIndex ->
+                        activeImageViewerPostId = resolveOtherProfilePostId(post)
+                        activeImageViewerInitialPage = pageIndex.coerceAtLeast(0)
+                    },
                 )
             }
         }
 
         // Fullscreen Image Viewer di root Box terluar (di atas Scaffold & BottomNavBar)
-        if (activeViewerPost != null && !activeViewerPost.imageUrl.isNullOrBlank()) {
+        val viewerImages = activeViewerPost?.effectiveImageUrls.orEmpty()
+        if (activeViewerPost != null && viewerImages.isNotEmpty()) {
             val activePostId = resolveOtherProfilePostId(activeViewerPost)
             val mergedLikedIds = if (isPreview) {
                 activeViewerPost.likedByIds
@@ -655,16 +664,21 @@ internal fun OtherUserProfileContent(
                 mergedLikedIds.contains(resolvedCurrentUserId)
 
             KuyFullscreenImageViewer(
-                imageUrl = activeViewerPost.imageUrl,
+                imageUrls = viewerImages,
+                initialPage = activeImageViewerInitialPage,
                 caption = activeViewerPost.caption,
                 isLiked = isViewerLiked,
                 likesCount = liveLikesCount,
                 commentsCount = activeViewerPost.commentsCount.coerceAtLeast(0),
                 sharesCount = activeViewerPost.sharesCount.coerceAtLeast(0),
-                onDismiss = { activeImageViewerPostId = null },
+                onDismiss = {
+                    activeImageViewerPostId = null
+                    activeImageViewerInitialPage = 0
+                },
                 onLikeClick = { handleLikeUserPost(activeViewerPost) },
                 onCommentClick = {
                     activeImageViewerPostId = null
+                    activeImageViewerInitialPage = 0
                     activeCommentPostId = activePostId
                 },
                 onShareClick = { handleShareUserPost(activeViewerPost) },
@@ -684,7 +698,19 @@ internal fun OtherUserProfileContent(
 private fun OtherUserProfileGridPreview() {
     OlahragaKuyTheme(language = AppLanguage.ID) {
         val samplePosts = listOf(
-            UserPost(1, "Jogging pagi di taman!", "2 jam lalu", imageUrl = "https://example.com/1.jpg", likesCount = 12, commentsCount = 3),
+            UserPost(
+                id = 1,
+                caption = "Jogging pagi di taman!",
+                time = "2 jam lalu",
+                imageUrl = "https://example.com/1a.jpg",
+                imageUrls = listOf(
+                    "https://example.com/1a.jpg",
+                    "https://example.com/1b.jpg",
+                    "https://example.com/1c.jpg",
+                ),
+                likesCount = 12,
+                commentsCount = 3,
+            ),
             UserPost(2, "Pemanasan sebelum lari", "1 hari lalu", imageUrl = "https://example.com/2.jpg", likesCount = 7),
             UserPost(3, "Update jadwal lari santai", "2 hari lalu", imageUrl = null),
             UserPost(4, "Finish 5K pertama!", "3 hari lalu", imageUrl = "https://example.com/3.jpg", likesCount = 21),
@@ -709,7 +735,20 @@ private fun OtherUserProfileGridPreview() {
 private fun OtherUserProfileEnPreview() {
     OlahragaKuyTheme(language = AppLanguage.EN) {
         val samplePosts = listOf(
-            UserPost(1, "Morning jog in the park!", "2 jam lalu", imageUrl = "https://example.com/1.jpg", category = "Kardio", likesCount = 12, commentsCount = 3),
+            UserPost(
+                id = 1,
+                caption = "Morning jog in the park!",
+                time = "2 jam lalu",
+                imageUrl = "https://example.com/1a.jpg",
+                imageUrls = listOf(
+                    "https://example.com/1a.jpg",
+                    "https://example.com/1b.jpg",
+                    "https://example.com/1c.jpg",
+                ),
+                category = "Kardio",
+                likesCount = 12,
+                commentsCount = 3,
+            ),
             UserPost(2, "Quick warm-up before run", "1 hari lalu", imageUrl = "https://example.com/2.jpg", likesCount = 7),
             UserPost(3, "Rest day notes", "2 hari lalu", imageUrl = null),
             UserPost(4, "First 5K milestone!", "3 hari lalu", imageUrl = "https://example.com/3.jpg", likesCount = 21),
@@ -735,7 +774,19 @@ private fun OtherUserProfileEnPreview() {
 private fun OtherUserProfileFeedPreview() {
     OlahragaKuyTheme(language = AppLanguage.ID) {
         val samplePosts = listOf(
-            UserPost(1, "Ayoo jogging guysss", "2 hari lalu", imageUrl = "https://example.com/1.jpg", likesCount = 9, commentsCount = 2),
+            UserPost(
+                id = 1,
+                caption = "Ayoo jogging guysss",
+                time = "2 hari lalu",
+                imageUrl = "https://example.com/1a.jpg",
+                imageUrls = listOf(
+                    "https://example.com/1a.jpg",
+                    "https://example.com/1b.jpg",
+                    "https://example.com/1c.jpg",
+                ),
+                likesCount = 9,
+                commentsCount = 2,
+            ),
         )
         OtherUserProfileContent(
             username = "pecinta.jogging",
@@ -769,7 +820,12 @@ private fun OtherUserProfileTaggedPreview() {
                     id = 10,
                     caption = "Lari sore bareng di lapangan kota!",
                     time = "4 jam lalu",
-                    imageUrl = "https://example.com/tag.jpg",
+                    imageUrl = "https://example.com/tag1.jpg",
+                    imageUrls = listOf(
+                        "https://example.com/tag1.jpg",
+                        "https://example.com/tag2.jpg",
+                        "https://example.com/tag3.jpg",
+                    ),
                     authorId = "u-raka",
                     authorDisplayName = "Raka Pratama",
                     authorUsername = "rakapratama",

@@ -75,6 +75,7 @@ import com.example.olahragakuy.pages.profile.user.deleteUserPostFromFirestore
 import com.example.olahragakuy.ui.components.HomeNavTab
 import com.example.olahragakuy.ui.components.HomePostCard
 import com.example.olahragakuy.ui.components.KuyBottomNavBar
+import com.example.olahragakuy.ui.components.KuyFullscreenImageViewer
 import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.components.KuyUserAvatar
 import com.example.olahragakuy.ui.components.ReportPostDialog
@@ -195,7 +196,12 @@ private val PreviewNotificationPosts = mapOf(
         authorName = "KenanganTerindah",
         time = "3 jam lalu",
         caption = "Jogging santuy lagi guys with my bestie di taman kota pagi ini",
-        imageUrl = "https://example.com/preview-jogging.jpg",
+        imageUrl = "https://example.com/preview-jogging-1.jpg",
+        imageUrls = listOf(
+            "https://example.com/preview-jogging-1.jpg",
+            "https://example.com/preview-jogging-2.jpg",
+            "https://example.com/preview-jogging-3.jpg",
+        ),
         likesCount = 57L,
         commentsCount = 4L,
         sharesCount = 8L,
@@ -250,7 +256,7 @@ fun NotificationScreen(
             if (isPreview) {
                 PreviewNotificationPosts.mapValues { (_, post) ->
                     NotificationPostPreview(
-                        imageUrl = post.imageUrl,
+                        imageUrl = post.primaryImageUrl,
                         caption = post.caption,
                     )
                 }
@@ -263,6 +269,8 @@ fun NotificationScreen(
     var selectedPost by remember(selectedPostId, isPreview) {
         mutableStateOf(if (isPreview) PreviewNotificationPosts[selectedPostId] else null)
     }
+    var isImageViewerOpen by remember(selectedPostId) { mutableStateOf(false) }
+    var activeImageViewerInitialPage by remember(selectedPostId) { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(!isPreview) }
     var detailLoading by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
@@ -361,7 +369,7 @@ fun NotificationScreen(
                             val data = doc.data.orEmpty()
                             val postModel = parsePostUiModel(doc.id, data).withLocalState()
                             previews[doc.id] = NotificationPostPreview(
-                                imageUrl = postModel.imageUrl,
+                                imageUrl = postModel.primaryImageUrl,
                                 caption = postModel.caption,
                             )
                             val postMillis = doc.getTimestamp("createdAt")?.toDate()?.time
@@ -512,7 +520,7 @@ fun NotificationScreen(
                         if (loadedPost != null) {
                             postPreviewById = postPreviewById + (
                                 loadedPost.id to NotificationPostPreview(
-                                    imageUrl = loadedPost.imageUrl,
+                                    imageUrl = loadedPost.primaryImageUrl,
                                     caption = loadedPost.caption,
                                 )
                             )
@@ -592,8 +600,9 @@ fun NotificationScreen(
         )
     }
 
+    Box(modifier = modifier.fillMaxSize()) {
     Scaffold(
-        modifier = modifier,
+        modifier = Modifier.fillMaxSize(),
         containerColor = HomeNavy,
         contentColor = HomeText,
         topBar = {
@@ -606,7 +615,11 @@ fun NotificationScreen(
             } else {
                 KuySubScreenTopBar(
                     title = notifStrings.postDetailTitle,
-                    onBackClick = { selectedPostId = null },
+                    onBackClick = {
+                        isImageViewerOpen = false
+                        activeImageViewerInitialPage = 0
+                        selectedPostId = null
+                    },
                     showDivider = true,
                 )
             }
@@ -665,10 +678,11 @@ fun NotificationScreen(
                                         authorId = post.authorId,
                                         authorName = post.authorDisplayName,
                                         caption = post.caption,
-                                        imageUrl = post.imageUrl,
+                                        imageUrl = post.primaryImageUrl,
                                         category = post.category,
                                         taggedFriends = post.taggedFriends,
                                         taggedNames = post.taggedNames,
+                                        imageUrls = post.effectiveImageUrls,
                                     ),
                                 )
                             },
@@ -678,10 +692,11 @@ fun NotificationScreen(
                                 Toast.makeText(context, feedStrings.toastCaptionCopied, Toast.LENGTH_SHORT).show()
                             },
                             onShareClick = {
+                                val primaryImageUrl = post.primaryImageUrl
                                 val shareText = buildString {
                                     append("${post.authorDisplayName}: ${post.caption}")
-                                    if (!post.imageUrl.isNullOrBlank()) {
-                                        append("\n${post.imageUrl}")
+                                    if (!primaryImageUrl.isNullOrBlank()) {
+                                        append("\n$primaryImageUrl")
                                     }
                                 }
                                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
@@ -715,6 +730,10 @@ fun NotificationScreen(
                             onTaggedFriendClick = onUserProfileClick,
                             onPostClick = null,
                             maxCaptionLines = Int.MAX_VALUE,
+                            onImageClickAt = { pageIndex ->
+                                activeImageViewerInitialPage = pageIndex.coerceAtLeast(0)
+                                isImageViewerOpen = true
+                            },
                         )
                     }
                 }
@@ -1034,11 +1053,60 @@ fun NotificationScreen(
         )
     }
 
+    val viewerPost = selectedPost?.let {
+        hydratePostWithLiveProfiles(it.withLocalState(), liveProfiles)
+    }
+    val viewerImages = viewerPost?.effectiveImageUrls.orEmpty()
+    if (isImageViewerOpen && viewerPost != null && viewerImages.isNotEmpty()) {
+        KuyFullscreenImageViewer(
+            imageUrls = viewerImages,
+            initialPage = activeImageViewerInitialPage,
+            caption = viewerPost.caption,
+            isLiked = currentUser?.uid != null && currentUser.uid in viewerPost.likedByIds,
+            likesCount = viewerPost.likesCount.toInt(),
+            commentsCount = viewerPost.commentsCount.toInt(),
+            sharesCount = viewerPost.sharesCount.toInt(),
+            onDismiss = {
+                isImageViewerOpen = false
+                activeImageViewerInitialPage = 0
+            },
+            onLikeClick = {
+                togglePostLike(
+                    post = viewerPost,
+                    onAuthRequired = { notice = feedStrings.homeSignInToLike },
+                    onError = { notice = it },
+                )
+            },
+            onCommentClick = {
+                isImageViewerOpen = false
+                activeImageViewerInitialPage = 0
+                activeCommentPostId = viewerPost.id
+            },
+            onShareClick = {
+                val primaryImageUrl = viewerPost.primaryImageUrl
+                val shareText = buildString {
+                    append("${viewerPost.authorDisplayName}: ${viewerPost.caption}")
+                    if (!primaryImageUrl.isNullOrBlank()) {
+                        append("\n$primaryImageUrl")
+                    }
+                }
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, shareText)
+                }
+                context.startActivity(
+                    Intent.createChooser(shareIntent, feedStrings.sharePostChooserTitle),
+                )
+            },
+        )
+    }
+
     CommentOverlay(
         visible = activeCommentPostId != null,
         postId = activeCommentPostId,
         onDismiss = { activeCommentPostId = null },
     )
+    }
 }
 
 @Composable

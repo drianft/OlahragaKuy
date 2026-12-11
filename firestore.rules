@@ -99,6 +99,7 @@ rules_version = '2';
 //   - category: string (optional, 0..200 chars, immutable)
 //   - searchKeywords: list<string> (optional, <= 100 items, owner-editable)
 //   - imageUrl: string (optional, <= 1000 chars, immutable)
+//   - imageUrls: list<string> (optional, <= 5 items, each 1..1000 chars, immutable)
 //   - taggedFriendIds: list<string> (optional, <= 50 items, owner-editable)
 //   - taggedFriends: list<map> (optional, <= 50 items, owner-editable)
 //   - likes: int (optional, >= 0)
@@ -341,12 +342,30 @@ service cloud.firestore {
         && next.status == 'PENDING';
     }
 
+    function isValidPostImageUrlItem(urls, idx) {
+      return urls.size() <= idx
+        || (urls[idx] is string && urls[idx].size() > 0 && urls[idx].size() <= 1000);
+    }
+
+    function isValidPostImageUrls(data) {
+      return !('imageUrls' in data)
+        || (
+          data.imageUrls is list
+          && data.imageUrls.size() <= 5
+          && isValidPostImageUrlItem(data.imageUrls, 0)
+          && isValidPostImageUrlItem(data.imageUrls, 1)
+          && isValidPostImageUrlItem(data.imageUrls, 2)
+          && isValidPostImageUrlItem(data.imageUrls, 3)
+          && isValidPostImageUrlItem(data.imageUrls, 4)
+        );
+    }
+
     function isValidPostCreate(data) {
       return hasRequiredFields(['authorId', 'authorName', 'caption', 'createdAt'])
         && hasOnlyAllowedFields([
           'authorId', 'authorName', 'authorDisplayName', 'authorUsername',
           'caption', 'category', 'searchKeywords',
-          'imageUrl', 'taggedFriendIds', 'taggedFriends', 'createdAt',
+          'imageUrl', 'imageUrls', 'taggedFriendIds', 'taggedFriends', 'createdAt',
           'likes', 'likedByIds', 'likedByNames', 'comment', 'Share'
         ])
         && data.authorId is string
@@ -361,6 +380,7 @@ service cloud.firestore {
         && (!('category' in data) || (data.category is string && data.category.size() <= 200))
         && (!('searchKeywords' in data) || (data.searchKeywords is list && data.searchKeywords.size() <= 100))
         && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 1000))
+        && isValidPostImageUrls(data)
         && (!('taggedFriendIds' in data) || (data.taggedFriendIds is list && data.taggedFriendIds.size() <= 50))
         && (!('taggedFriends' in data) || (data.taggedFriends is list && data.taggedFriends.size() <= 50))
         && data.createdAt is timestamp
@@ -372,7 +392,7 @@ service cloud.firestore {
         && hasOnlyAllowedFields([
           'authorId', 'authorName', 'authorDisplayName', 'authorUsername',
           'caption', 'category', 'searchKeywords',
-          'imageUrl', 'taggedFriendIds', 'taggedFriends', 'createdAt',
+          'imageUrl', 'imageUrls', 'taggedFriendIds', 'taggedFriends', 'createdAt',
           'likes', 'likedByIds', 'likedByNames', 'comment', 'Share'
         ])
         && data.authorId is string
@@ -388,6 +408,7 @@ service cloud.firestore {
         && (!('category' in data) || (data.category is string && data.category.size() <= 200))
         && (!('searchKeywords' in data) || (data.searchKeywords is list && data.searchKeywords.size() <= 100))
         && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 1000))
+        && isValidPostImageUrls(data)
         && (!('taggedFriendIds' in data) || (data.taggedFriendIds is list && data.taggedFriendIds.size() <= 50))
         && (!('taggedFriends' in data) || (data.taggedFriends is list && data.taggedFriends.size() <= 50))
         && (!('likes' in data) || (data.likes is int && data.likes >= 0))
@@ -610,6 +631,11 @@ service cloud.firestore {
           && next.likedByNames.size() <= 500;
       }
 
+      function hasPostPhoto(data) {
+        return ('imageUrl' in data && data.imageUrl is string && data.imageUrl.size() > 0)
+          || ('imageUrls' in data && data.imageUrls is list && data.imageUrls.size() > 0);
+      }
+
       function validPostCaptionUpdate() {
         let next = request.resource.data;
         let changed = next.diff(resource.data).affectedKeys();
@@ -619,9 +645,11 @@ service cloud.firestore {
             'caption', 'searchKeywords', 'taggedFriendIds', 'taggedFriends', 'updatedAt'
           ])
           && next.caption is string
-          && next.caption.size() > 0
           && next.caption.size() <= 2000
-          && next.caption.matches('[\\s\\S]*[^\\s][\\s\\S]*')
+          && (
+            hasPostPhoto(resource.data)
+            || (next.caption.size() > 0 && next.caption.matches('[\\s\\S]*[^\\s][\\s\\S]*'))
+          )
           && (!changed.hasAny(['searchKeywords']) || (next.searchKeywords is list && next.searchKeywords.size() <= 100))
           && (
             !changed.hasAny(['taggedFriendIds', 'taggedFriends'])

@@ -264,4 +264,140 @@ class EditPostTest {
             ),
         )
     }
+
+    @Test
+    fun editPostTargetEffectiveImageUrlsHandlesLegacyMultiMaxFiveAndTextOnly() {
+        val legacySingle = EditPostTarget(
+            postId = "post-legacy",
+            authorName = "Bibi",
+            caption = "Legacy 1 foto",
+            imageUrl = "https://example.com/legacy.jpg",
+        )
+        assertEquals(
+            listOf("https://example.com/legacy.jpg"),
+            legacySingle.effectiveImageUrls,
+        )
+
+        val multiOnlyImageUrls = EditPostTarget(
+            postId = "post-multi",
+            authorName = "Bibi",
+            caption = "Multi foto",
+            imageUrl = null,
+            imageUrls = listOf(
+                "https://example.com/1.jpg",
+                "https://example.com/2.jpg",
+                "https://example.com/3.jpg",
+            ),
+        )
+        assertEquals(
+            listOf(
+                "https://example.com/1.jpg",
+                "https://example.com/2.jpg",
+                "https://example.com/3.jpg",
+            ),
+            multiOnlyImageUrls.effectiveImageUrls,
+        )
+
+        val overLimit = EditPostTarget(
+            postId = "post-over",
+            authorName = "Bibi",
+            caption = "Lebih dari 5",
+            imageUrl = "https://example.com/1.jpg",
+            imageUrls = (1..7).map { "https://example.com/$it.jpg" },
+        )
+        assertEquals(POST_MAX_IMAGES, overLimit.effectiveImageUrls.size)
+        assertEquals(
+            (1..POST_MAX_IMAGES).map { "https://example.com/$it.jpg" },
+            overLimit.effectiveImageUrls,
+        )
+
+        val textOnly = EditPostTarget(
+            postId = "post-text",
+            authorName = "Bibi",
+            caption = "Tanpa foto",
+            imageUrl = null,
+            imageUrls = emptyList(),
+        )
+        assertEquals(emptyList<String>(), textOnly.effectiveImageUrls)
+    }
+
+    @Test
+    fun editCaptionValidationAllowsEmptyForMultiPhotoAndRejectsForTextOnlyOrOverLimit() {
+        val multiPhotoTarget = EditPostTarget(
+            postId = "post-multi",
+            authorName = "Bibi",
+            caption = "Caption awal",
+            imageUrl = null,
+            imageUrls = listOf(
+                "https://example.com/1.jpg",
+                "https://example.com/2.jpg",
+            ),
+        )
+        val hasPhoto = multiPhotoTarget.effectiveImageUrls.isNotEmpty()
+        assertTrue(hasPhoto)
+        assertTrue(isValidEditedCaption("", hasPhoto = hasPhoto))
+        assertTrue(isValidEditedCaption("   ", hasPhoto = hasPhoto))
+        assertNull(validateEditedPostCaption("   ", AppLanguage.ID, hasPhoto = hasPhoto))
+        assertNull(validateEditedPostCaption("   ", AppLanguage.EN, hasPhoto = hasPhoto))
+        assertTrue(
+            canSaveEditedPost(
+                originalCaption = multiPhotoTarget.caption,
+                editedCaption = "",
+                isSaving = false,
+                hasPhoto = hasPhoto,
+            ),
+        )
+        val multiPayload = buildEditPostUpdatePayload(
+            caption = "   ",
+            category = "Lari",
+            authorName = "Bibi",
+            hasPhoto = hasPhoto,
+        )
+        assertNotNull(multiPayload)
+        assertEquals("", multiPayload!!["caption"])
+        @Suppress("UNCHECKED_CAST")
+        val keywords = multiPayload["searchKeywords"] as List<String>
+        assertTrue("foto" in keywords)
+
+        // Post teks saja tetap menolak caption kosong
+        val textTarget = EditPostTarget(
+            postId = "post-text",
+            authorName = "Bibi",
+            caption = "Teks awal",
+            imageUrl = null,
+            imageUrls = emptyList(),
+        )
+        val textHasPhoto = textTarget.effectiveImageUrls.isNotEmpty()
+        assertFalse(textHasPhoto)
+        assertFalse(isValidEditedCaption("   ", hasPhoto = textHasPhoto))
+        assertNotNull(validateEditedPostCaption("   ", AppLanguage.ID, hasPhoto = textHasPhoto))
+        assertNull(
+            buildEditPostUpdatePayload(
+                caption = "   ",
+                category = "",
+                authorName = "Bibi",
+                hasPhoto = textHasPhoto,
+            ),
+        )
+
+        // Melebihi POST_CAPTION_MAX_LENGTH (500) tetap ditolak meskipun post bergambar
+        val over501 = "x".repeat(POST_CAPTION_MAX_LENGTH + 1)
+        assertFalse(isValidEditedCaption(over501, hasPhoto = true))
+        assertEquals(
+            "Caption maksimal 500 karakter",
+            validateEditedPostCaption(over501, AppLanguage.ID, hasPhoto = true),
+        )
+        assertEquals(
+            "Caption can be at most 500 characters",
+            validateEditedPostCaption(over501, AppLanguage.EN, hasPhoto = true),
+        )
+        assertNull(
+            buildEditPostUpdatePayload(
+                caption = over501,
+                category = "Lari",
+                authorName = "Bibi",
+                hasPhoto = true,
+            ),
+        )
+    }
 }

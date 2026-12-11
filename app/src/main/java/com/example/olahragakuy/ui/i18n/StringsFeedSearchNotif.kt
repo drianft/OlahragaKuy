@@ -215,6 +215,20 @@ data class FeedStrings(
     val replyComposerReplyingToTemplate: String,
     val replyComposerCloseDesc: String,
     val replyComposerPhotoOnlyFallback: String,
+
+    // Multi-Foto pada Postingan (Fase 3.3)
+    val createPostAddPhotoCountTemplate: String,
+    val createPostPhotoSheetGallery: String,
+    val createPostPhotoSheetCamera: String,
+    val createPostAddPhotoStripDesc: String,
+    val createPostRemovePhotoDescTemplate: String,
+    val createPostMaxPhotosReachedTemplate: String,
+    val createPostPhotosTrimmedToLimitTemplate: String,
+    val createPostCameraOpenError: String,
+    val createPostUploadingPhotoProgressTemplate: String,
+    val postPhotoPositionTemplate: String,
+    val postMultiPhotoBadgeDescTemplate: String,
+    val editPostLockedPhotosCountTemplate: String,
 ) {
     fun taggedFriendsMore(count: Int): String =
         String.format(Locale.ROOT, taggedFriendsMoreTemplate, count)
@@ -318,6 +332,40 @@ data class FeedStrings(
         }
         return String.format(Locale.ROOT, replyComposerReplyingToTemplate, normalized)
     }
+
+    fun formatAddPhotoWithCount(selected: Int, max: Int): String =
+        String.format(Locale.ROOT, createPostAddPhotoCountTemplate, selected.coerceAtLeast(0), max.coerceAtLeast(1))
+
+    fun formatRemovePhotoDesc(index: Int): String =
+        String.format(Locale.ROOT, createPostRemovePhotoDescTemplate, index.coerceAtLeast(1))
+
+    fun formatMaxPhotosReached(max: Int): String =
+        String.format(Locale.ROOT, createPostMaxPhotosReachedTemplate, max.coerceAtLeast(1))
+
+    fun formatPhotosTrimmedToLimit(max: Int): String =
+        String.format(Locale.ROOT, createPostPhotosTrimmedToLimitTemplate, max.coerceAtLeast(1))
+
+    fun formatUploadingPhotoProgress(current: Int, total: Int): String =
+        String.format(
+            Locale.ROOT,
+            createPostUploadingPhotoProgressTemplate,
+            current.coerceAtLeast(1),
+            total.coerceAtLeast(1),
+        )
+
+    fun formatPhotoPosition(current: Int, total: Int): String =
+        String.format(
+            Locale.ROOT,
+            postPhotoPositionTemplate,
+            current.coerceAtLeast(1),
+            total.coerceAtLeast(1),
+        )
+
+    fun formatMultiPhotoBadgeDesc(count: Int): String =
+        String.format(Locale.ROOT, postMultiPhotoBadgeDescTemplate, count.coerceAtLeast(1))
+
+    fun formatLockedPhotosCount(count: Int): String =
+        String.format(Locale.ROOT, editPostLockedPhotosCountTemplate, count.coerceAtLeast(1))
 }
 
 val FeedStringsId = FeedStrings(
@@ -519,6 +567,19 @@ val FeedStringsId = FeedStrings(
     replyComposerReplyingToTemplate = "Membalas %s",
     replyComposerCloseDesc = "Tutup balasan",
     replyComposerPhotoOnlyFallback = "Postingan foto",
+
+    createPostAddPhotoCountTemplate = "Foto (%d/%d)",
+    createPostPhotoSheetGallery = "Pilih dari Galeri",
+    createPostPhotoSheetCamera = "Ambil Foto",
+    createPostAddPhotoStripDesc = "Tambah foto",
+    createPostRemovePhotoDescTemplate = "Hapus foto %d",
+    createPostMaxPhotosReachedTemplate = "Maksimal %d foto per postingan",
+    createPostPhotosTrimmedToLimitTemplate = "Hanya %d foto pertama yang dipilih",
+    createPostCameraOpenError = "Gagal membuka kamera",
+    createPostUploadingPhotoProgressTemplate = "Mengunggah foto %d/%d...",
+    postPhotoPositionTemplate = "Foto %d dari %d",
+    postMultiPhotoBadgeDescTemplate = "Postingan dengan %d foto",
+    editPostLockedPhotosCountTemplate = "Foto Postingan (%d) · Tidak dapat diubah",
 )
 
 val FeedStringsEn = FeedStrings(
@@ -720,6 +781,19 @@ val FeedStringsEn = FeedStrings(
     replyComposerReplyingToTemplate = "Replying to %s",
     replyComposerCloseDesc = "Close reply",
     replyComposerPhotoOnlyFallback = "Photo post",
+
+    createPostAddPhotoCountTemplate = "Photos (%d/%d)",
+    createPostPhotoSheetGallery = "Choose from Gallery",
+    createPostPhotoSheetCamera = "Take Photo",
+    createPostAddPhotoStripDesc = "Add photo",
+    createPostRemovePhotoDescTemplate = "Remove photo %d",
+    createPostMaxPhotosReachedTemplate = "Up to %d photos per post",
+    createPostPhotosTrimmedToLimitTemplate = "Only the first %d photos were kept",
+    createPostCameraOpenError = "Unable to open camera",
+    createPostUploadingPhotoProgressTemplate = "Uploading photo %d/%d...",
+    postPhotoPositionTemplate = "Photo %d of %d",
+    postMultiPhotoBadgeDescTemplate = "Post with %d photos",
+    editPostLockedPhotosCountTemplate = "Post Photos (%d) · Locked",
 )
 
 val AppStrings.feed: FeedStrings

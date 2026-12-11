@@ -11,10 +11,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,7 +26,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -42,8 +48,11 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.PersonOutline
+import androidx.compose.material.icons.rounded.Photo
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ButtonDefaults
@@ -80,11 +89,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -104,6 +114,7 @@ import com.example.olahragakuy.pages.posts.DefaultPostCategories
 import com.example.olahragakuy.pages.posts.FEED_CAPTION_MAX_LINES
 import com.example.olahragakuy.pages.posts.FollowingFriend
 import com.example.olahragakuy.pages.posts.MAX_POST_REPORT_DETAIL_LENGTH
+import com.example.olahragakuy.pages.posts.POST_MAX_IMAGES
 import com.example.olahragakuy.pages.posts.PostReportReason
 import com.example.olahragakuy.pages.posts.PostUiModel
 import com.example.olahragakuy.pages.posts.formatCompactPostTimeFromRawLabel
@@ -308,6 +319,277 @@ fun resolvePostCaptionTypography(
     }
 }
 
+fun isShortTextOnlyPost(caption: String, imageUrls: List<String>): Boolean {
+    if (imageUrls.any { it.isNotBlank() }) return false
+    return isShortTextOnlyPost(caption = caption, imageUrl = null)
+}
+
+fun resolvePostCaptionTypography(
+    caption: String,
+    imageUrls: List<String>,
+): PostCaptionTypographySpec {
+    return if (isShortTextOnlyPost(caption = caption, imageUrls = imageUrls)) {
+        PostCaptionTypographySpec(
+            fontSizeSp = 15.5f,
+            lineHeightSp = 22f,
+            isEmphasizedTextOnly = true,
+        )
+    } else {
+        PostCaptionTypographySpec(
+            fontSizeSp = 14f,
+            lineHeightSp = 20f,
+            isEmphasizedTextOnly = false,
+        )
+    }
+}
+
+private val CarouselPreviewGradients = listOf(
+    listOf(Color(0xFF203F60), Color(0xFF122841)),
+    listOf(Color(0xFF2A4E73), Color(0xFF16314D)),
+    listOf(Color(0xFF1B3A57), Color(0xFF2B4D6F)),
+    listOf(Color(0xFF244566), Color(0xFF10243A)),
+    listOf(Color(0xFF2F5478), Color(0xFF193552)),
+)
+
+/**
+ * Komponen reusable untuk menampilkan 1..5 foto postingan:
+ * - 1 foto: tampil bersih tanpa badge/dot indicator (identik dengan kartu lama).
+ * - >1 foto: `HorizontalPager` seragam dengan badge posisi `1/5` di pojok kanan atas dan dot indicator di bawah.
+ */
+@Composable
+fun PostImageCarousel(
+    imageUrls: List<String>,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    maxImageHeight: Dp = 360.dp,
+    minImageHeight: Dp? = null,
+    carouselAspectRatio: Float = 1.15f,
+    onImageClick: ((Int) -> Unit)? = null,
+    preparedFirstImage: androidx.compose.ui.graphics.painter.Painter? = null,
+) {
+    val safeUrls = remember(imageUrls) {
+        imageUrls.map { it.trim() }.filter { it.isNotEmpty() }
+    }
+    if (safeUrls.isEmpty()) return
+
+    val isPreview = LocalInspectionMode.current
+    val feed = LocalAppStrings.current.feed
+    val mediaShape = RoundedCornerShape(12.dp)
+    val safeRatio = carouselAspectRatio.coerceAtLeast(0.5f)
+
+    if (safeUrls.size == 1) {
+        val singleUrl = safeUrls.first()
+        val effectiveMinHeight = (minImageHeight ?: 180.dp).coerceAtMost(maxImageHeight)
+        val singleModifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = effectiveMinHeight, max = maxImageHeight)
+            .clip(mediaShape)
+            .border(0.8.dp, HomeBlue, mediaShape)
+            .then(
+                if (onImageClick != null) {
+                    Modifier.clickable(
+                        onClickLabel = feed.imageViewerImageDesc,
+                        onClick = { onImageClick(0) },
+                    )
+                } else {
+                    Modifier
+                },
+            )
+
+        if (preparedFirstImage != null) {
+            Image(
+                painter = preparedFirstImage,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = singleModifier,
+            )
+        } else if (isPreview) {
+            Box(
+                modifier = singleModifier
+                    .aspectRatio(safeRatio)
+                    .background(Brush.linearGradient(CarouselPreviewGradients[0])),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Photo,
+                    contentDescription = contentDescription,
+                    tint = HomeText.copy(alpha = 0.55f),
+                    modifier = Modifier.size(34.dp),
+                )
+            }
+        } else {
+            SubcomposeAsyncImage(
+                model = singleUrl,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = singleModifier,
+                loading = {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(200.dp.coerceAtMost(maxImageHeight))
+                            .background(HomeBlue.copy(alpha = 0.35f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(color = HomeOrange, modifier = Modifier.size(28.dp))
+                    }
+                },
+                error = {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(effectiveMinHeight)
+                            .background(HomeBlue.copy(alpha = 0.35f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(feed.postPhotoLoadFailed, color = PostMetaMutedColor, fontSize = 12.sp)
+                    }
+                },
+            )
+        }
+        return
+    }
+
+    val pagerState = rememberPagerState(pageCount = { safeUrls.size })
+    val currentPageNumber = pagerState.currentPage + 1
+    val positionDesc = feed.formatPhotoPosition(currentPageNumber, safeUrls.size)
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val rawHeight = maxWidth / safeRatio
+            val pagerHeight = if (minImageHeight != null) {
+                val safeMin = minImageHeight.coerceAtMost(maxImageHeight)
+                rawHeight.coerceIn(safeMin, maxImageHeight)
+            } else {
+                rawHeight.coerceAtMost(maxImageHeight)
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(pagerHeight)
+                    .clip(mediaShape)
+                    .border(0.8.dp, HomeBlue, mediaShape),
+            ) {
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxSize(),
+                ) { page ->
+                    val pageUrl = safeUrls[page]
+                    val pageClickModifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (onImageClick != null) {
+                                Modifier.clickable(
+                                    onClickLabel = feed.imageViewerImageDesc,
+                                    onClick = { onImageClick(page) },
+                                )
+                            } else {
+                                Modifier
+                            },
+                        )
+
+                    if (page == 0 && preparedFirstImage != null && !isPreview) {
+                        Image(
+                            painter = preparedFirstImage,
+                            contentDescription = contentDescription,
+                            contentScale = ContentScale.Crop,
+                            modifier = pageClickModifier,
+                        )
+                    } else if (isPreview) {
+                        val gradientColors = CarouselPreviewGradients[page % CarouselPreviewGradients.size]
+                        Box(
+                            modifier = pageClickModifier
+                                .background(Brush.linearGradient(gradientColors)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Photo,
+                                contentDescription = contentDescription,
+                                tint = HomeText.copy(alpha = 0.55f),
+                                modifier = Modifier.size(34.dp),
+                            )
+                        }
+                    } else {
+                        SubcomposeAsyncImage(
+                            model = pageUrl,
+                            contentDescription = contentDescription,
+                            contentScale = ContentScale.Crop,
+                            modifier = pageClickModifier,
+                            loading = {
+                                Box(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .background(HomeBlue.copy(alpha = 0.35f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    CircularProgressIndicator(color = HomeOrange, modifier = Modifier.size(28.dp))
+                                }
+                            },
+                            error = {
+                                Box(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .background(HomeBlue.copy(alpha = 0.35f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(feed.postPhotoLoadFailed, color = PostMetaMutedColor, fontSize = 12.sp)
+                                }
+                            },
+                        )
+                    }
+                }
+
+                // Pill badge posisi foto di pojok kanan atas ("1/3")
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color.Black.copy(alpha = 0.64f))
+                        .semantics {
+                            this.contentDescription = positionDesc
+                        }
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "$currentPageNumber/${safeUrls.size}",
+                        color = Color.White,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                    )
+                }
+            }
+        }
+
+        // Dot indicator kompak di bawah bingkai carousel
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            repeat(safeUrls.size) { index ->
+                val isSelected = index == pagerState.currentPage
+                Box(
+                    modifier = Modifier
+                        .width(if (isSelected) 14.dp else 5.dp)
+                        .height(5.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isSelected) HomeOrange else Color.White.copy(alpha = 0.40f),
+                        ),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun HomePostCard(
     post: PostUiModel,
@@ -329,6 +611,7 @@ fun HomePostCard(
     onImageClick: (() -> Unit)? = null,
     onPostClick: (() -> Unit)? = null,
     maxCaptionLines: Int = FEED_CAPTION_MAX_LINES,
+    onImageClickAt: ((Int) -> Unit)? = null,
 ) {
     val strings = LocalAppStrings.current
     val language = LocalAppLanguage.current
@@ -614,9 +897,10 @@ fun HomePostCard(
                 }
 
                 // 2. Caption menempel rapat langsung di bawah Header (Adaptive Typography + 3 baris di feed)
+                val postImages = remember(post.imageUrl, post.imageUrls) { post.effectiveImageUrls }
                 if (post.caption.isNotBlank()) {
                     val isPreview = LocalInspectionMode.current
-                    val captionSpec = resolvePostCaptionTypography(post.caption, post.imageUrl)
+                    val captionSpec = resolvePostCaptionTypography(post.caption, postImages)
                     val isClamped = maxCaptionLines < Int.MAX_VALUE
                     var hasCaptionOverflow by remember(post.id, post.caption, maxCaptionLines, isPreview) {
                         mutableStateOf(
@@ -672,64 +956,20 @@ fun HomePostCard(
                     )
                 }
 
-                // 4. Media / Foto Postingan (Rounded 12.dp + border 0.8.dp HomeBlue + max 360.dp)
-                if (!post.imageUrl.isNullOrBlank()) {
+                // 4. Media / Foto Postingan (1 foto atau carousel 2..5 foto via PostImageCarousel)
+                if (postImages.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    val mediaShape = RoundedCornerShape(12.dp)
-                    val mediaModifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 180.dp, max = 360.dp)
-                        .clip(mediaShape)
-                        .border(0.8.dp, HomeBlue, mediaShape)
-                        .then(
-                            if (onImageClick != null) {
-                                Modifier.clickable(
-                                    onClickLabel = feed.imageViewerImageDesc,
-                                    onClick = onImageClick,
-                                )
-                            } else {
-                                Modifier
-                            },
-                        )
                     val photoDesc = feed.postPhotoDesc(displayName)
-
-                    if (preparedImage != null) {
-                        Image(
-                            painter = preparedImage,
-                            contentDescription = photoDesc,
-                            contentScale = ContentScale.Crop,
-                            modifier = mediaModifier,
-                        )
-                    } else {
-                        SubcomposeAsyncImage(
-                            model = post.imageUrl,
-                            contentDescription = photoDesc,
-                            contentScale = ContentScale.Crop,
-                            modifier = mediaModifier,
-                            loading = {
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .height(200.dp)
-                                        .background(HomeBlue.copy(alpha = 0.35f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    CircularProgressIndicator(color = HomeOrange, modifier = Modifier.size(28.dp))
-                                }
-                            },
-                            error = {
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .height(180.dp)
-                                        .background(HomeBlue.copy(alpha = 0.35f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(feed.postPhotoLoadFailed, color = PostMetaMutedColor, fontSize = 12.sp)
-                                }
-                            },
-                        )
-                    }
+                    PostImageCarousel(
+                        imageUrls = postImages,
+                        contentDescription = photoDesc,
+                        onImageClick = if (onImageClickAt != null || onImageClick != null) {
+                            { index -> onImageClickAt?.invoke(index) ?: onImageClick?.invoke() }
+                        } else {
+                            null
+                        },
+                        preparedFirstImage = preparedImage,
+                    )
                 }
 
                 // 5. Action Bar kompak ala X (Komentar, Like, Share)
@@ -1087,6 +1327,178 @@ fun SelectedPhotoSection(
         }
         Text(
             feed.selectedPhotoUploadHint,
+            color = HomeText.copy(alpha = 0.7f),
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+/**
+ * Strip pratinjau horizontal untuk 1..[maxPhotos] foto pada halaman Buat Postingan,
+ * lengkap dengan indikator kuota, nomor urut foto, tombol hapus per item, dan slot tambah foto.
+ */
+@Composable
+fun SelectedPhotosStripSection(
+    photoUris: List<Uri>,
+    maxPhotos: Int = POST_MAX_IMAGES,
+    onRemoveAt: (Int) -> Unit,
+    onAddClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    if (photoUris.isEmpty()) return
+    val isPreview = LocalInspectionMode.current
+    val feed = LocalAppStrings.current.feed
+    val safeMax = maxPhotos.coerceAtLeast(1)
+    val itemShape = RoundedCornerShape(12.dp)
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = feed.formatAddPhotoWithCount(photoUris.size, safeMax),
+            color = HomeText,
+            fontFamily = Poppins,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.sp,
+        )
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            itemsIndexed(
+                items = photoUris,
+                key = { index, uri -> "${index}_${uri}" },
+            ) { index, uri ->
+                val removeDesc = feed.formatRemovePhotoDesc(index + 1)
+                Box(
+                    modifier = Modifier
+                        .size(108.dp)
+                        .clip(itemShape)
+                        .background(HomeBlue.copy(alpha = 0.45f))
+                        .border(1.dp, HomeBlue, itemShape),
+                ) {
+                    if (isPreview) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(
+                                            HomeBlue,
+                                            Color(0xFF152D47),
+                                        ),
+                                    ),
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Photo,
+                                contentDescription = feed.selectedPhotoPreviewDesc,
+                                tint = HomeText.copy(alpha = 0.55f),
+                                modifier = Modifier.size(30.dp),
+                            )
+                        }
+                    } else {
+                        AsyncImage(
+                            model = uri,
+                            contentDescription = feed.selectedPhotoPreviewDesc,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+
+                    // Pill nomor urut halus di pojok kiri bawah
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(6.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.Black.copy(alpha = 0.65f))
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "${index + 1}",
+                            color = Color.White,
+                            fontFamily = Poppins,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                        )
+                    }
+
+                    // Tombol hapus × melingkar di pojok kanan atas
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.72f))
+                            .clickable(
+                                enabled = enabled,
+                                role = Role.Button,
+                                onClickLabel = removeDesc,
+                                onClick = { onRemoveAt(index) },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = removeDesc,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+
+            if (photoUris.size < safeMax) {
+                item(key = "selected_photos_add_slot") {
+                    Box(
+                        modifier = Modifier
+                            .size(108.dp)
+                            .clip(itemShape)
+                            .background(HomeBlue.copy(alpha = 0.35f))
+                            .border(1.dp, HomeBlue, itemShape)
+                            .clickable(
+                                enabled = enabled,
+                                role = Role.Button,
+                                onClickLabel = feed.createPostAddPhotoStripDesc,
+                                onClick = onAddClick,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AddPhotoAlternate,
+                                contentDescription = feed.createPostAddPhotoStripDesc,
+                                tint = HomeOrange,
+                                modifier = Modifier.size(28.dp),
+                            )
+                            Text(
+                                text = feed.createPostAddPhotoStripDesc,
+                                color = HomeText.copy(alpha = 0.88f),
+                                fontFamily = Poppins,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 11.sp,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        Text(
+            text = feed.selectedPhotoUploadHint,
             color = HomeText.copy(alpha = 0.7f),
             style = MaterialTheme.typography.bodySmall,
         )
@@ -1556,7 +1968,7 @@ private fun HomePostCardXStylePreview() {
                 onShareClick = {},
                 onTaggedFriendClick = { _, _ -> },
             )
-            // 2. Contoh post bergambar (caption standar 14.sp / 20.sp + media)
+            // 2. Contoh post multi-foto (caption standar 14.sp / 20.sp + carousel 3 foto)
             HomePostCard(
                 post = PostUiModel(
                     id = "preview-x-2",
@@ -1567,7 +1979,12 @@ private fun HomePostCardXStylePreview() {
                     time = "4 Des",
                     compactTimeLabel = "4 Des",
                     caption = "Olahraga bareng pagi ini seru banget, semua semangat sampai akhir sesi!",
-                    imageUrl = "preview://local-photo",
+                    imageUrl = "preview://local-photo-1",
+                    imageUrls = listOf(
+                        "preview://local-photo-1",
+                        "preview://local-photo-2",
+                        "preview://local-photo-3",
+                    ),
                     category = "Foto Orang, Kardio",
                     taggedNames = listOf("Evan", "Farel", "Nadia", "Bima", "Dina"),
                     taggedFriends = listOf(
@@ -1581,7 +1998,6 @@ private fun HomePostCardXStylePreview() {
                     commentsCount = 5L,
                     sharesCount = 2L,
                 ),
-                preparedImage = ColorPainter(HomeBlue),
                 onAction = {},
                 onCommentClick = {},
                 onLikeClick = {},
@@ -1653,7 +2069,12 @@ private fun HomePostCardXStyleEnPreview() {
                     time = "4 Des",
                     compactTimeLabel = "4 Des",
                     caption = "Morning workout session with friends was awesome, everyone kept going!",
-                    imageUrl = "preview://local-photo",
+                    imageUrl = "preview://local-photo-1",
+                    imageUrls = listOf(
+                        "preview://local-photo-1",
+                        "preview://local-photo-2",
+                        "preview://local-photo-3",
+                    ),
                     category = "Foto Orang, Kardio",
                     taggedNames = listOf("Evan", "Farel", "Nadia", "Bima", "Dina"),
                     taggedFriends = listOf(
@@ -1667,7 +2088,6 @@ private fun HomePostCardXStyleEnPreview() {
                     commentsCount = 5L,
                     sharesCount = 2L,
                 ),
-                preparedImage = ColorPainter(HomeBlue),
                 onAction = {},
                 onCommentClick = {},
                 onLikeClick = {},

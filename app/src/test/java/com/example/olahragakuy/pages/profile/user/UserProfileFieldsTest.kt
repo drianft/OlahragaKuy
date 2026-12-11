@@ -476,4 +476,78 @@ class UserProfileFieldsTest {
         assertEquals(listOf(withImage1, withImage2), filtered)
         assertEquals(emptyList<UserPost>(), filterPhotoGridPosts(listOf(textOnlyNull, textOnlyEmpty, textOnlyBlank)))
     }
+
+    @Test fun multiImageUserPostEffectiveUrlsParseAndFilterPhotoGrid() {
+        val legacyOnly = UserPost(
+            id = 10,
+            caption = "Post legacy 1 foto",
+            time = "1m",
+            imageUrl = "https://cdn.example.com/legacy.jpg",
+        )
+        val multiOnly = UserPost(
+            id = 11,
+            caption = "Post multi foto tanpa imageUrl eksplisit",
+            time = "2m",
+            imageUrl = null,
+            imageUrls = listOf(
+                "https://cdn.example.com/m1.jpg",
+                "https://cdn.example.com/m2.jpg",
+                "https://cdn.example.com/m3.jpg",
+            ),
+        )
+        val textOnly = UserPost(
+            id = 12,
+            caption = "Post teks saja",
+            time = "3m",
+            imageUrl = null,
+            imageUrls = listOf("   "),
+        )
+
+        assertEquals(listOf("https://cdn.example.com/legacy.jpg"), legacyOnly.effectiveImageUrls)
+        assertEquals(
+            listOf(
+                "https://cdn.example.com/m1.jpg",
+                "https://cdn.example.com/m2.jpg",
+                "https://cdn.example.com/m3.jpg",
+            ),
+            multiOnly.effectiveImageUrls,
+        )
+        assertEquals(emptyList<String>(), textOnly.effectiveImageUrls)
+
+        // parseAndSortUserPosts membaca dokumen multi-foto & fallback legacy
+        val parsed = parseAndSortUserPosts(
+            records = listOf(
+                "doc-legacy" to mapOf(
+                    "caption" to "Legacy",
+                    "createdAt" to 1000L,
+                    "imageUrl" to "https://cdn.example.com/old.jpg",
+                ),
+                "doc-multi" to mapOf(
+                    "caption" to "Multi",
+                    "createdAt" to 2000L,
+                    "imageUrl" to "https://cdn.example.com/a.jpg",
+                    "imageUrls" to listOf(
+                        "https://cdn.example.com/a.jpg",
+                        "https://cdn.example.com/b.jpg",
+                    ),
+                ),
+            ),
+        )
+        assertEquals(2, parsed.size)
+        assertEquals("doc-multi", parsed[0].documentId)
+        assertEquals("https://cdn.example.com/a.jpg", parsed[0].imageUrl)
+        assertEquals(
+            listOf("https://cdn.example.com/a.jpg", "https://cdn.example.com/b.jpg"),
+            parsed[0].imageUrls,
+        )
+        assertEquals("doc-legacy", parsed[1].documentId)
+        assertEquals("https://cdn.example.com/old.jpg", parsed[1].imageUrl)
+        assertEquals(listOf("https://cdn.example.com/old.jpg"), parsed[1].imageUrls)
+
+        // filterPhotoGridPosts menyertakan post legacy 1 foto & multi-foto, menolak post teks
+        assertEquals(
+            listOf(legacyOnly, multiOnly),
+            filterPhotoGridPosts(listOf(legacyOnly, textOnly, multiOnly)),
+        )
+    }
 }
