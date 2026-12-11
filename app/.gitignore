@@ -1,1 +1,12 @@
 /build
+**/google-services.json
+**/GoogleService-Info.plist
+*firebase-adminsdk*.json
+*service-account*.json
+local.properties
+secrets.properties
+*.env
+.env.*
+*.jks
+*.keystore
+keystore.properties
