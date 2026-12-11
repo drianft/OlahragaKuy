@@ -3,12 +3,10 @@ package com.example.olahragakuy.ui.components
 import android.net.Uri
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,6 +23,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -51,10 +50,14 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.Photo
+import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -80,15 +83,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
@@ -96,6 +94,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -110,10 +109,12 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.compose.SubcomposeAsyncImage
 import com.example.olahragakuy.R
+import com.example.olahragakuy.pages.posts.CaptionCounterSeverity
 import com.example.olahragakuy.pages.posts.DefaultPostCategories
 import com.example.olahragakuy.pages.posts.FEED_CAPTION_MAX_LINES
 import com.example.olahragakuy.pages.posts.FollowingFriend
 import com.example.olahragakuy.pages.posts.MAX_POST_REPORT_DETAIL_LENGTH
+import com.example.olahragakuy.pages.posts.POST_CAPTION_MAX_LENGTH
 import com.example.olahragakuy.pages.posts.POST_MAX_IMAGES
 import com.example.olahragakuy.pages.posts.PostReportReason
 import com.example.olahragakuy.pages.posts.PostUiModel
@@ -122,6 +123,7 @@ import com.example.olahragakuy.pages.posts.formatPostTopicHashtags
 import com.example.olahragakuy.pages.posts.formatTaggedFriendsSummary
 import com.example.olahragakuy.pages.posts.localizedLabel
 import com.example.olahragakuy.pages.posts.localizedPostCategoryLabel
+import com.example.olahragakuy.pages.posts.resolveCaptionCounterSeverity
 import com.example.olahragakuy.pages.profile.user.formatUsernameHandle
 import com.example.olahragakuy.ui.i18n.AppLanguage
 import com.example.olahragakuy.ui.i18n.LocalAppLanguage
@@ -1350,7 +1352,7 @@ fun SelectedPhotosStripSection(
     val isPreview = LocalInspectionMode.current
     val feed = LocalAppStrings.current.feed
     val safeMax = maxPhotos.coerceAtLeast(1)
-    val itemShape = RoundedCornerShape(12.dp)
+    val itemShape = RoundedCornerShape(16.dp)
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -1358,10 +1360,10 @@ fun SelectedPhotosStripSection(
     ) {
         Text(
             text = feed.formatAddPhotoWithCount(photoUris.size, safeMax),
-            color = HomeText,
+            color = Color(0xFFA3B4C8),
             fontFamily = Poppins,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            fontSize = 12.sp,
         )
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
@@ -1374,10 +1376,10 @@ fun SelectedPhotosStripSection(
                 val removeDesc = feed.formatRemovePhotoDesc(index + 1)
                 Box(
                     modifier = Modifier
-                        .size(108.dp)
+                        .size(112.dp)
                         .clip(itemShape)
                         .background(HomeBlue.copy(alpha = 0.45f))
-                        .border(1.dp, HomeBlue, itemShape),
+                        .border(1.dp, HomeBlue.copy(alpha = 0.72f), itemShape),
                 ) {
                     if (isPreview) {
                         Box(
@@ -1459,10 +1461,10 @@ fun SelectedPhotosStripSection(
                 item(key = "selected_photos_add_slot") {
                     Box(
                         modifier = Modifier
-                            .size(108.dp)
+                            .size(112.dp)
                             .clip(itemShape)
-                            .background(HomeBlue.copy(alpha = 0.35f))
-                            .border(1.dp, HomeBlue, itemShape)
+                            .background(HomeBlue.copy(alpha = 0.30f))
+                            .border(1.dp, HomeBlue.copy(alpha = 0.72f), itemShape)
                             .clickable(
                                 enabled = enabled,
                                 role = Role.Button,
@@ -1505,116 +1507,316 @@ fun SelectedPhotosStripSection(
     }
 }
 
+private val ComposerMutedText = Color(0xFF9EB0C7)
+private val ComposerChipSurface = Color(0xFF152C44)
+private val ComposerPanelSurface = Color(0xFF11243A)
+private val ComposerDividerColor = HomeBlue.copy(alpha = 0.58f)
+
+/**
+ * Tombol pill aksi utama di pojok kanan atas composer (`Posting` / `Post`, `Simpan` / `Save`)
+ * dengan aksen `HomeOrange`, state disabled rapi, dan indikator loading kompak.
+ */
 @Composable
-fun TaggedFriendsRow(
-    friends: List<FollowingFriend>,
+fun PostComposerPrimaryButton(
+    label: String,
     enabled: Boolean,
-    onRemove: (FollowingFriend) -> Unit,
+    isLoading: Boolean = false,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val feed = LocalAppStrings.current.feed
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(feed.taggedWithLabel, color = HomeText, style = MaterialTheme.typography.titleSmall)
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            friends.forEach { friend ->
-                Surface(
-                    onClick = { onRemove(friend) },
+    Button(
+        onClick = onClick,
+        enabled = enabled && !isLoading,
+        shape = RoundedCornerShape(999.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = HomeOrange,
+            contentColor = Color.White,
+            disabledContainerColor = HomeOrange.copy(alpha = 0.38f),
+            disabledContentColor = Color.White.copy(alpha = 0.65f),
+        ),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+        modifier = modifier.height(34.dp),
+    ) {
+        if (isLoading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(14.dp),
+                strokeWidth = 2.dp,
+                color = Color.White,
+            )
+            Spacer(Modifier.width(7.dp))
+        }
+        Text(
+            text = label,
+            fontFamily = Poppins,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.sp,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * Blok penulis + input caption borderless ala X (`KuyUserAvatar` di kiri,
+ * Display Name + `@username` ringkas & `BasicTextField` transparan di kanan).
+ */
+@Composable
+fun PostComposerAuthorCaptionBlock(
+    authorDisplayName: String,
+    authorUsername: String,
+    authorPhotoUrl: String?,
+    caption: String,
+    onCaptionChange: (String) -> Unit,
+    placeholder: String,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+    minCaptionHeight: Dp = 132.dp,
+) {
+    val handleText = remember(authorUsername, authorDisplayName) {
+        formatUsernameHandle(
+            rawUsername = authorUsername.takeIf { it.isNotBlank() },
+            fallbackDisplayName = authorDisplayName,
+        )
+    }
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        KuyUserAvatar(
+            name = authorDisplayName,
+            size = 42.dp,
+            fontSize = 15.sp,
+            photoUrl = authorPhotoUrl,
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = authorDisplayName,
+                    color = Color.White,
+                    fontFamily = Poppins,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Text(
+                    text = handleText,
+                    color = ComposerMutedText,
+                    fontFamily = Poppins,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 12.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = minCaptionHeight),
+            ) {
+                if (caption.isEmpty()) {
+                    Text(
+                        text = placeholder,
+                        color = ComposerMutedText.copy(alpha = 0.72f),
+                        fontFamily = Poppins,
+                        fontSize = 16.sp,
+                        lineHeight = 23.sp,
+                    )
+                }
+                BasicTextField(
+                    value = caption,
+                    onValueChange = onCaptionChange,
                     enabled = enabled,
-                    shape = RoundedCornerShape(20.dp),
-                    color = HomeBlue,
-                    contentColor = HomeText,
+                    cursorBrush = SolidColor(HomeOrange),
+                    textStyle = TextStyle(
+                        color = HomeText,
+                        fontFamily = Poppins,
+                        fontSize = 16.sp,
+                        lineHeight = 23.sp,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = minCaptionHeight),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Strip chip horizontal ringkas untuk teman yang ditandai pada composer Create/Edit Post.
+ * Mendukung hapus cepat (`×`) maupun ketuk chip untuk membuka layar pilih teman.
+ */
+@Composable
+fun PostComposerTaggedFriendsStrip(
+    friends: List<FollowingFriend>,
+    enabled: Boolean = true,
+    onRemove: ((FollowingFriend) -> Unit)? = null,
+    onChipClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    if (friends.isEmpty()) return
+    val feed = LocalAppStrings.current.feed
+    LazyRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items(friends, key = { "composer_tag:${it.uid}" }) { friend ->
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = ComposerChipSurface,
+                border = BorderStroke(1.dp, HomeOrange.copy(alpha = 0.42f)),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .then(
+                            if (onChipClick != null && enabled) {
+                                Modifier.clickable(onClick = onChipClick)
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .padding(
+                            start = 6.dp,
+                            end = if (onRemove != null) 7.dp else 10.dp,
+                            top = 5.dp,
+                            bottom = 5.dp,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    KuyUserAvatar(
+                        name = friend.displayName,
+                        size = 20.dp,
+                        fontSize = 9.sp,
+                        photoUrl = friend.photoUrl,
+                    )
+                    Text(
+                        text = friend.displayName,
+                        color = Color.White,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 140.dp),
+                    )
+                    if (onRemove != null) {
+                        val removeDesc = feed.tagFriendsRemoveChipDesc(friend.displayName)
+                        Box(
+                            modifier = Modifier
+                                .size(19.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.12f))
+                                .clickable(
+                                    enabled = enabled,
+                                    role = Role.Button,
+                                    onClickLabel = removeDesc,
+                                    onClick = { onRemove(friend) },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = removeDesc,
+                                tint = Color.White.copy(alpha = 0.9f),
+                                modifier = Modifier.size(12.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Strip chip ringkas topik/kategori olahraga pada composer:
+ * interaktif (dengan tombol hapus `×`) untuk Create Post dan read-only (`onRemoveTopic == null`) untuk Edit Post.
+ */
+@Composable
+fun PostComposerTopicsStrip(
+    topics: List<String>,
+    enabled: Boolean = true,
+    onRemoveTopic: ((String) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val cleanTopics = remember(topics) {
+        topics.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+    }
+    if (cleanTopics.isEmpty()) return
+    val strings = LocalAppStrings.current
+    LazyRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items(cleanTopics, key = { "composer_topic:${it.lowercase()}" }) { topic ->
+            val localized = localizedPostCategoryLabel(topic, strings)
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = ComposerPanelSurface,
+                border = BorderStroke(1.dp, HomeBlue.copy(alpha = 0.85f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(
+                        start = 10.dp,
+                        end = if (onRemoveTopic != null) 7.dp else 10.dp,
+                        top = 5.dp,
+                        bottom = 5.dp,
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Text(
-                        "${friend.displayName}  ✕",
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        text = "#$localized",
+                        color = HomeOrange,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.Medium,
                         fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    if (onRemoveTopic != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.10f))
+                                .clickable(
+                                    enabled = enabled,
+                                    role = Role.Button,
+                                    onClick = { onRemoveTopic(topic) },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = localized,
+                                tint = Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier.size(11.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
     }
 }
 
+/**
+ * Panel pemilih topik olahraga ringkas yang dapat di-toggle buka/tutup dari *bottom action bar*
+ * agar kanvas penulisan caption tetap lapang.
+ */
 @Composable
-fun PostActionCard(
-    label: String,
-    photo: Boolean,
-    enabled: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.height(106.dp),
-        shape = RoundedCornerShape(24.dp),
-        color = HomeBlue,
-        contentColor = HomeText,
-    ) {
-        Column(
-            Modifier.padding(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Canvas(Modifier.size(34.dp)) {
-                val tint = Color(0xFFB5CFF3)
-                if (photo) {
-                    drawRoundRect(
-                        Color(0xFF85B9CF),
-                        topLeft = Offset(size.width * 0.1f, size.height * 0.08f),
-                        size = Size(size.width * 0.75f, size.height * 0.66f),
-                        cornerRadius = CornerRadius(3.dp.toPx()),
-                    )
-                    drawCircle(tint, size.width * 0.08f, Offset(size.width * 0.64f, size.height * 0.25f))
-                    val mountain = Path().apply {
-                        moveTo(size.width * 0.2f, size.height * 0.62f)
-                        lineTo(size.width * 0.4f, size.height * 0.35f)
-                        lineTo(size.width * 0.65f, size.height * 0.62f)
-                        close()
-                    }
-                    drawPath(mountain, tint)
-                    val center = Offset(size.width * 0.77f, size.height * 0.72f)
-                    drawCircle(Color(0xFF55BD4D), size.width * 0.18f, center)
-                    drawLine(Color.White, center - Offset(4.dp.toPx(), 0f), center + Offset(4.dp.toPx(), 0f), 2.dp.toPx())
-                    drawLine(Color.White, center - Offset(0f, 4.dp.toPx()), center + Offset(0f, 4.dp.toPx()), 2.dp.toPx())
-                } else {
-                    drawCircle(tint, size.width * 0.2f, Offset(size.width * 0.38f, size.height * 0.24f))
-                    drawRoundRect(
-                        tint,
-                        topLeft = Offset(size.width * 0.05f, size.height * 0.5f),
-                        size = Size(size.width * 0.65f, size.height * 0.35f),
-                        cornerRadius = CornerRadius(6.dp.toPx()),
-                    )
-                    val tag = Path().apply {
-                        moveTo(size.width * 0.6f, size.height * 0.48f)
-                        lineTo(size.width * 0.77f, size.height * 0.48f)
-                        lineTo(size.width * 0.98f, size.height * 0.7f)
-                        lineTo(size.width * 0.8f, size.height * 0.88f)
-                        lineTo(size.width * 0.58f, size.height * 0.66f)
-                        close()
-                    }
-                    drawPath(tag, HomeBlue, style = Stroke(4.dp.toPx()))
-                    drawPath(tag, tint)
-                    drawCircle(HomeBlue, 1.5.dp.toPx(), Offset(size.width * 0.68f, size.height * 0.57f))
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                label,
-                textAlign = TextAlign.Center,
-                fontSize = 15.sp,
-                lineHeight = 20.sp,
-                fontWeight = FontWeight.Medium,
-            )
-        }
-    }
-}
-
-@Composable
-fun PostCategoryInputSection(
+fun PostComposerTopicPickerPanel(
     category: String,
     enabled: Boolean,
     onCategoryChange: (String) -> Unit,
@@ -1623,60 +1825,270 @@ fun PostCategoryInputSection(
 ) {
     val strings = LocalAppStrings.current
     val feed = strings.feed
-    Column(
+    val activeTags = remember(category) {
+        category.split(",")
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+    }
+
+    Surface(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = ComposerPanelSurface,
+        border = BorderStroke(1.dp, ComposerDividerColor),
     ) {
-        Text(
-            feed.topicInputTitle,
-            color = HomeText,
-            style = MaterialTheme.typography.titleSmall,
-        )
-        OutlinedTextField(
-            value = category,
-            onValueChange = onCategoryChange,
-            enabled = enabled,
-            singleLine = true,
-            placeholder = {
-                Text(feed.topicInputPlaceholder, fontSize = 11.sp)
-            },
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            textStyle = MaterialTheme.typography.bodyMedium.copy(color = HomeText),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = HomeOrange,
-                unfocusedBorderColor = HomeOrange,
-                focusedTextColor = HomeText,
-                unfocusedTextColor = HomeText,
-                focusedPlaceholderColor = HomeText.copy(alpha = 0.7f),
-                unfocusedPlaceholderColor = HomeText.copy(alpha = 0.7f),
-                cursorColor = HomeOrange,
-            ),
-        )
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            val activeTags = category.split(",")
-                .map { it.trim().lowercase() }
-                .filter { it.isNotEmpty() }
-            DefaultPostCategories.forEach { tag ->
-                val isSelected = tag.lowercase() in activeTags
-                Surface(
-                    onClick = { onToggleQuickTag(tag) },
-                    enabled = enabled,
-                    shape = RoundedCornerShape(20.dp),
-                    color = if (isSelected) KuyButton else HomeBlue,
-                    border = BorderStroke(1.dp, if (isSelected) HomeOrange else Color.Transparent),
-                    contentColor = HomeText,
-                ) {
+            Text(
+                text = feed.topicInputTitle,
+                color = ComposerMutedText,
+                fontFamily = Poppins,
+                fontWeight = FontWeight.Medium,
+                fontSize = 12.sp,
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(HomeNavy)
+                    .border(1.dp, ComposerDividerColor, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (category.isEmpty()) {
                     Text(
-                        localizedPostCategoryLabel(tag, strings),
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        fontSize = 11.sp,
+                        text = feed.topicInputPlaceholder,
+                        color = ComposerMutedText.copy(alpha = 0.72f),
+                        fontFamily = Poppins,
+                        fontSize = 12.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
+                BasicTextField(
+                    value = category,
+                    onValueChange = onCategoryChange,
+                    enabled = enabled,
+                    singleLine = true,
+                    cursorBrush = SolidColor(HomeOrange),
+                    textStyle = TextStyle(
+                        color = Color.White,
+                        fontFamily = Poppins,
+                        fontSize = 12.5.sp,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(DefaultPostCategories, key = { "quick_topic:$it" }) { tag ->
+                    val isSelected = tag.lowercase() in activeTags
+                    Surface(
+                        onClick = { onToggleQuickTag(tag) },
+                        enabled = enabled,
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (isSelected) HomeOrange.copy(alpha = 0.22f) else HomeNavy,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isSelected) HomeOrange else ComposerDividerColor,
+                        ),
+                    ) {
+                        Text(
+                            text = localizedPostCategoryLabel(tag, strings),
+                            color = if (isSelected) Color.White else ComposerMutedText,
+                            fontFamily = Poppins,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Bilah aksi bawah kompak bergaya X (di atas keyboard) untuk Create Post & Edit Post:
+ * tombol Foto opsional, tombol Tag Teman + indikator jumlah, toggle Topik opsional,
+ * serta live counter karakter `X/500`.
+ */
+@Composable
+fun PostComposerBottomActionBar(
+    captionLength: Int,
+    maxCaptionLength: Int = POST_CAPTION_MAX_LENGTH,
+    enabled: Boolean = true,
+    showPhotoAction: Boolean = true,
+    photoCount: Int = 0,
+    maxPhotos: Int = POST_MAX_IMAGES,
+    onPhotoClick: (() -> Unit)? = null,
+    taggedCount: Int = 0,
+    onTagFriendsClick: (() -> Unit)? = null,
+    showTopicAction: Boolean = false,
+    topicCount: Int = 0,
+    isTopicPickerExpanded: Boolean = false,
+    onTopicClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val feed = LocalAppStrings.current.feed
+    val counterSeverity = resolveCaptionCounterSeverity(captionLength, maxCaptionLength)
+    val counterColor = when (counterSeverity) {
+        CaptionCounterSeverity.NORMAL -> ComposerMutedText.copy(alpha = 0.85f)
+        CaptionCounterSeverity.NEAR_LIMIT -> HomeOrange
+        CaptionCounterSeverity.AT_OR_OVER_LIMIT -> Color(0xFFFF6B6B)
+    }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = HomeNavy,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            HorizontalDivider(
+                thickness = 0.8.dp,
+                color = ComposerDividerColor,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (showPhotoAction && onPhotoClick != null) {
+                    val photoAtLimit = photoCount >= maxPhotos
+                    val photoActionEnabled = enabled && !photoAtLimit
+                    ComposerToolbarIconAction(
+                        icon = Icons.Rounded.Image,
+                        contentDescription = feed.composerActionPhotoDesc,
+                        badgeText = if (photoCount > 0) "$photoCount/$maxPhotos" else null,
+                        highlighted = photoCount > 0,
+                        enabled = photoActionEnabled,
+                        onClick = onPhotoClick,
+                    )
+                }
+
+                if (onTagFriendsClick != null) {
+                    ComposerToolbarIconAction(
+                        icon = Icons.Rounded.PersonAdd,
+                        contentDescription = feed.composerActionTagFriendsDesc,
+                        badgeText = if (taggedCount > 0) taggedCount.toString() else null,
+                        highlighted = taggedCount > 0,
+                        enabled = enabled,
+                        onClick = onTagFriendsClick,
+                    )
+                }
+
+                if (showTopicAction && onTopicClick != null) {
+                    val topicActive = isTopicPickerExpanded || topicCount > 0
+                    val topicLabel = if (topicCount > 0) {
+                        "${feed.composerTopicToggleLabel} ($topicCount)"
+                    } else {
+                        feed.composerTopicToggleLabel
+                    }
+                    Surface(
+                        onClick = onTopicClick,
+                        enabled = enabled,
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (topicActive) HomeOrange.copy(alpha = 0.16f) else Color.Transparent,
+                        border = BorderStroke(
+                            1.dp,
+                            if (topicActive) HomeOrange.copy(alpha = 0.65f) else ComposerDividerColor,
+                        ),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .semantics { contentDescription = feed.composerActionTopicDesc },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tag,
+                                contentDescription = null,
+                                tint = if (topicActive) HomeOrange else ComposerMutedText,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = topicLabel,
+                                color = if (topicActive) Color.White else ComposerMutedText,
+                                fontFamily = Poppins,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                Text(
+                    text = "$captionLength/$maxCaptionLength",
+                    color = counterColor,
+                    fontFamily = Poppins,
+                    fontSize = 12.sp,
+                    fontWeight = if (counterSeverity == CaptionCounterSeverity.NORMAL) {
+                        FontWeight.Medium
+                    } else {
+                        FontWeight.SemiBold
+                    },
+                    modifier = Modifier.padding(end = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ComposerToolbarIconAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    badgeText: String?,
+    highlighted: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val tint = when {
+        !enabled -> ComposerMutedText.copy(alpha = 0.35f)
+        highlighted -> HomeOrange
+        else -> HomeOrange.copy(alpha = 0.9f)
+    }
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (highlighted && enabled) HomeOrange.copy(alpha = 0.12f) else Color.Transparent)
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClickLabel = contentDescription,
+                onClick = onClick,
+            )
+            .padding(horizontal = 9.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(21.dp),
+        )
+        if (!badgeText.isNullOrBlank()) {
+            Text(
+                text = badgeText,
+                color = if (enabled) HomeOrange else ComposerMutedText.copy(alpha = 0.45f),
+                fontFamily = Poppins,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 11.5.sp,
+                maxLines = 1,
+            )
         }
     }
 }

@@ -24,10 +24,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import com.example.olahragakuy.pages.business.ACCOUNT_ROLE_MEMBER
 import com.example.olahragakuy.pages.business.BusinessVenueSummary
 import com.example.olahragakuy.pages.business.isBusinessRole
-import com.example.olahragakuy.pages.posts.CommentOverlay
 import com.example.olahragakuy.pages.posts.LocalLikedByIds
-import com.example.olahragakuy.pages.posts.PostUiModel
+import com.example.olahragakuy.pages.posts.PostQuickReplyComposerHost
 import com.example.olahragakuy.pages.posts.currentUserOrNull
+import com.example.olahragakuy.pages.posts.hydratePostWithLiveProfiles
+import com.example.olahragakuy.pages.posts.showSharePostInDevelopmentFeedback
 import com.example.olahragakuy.pages.posts.togglePostLike
 import com.example.olahragakuy.ui.components.HomeNavTab
 import com.example.olahragakuy.ui.components.KuyBottomNavBar
@@ -37,7 +38,6 @@ import com.example.olahragakuy.ui.i18n.AppLanguageHolder
 import com.example.olahragakuy.ui.i18n.AppStringsProvider
 import com.example.olahragakuy.ui.i18n.LocalAppLanguage
 import com.example.olahragakuy.ui.i18n.LocalAppStrings
-import com.example.olahragakuy.ui.i18n.feed
 import com.example.olahragakuy.ui.i18n.profile
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
@@ -96,6 +96,8 @@ fun ProfileScreen(
     currentUserId: String? = null,
     onOpenPostDetail: ((postId: String) -> Unit)? = null,
     onAuthorClick: ((userId: String, displayName: String) -> Unit)? = null,
+    onFollowersClick: (() -> Unit)? = null,
+    onFollowingClick: (() -> Unit)? = null,
 ) {
     val isPreview = LocalInspectionMode.current
     val context = LocalContext.current
@@ -161,56 +163,20 @@ fun ProfileScreen(
 
     val handleLikeUserPost: (UserPost) -> Unit = { targetPost ->
         if (!isPreview) {
-            val targetPostId = resolveUserPostId(targetPost)
-            val effectiveAuthorName = normalizeDisplayName(targetPost.authorDisplayName)
-                .ifEmpty { resolvedDisplayName }
-            val effectiveAuthorUsername = targetPost.authorUsername.ifBlank { currentState.safeUsername }
-            val uiModel = PostUiModel(
-                id = targetPostId,
-                authorId = targetPost.authorId,
-                authorName = effectiveAuthorName,
-                time = targetPost.time,
-                caption = targetPost.caption,
-                imageUrl = targetPost.effectiveImageUrls.firstOrNull(),
-                imageUrls = targetPost.effectiveImageUrls,
-                category = targetPost.category,
-                taggedNames = targetPost.taggedNames,
-                taggedFriends = targetPost.taggedFriends,
-                likesCount = targetPost.likesCount.toLong(),
-                likedByIds = targetPost.likedByIds,
-                commentsCount = targetPost.commentsCount.toLong(),
-                sharesCount = targetPost.sharesCount.toLong(),
-                authorDisplayName = effectiveAuthorName,
-                authorUsername = effectiveAuthorUsername,
-                authorPhotoUrl = (targetPost.authorPhotoUrl ?: photoUrl).orEmpty(),
+            val isOwnFeedPost = feedPosts.any { resolveUserPostId(it) == resolveUserPostId(targetPost) }
+            val uiModel = targetPost.toPostUiModel(
+                fallbackDisplayName = if (isOwnFeedPost) resolvedDisplayName else "",
+                fallbackUsername = if (isOwnFeedPost) currentState.safeUsername else "",
+                fallbackPhotoUrl = if (isOwnFeedPost) photoUrl else null,
+                language = language,
             )
             togglePostLike(post = uiModel)
         }
     }
 
-    val handleShareUserPost: (UserPost) -> Unit = { targetPost ->
+    val handleShareUserPost: (UserPost) -> Unit = { _ ->
         if (!isPreview) {
-            val authorName = normalizeDisplayName(targetPost.authorDisplayName)
-                .ifEmpty { resolvedDisplayName }
-            val primaryImageUrl = targetPost.effectiveImageUrls.firstOrNull()
-            val shareText = buildString {
-                append("$authorName: ${targetPost.caption}")
-                if (!primaryImageUrl.isNullOrBlank()) {
-                    append("\n$primaryImageUrl")
-                }
-            }
-            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, shareText)
-            }
-            runCatching {
-                context.startActivity(
-                    Intent.createChooser(
-                        shareIntent,
-                        AppStringsProvider.get(context).feed.sharePostChooserTitle,
-                    ),
-                )
-            }
+            showSharePostInDevelopmentFeedback(context)
         }
     }
 
@@ -388,6 +354,8 @@ fun ProfileScreen(
                             businessSummary = businessSummary,
                             isLoadingBusinessSummary = isLoadingBusinessSummary,
                             onOpenVenueSettings = onOpenVenueSettings,
+                            onFollowersClick = onFollowersClick,
+                            onFollowingClick = onFollowingClick,
                         )
                     }
                     val contentModifier = Modifier
@@ -498,9 +466,26 @@ fun ProfileScreen(
                     )
                 }
 
-                CommentOverlay(
-                    visible = activeCommentPostId != null,
-                    postId = activeCommentPostId,
+                val activeReplyPost = activeCommentPostId?.let { targetId ->
+                    val ownMatch = feedPosts.firstOrNull { resolveUserPostId(it) == targetId }
+                    val converted = when {
+                        ownMatch != null -> ownMatch.toPostUiModel(
+                            fallbackDisplayName = resolvedDisplayName,
+                            fallbackUsername = currentState.safeUsername,
+                            fallbackPhotoUrl = photoUrl,
+                            language = language,
+                        )
+                        else -> hydratedTaggedPosts.firstOrNull { resolveUserPostId(it) == targetId }
+                            ?.toPostUiModel(language = language)
+                    }
+                    converted?.let { model ->
+                        if (isPreview || liveProfiles.isEmpty()) model
+                        else hydratePostWithLiveProfiles(model, liveProfiles)
+                    }
+                }
+
+                PostQuickReplyComposerHost(
+                    post = activeReplyPost,
                     onDismiss = { activeCommentPostId = null },
                 )
             }

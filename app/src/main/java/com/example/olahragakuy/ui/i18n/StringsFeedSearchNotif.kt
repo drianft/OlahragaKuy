@@ -229,6 +229,16 @@ data class FeedStrings(
     val postPhotoPositionTemplate: String,
     val postMultiPhotoBadgeDescTemplate: String,
     val editPostLockedPhotosCountTemplate: String,
+
+    // Interaksi Sosial & Polish Composer Ala X (Fase 3.4)
+    val sharePostInDevelopmentToast: String,
+    val tagFriendsDoneButton: String,
+    val tagFriendsDoneCountTemplate: String,
+    val tagFriendsRemoveChipDescTemplate: String,
+    val composerActionPhotoDesc: String,
+    val composerActionTagFriendsDesc: String,
+    val composerActionTopicDesc: String,
+    val composerTopicToggleLabel: String,
 ) {
     fun taggedFriendsMore(count: Int): String =
         String.format(Locale.ROOT, taggedFriendsMoreTemplate, count)
@@ -366,6 +376,16 @@ data class FeedStrings(
 
     fun formatLockedPhotosCount(count: Int): String =
         String.format(Locale.ROOT, editPostLockedPhotosCountTemplate, count.coerceAtLeast(1))
+
+    fun tagFriendsDoneLabel(count: Int): String =
+        if (count > 0) {
+            String.format(Locale.ROOT, tagFriendsDoneCountTemplate, count)
+        } else {
+            tagFriendsDoneButton
+        }
+
+    fun tagFriendsRemoveChipDesc(name: String): String =
+        String.format(Locale.ROOT, tagFriendsRemoveChipDescTemplate, name.trim())
 }
 
 val FeedStringsId = FeedStrings(
@@ -580,6 +600,15 @@ val FeedStringsId = FeedStrings(
     postPhotoPositionTemplate = "Foto %d dari %d",
     postMultiPhotoBadgeDescTemplate = "Postingan dengan %d foto",
     editPostLockedPhotosCountTemplate = "Foto Postingan (%d) · Tidak dapat diubah",
+
+    sharePostInDevelopmentToast = "Fitur bagikan sedang dalam pengembangan",
+    tagFriendsDoneButton = "Selesai",
+    tagFriendsDoneCountTemplate = "Selesai (%d)",
+    tagFriendsRemoveChipDescTemplate = "Hapus tanda %s",
+    composerActionPhotoDesc = "Tambah foto",
+    composerActionTagFriendsDesc = "Tandai teman",
+    composerActionTopicDesc = "Pilih topik",
+    composerTopicToggleLabel = "Topik",
 )
 
 val FeedStringsEn = FeedStrings(
@@ -794,6 +823,15 @@ val FeedStringsEn = FeedStrings(
     postPhotoPositionTemplate = "Photo %d of %d",
     postMultiPhotoBadgeDescTemplate = "Post with %d photos",
     editPostLockedPhotosCountTemplate = "Post Photos (%d) · Locked",
+
+    sharePostInDevelopmentToast = "Share feature is currently in development",
+    tagFriendsDoneButton = "Done",
+    tagFriendsDoneCountTemplate = "Done (%d)",
+    tagFriendsRemoveChipDescTemplate = "Remove tag %s",
+    composerActionPhotoDesc = "Add photos",
+    composerActionTagFriendsDesc = "Tag friends",
+    composerActionTopicDesc = "Choose topics",
+    composerTopicToggleLabel = "Topics",
 )
 
 val AppStrings.feed: FeedStrings

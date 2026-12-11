@@ -140,6 +140,14 @@ data class ProfileStrings(
     val businessDashboardPluralVenueTemplate: String,
     val shareProfileChooserTitle: String,
     val shareProfileTextTemplate: String,
+
+    // 9. Halaman Daftar Pengikut & Mengikuti (FollowListScreen - Fase 3.4)
+    val followListSearchPlaceholder: String,
+    val followListSearchDesc: String,
+    val followListEmptySearchTemplate: String,
+    val followListLoadError: String,
+    val followListResetSearch: String,
+    val followListYouBadge: String,
 ) {
     fun usernameTakenError(username: String): String =
         String.format(Locale.ROOT, usernameTakenTemplate, username)
@@ -169,6 +177,9 @@ data class ProfileStrings(
         }
         return String.format(Locale.ROOT, shareProfileTextTemplate, cleanName, cleanHandle)
     }
+
+    fun followListEmptySearch(query: String): String =
+        String.format(Locale.ROOT, followListEmptySearchTemplate, query.trim())
 }
 
 val ProfileStringsId = ProfileStrings(
@@ -305,6 +316,14 @@ val ProfileStringsId = ProfileStrings(
     businessDashboardPluralVenueTemplate = "%d lokasi dikelola",
     shareProfileChooserTitle = "Bagikan Profil",
     shareProfileTextTemplate = "Lihat profil %1\$s (%2\$s) di OlahragaKuy!",
+
+    // 9. Halaman Daftar Pengikut & Mengikuti (FollowListScreen - Fase 3.4)
+    followListSearchPlaceholder = "Cari nama atau @username",
+    followListSearchDesc = "Cari akun",
+    followListEmptySearchTemplate = "Tidak ada akun untuk \"%s\"",
+    followListLoadError = "Gagal memuat daftar akun.",
+    followListResetSearch = "Reset pencarian",
+    followListYouBadge = "Anda",
 )
 
 val ProfileStringsEn = ProfileStrings(
@@ -441,6 +460,14 @@ val ProfileStringsEn = ProfileStrings(
     businessDashboardPluralVenueTemplate = "%d managed venues",
     shareProfileChooserTitle = "Share Profile",
     shareProfileTextTemplate = "Check out %1\$s (%2\$s) on OlahragaKuy!",
+
+    // 9. Halaman Daftar Pengikut & Mengikuti (FollowListScreen - Fase 3.4)
+    followListSearchPlaceholder = "Search name or @username",
+    followListSearchDesc = "Search accounts",
+    followListEmptySearchTemplate = "No accounts found for \"%s\"",
+    followListLoadError = "Failed to load account list.",
+    followListResetSearch = "Reset search",
+    followListYouBadge = "You",
 )
 
 val AppStrings.profile: ProfileStrings

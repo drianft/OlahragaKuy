@@ -86,6 +86,8 @@ fun AdminProfileScreen(
     currentUserId: String? = null,
     onOpenPostDetail: ((postId: String) -> Unit)? = null,
     onAuthorClick: ((userId: String, displayName: String) -> Unit)? = null,
+    onFollowersClick: (() -> Unit)? = null,
+    onFollowingClick: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val isPreview = LocalInspectionMode.current
@@ -261,6 +263,8 @@ fun AdminProfileScreen(
                 currentUserId = currentUserId,
                 onOpenPostDetail = onOpenPostDetail,
                 onAuthorClick = onAuthorClick,
+                onFollowersClick = onFollowersClick,
+                onFollowingClick = onFollowingClick,
             )
         }
     }

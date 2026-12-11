@@ -1,6 +1,5 @@
 package com.example.olahragakuy.pages.profile.user
 
-import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,10 +27,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.tooling.preview.Preview
-import com.example.olahragakuy.pages.posts.CommentOverlay
 import com.example.olahragakuy.pages.posts.LocalLikedByIds
-import com.example.olahragakuy.pages.posts.PostUiModel
+import com.example.olahragakuy.pages.posts.PostQuickReplyComposerHost
 import com.example.olahragakuy.pages.posts.currentUserOrNull
+import com.example.olahragakuy.pages.posts.hydratePostWithLiveProfiles
+import com.example.olahragakuy.pages.posts.showSharePostInDevelopmentFeedback
 import com.example.olahragakuy.pages.posts.togglePostLike
 import com.example.olahragakuy.pages.profile.admin.ReportPostDialog
 import com.example.olahragakuy.pages.profile.admin.ReportSubmittedDialog
@@ -48,7 +48,6 @@ import com.example.olahragakuy.ui.i18n.AppStringsProvider
 import com.example.olahragakuy.ui.i18n.LocalAppLanguage
 import com.example.olahragakuy.ui.i18n.LocalAppStrings
 import com.example.olahragakuy.ui.i18n.common
-import com.example.olahragakuy.ui.i18n.feed
 import com.example.olahragakuy.ui.i18n.profile
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
@@ -70,6 +69,12 @@ fun OtherUserProfileScreen(
     unreadChatCount: Int = 0,
     onTaggedFriendClick: ((userId: String, displayName: String) -> Unit)? = null,
     onOpenPostDetail: ((postId: String) -> Unit)? = null,
+    onOpenFollowList: (
+        userId: String,
+        displayName: String,
+        username: String,
+        initialTab: FollowListTab,
+    ) -> Unit = { _, _, _, _ -> },
 ) {
     val isPreview = LocalInspectionMode.current
     val context = LocalContext.current
@@ -111,6 +116,7 @@ fun OtherUserProfileScreen(
     var userPosts by remember(cleanTargetUid, cleanInitialDisplayName) { mutableStateOf<List<UserPost>>(emptyList()) }
     var taggedPosts by remember(cleanTargetUid, cleanInitialDisplayName) { mutableStateOf<List<UserPost>>(emptyList()) }
     var followersSubCount by remember(cleanTargetUid) { mutableIntStateOf(0) }
+    var followingSubCount by remember(cleanTargetUid) { mutableIntStateOf(0) }
     var isFollowing by remember(cleanTargetUid) { mutableStateOf(false) }
     var initialFollowingLoaded by remember(cleanTargetUid) { mutableStateOf<Boolean?>(null) }
     var preFollowFollowersCount by remember(cleanTargetUid) { mutableStateOf<Int?>(null) }
@@ -155,6 +161,15 @@ fun OtherUserProfileScreen(
                     .addRefreshableSnapshotListener(refreshRegistry) { snapshot, _ ->
                         if (snapshot != null) {
                             followersSubCount = snapshot.size()
+                        }
+                    }
+
+                registrations += db.collection("users")
+                    .document(cleanTargetUid)
+                    .collection("following")
+                    .addRefreshableSnapshotListener(refreshRegistry) { snapshot, _ ->
+                        if (snapshot != null) {
+                            followingSubCount = snapshot.size()
                         }
                     }
 
@@ -275,7 +290,7 @@ fun OtherUserProfileScreen(
             photoUrl = profile.photoUrl,
             postsCount = maxOf(userPosts.size, profile.postsCount),
             followers = displayedFollowers,
-            following = profile.followingCount,
+            following = maxOf(profile.followingCount, followingSubCount),
             isFollowing = isFollowing,
             followEnabled = !followBusy &&
                 currentUser != null &&
@@ -330,6 +345,16 @@ fun OtherUserProfileScreen(
             unreadChatCount = unreadChatCount,
             currentUserId = if (isPreview) null else currentUser?.uid,
             onOpenPostDetail = onOpenPostDetail,
+            onFollowersClick = if (!isPreview && cleanTargetUid.isNotEmpty()) {
+                { onOpenFollowList(cleanTargetUid, resolvedDisplayName, resolvedUsername, FollowListTab.FOLLOWERS) }
+            } else {
+                null
+            },
+            onFollowingClick = if (!isPreview && cleanTargetUid.isNotEmpty()) {
+                { onOpenFollowList(cleanTargetUid, resolvedDisplayName, resolvedUsername, FollowListTab.FOLLOWING) }
+            } else {
+                null
+            },
         )
     }
 
@@ -430,9 +455,12 @@ internal fun OtherUserProfileContent(
     unreadChatCount: Int = 0,
     currentUserId: String? = null,
     onOpenPostDetail: ((postId: String) -> Unit)? = null,
+    onFollowersClick: (() -> Unit)? = null,
+    onFollowingClick: (() -> Unit)? = null,
 ) {
     val isPreview = LocalInspectionMode.current
     val context = LocalContext.current
+    val language = LocalAppLanguage.current
     val profileStrings = LocalAppStrings.current.profile
     var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
     val resolvedDisplayName = normalizeDisplayName(displayName)
@@ -482,55 +510,24 @@ internal fun OtherUserProfileContent(
     val handleLikeUserPost: (UserPost) -> Unit = { targetPost ->
         if (!isPreview) {
             val targetPostId = resolveOtherProfilePostId(targetPost)
-            val effectiveAuthorName = normalizeDisplayName(targetPost.authorDisplayName)
-                .ifEmpty { resolvedDisplayName }
-            val effectiveAuthorUsername = targetPost.authorUsername.ifBlank { resolvedUsername }
-            val uiModel = PostUiModel(
-                id = targetPostId,
-                authorId = targetPost.authorId,
-                authorName = effectiveAuthorName,
-                time = targetPost.time,
-                caption = targetPost.caption,
-                imageUrl = targetPost.effectiveImageUrls.firstOrNull(),
-                imageUrls = targetPost.effectiveImageUrls,
-                category = targetPost.category,
-                taggedNames = targetPost.taggedNames,
-                taggedFriends = targetPost.taggedFriends,
-                likesCount = targetPost.likesCount.toLong(),
-                likedByIds = targetPost.likedByIds,
-                commentsCount = targetPost.commentsCount.toLong(),
-                sharesCount = targetPost.sharesCount.toLong(),
-                authorDisplayName = effectiveAuthorName,
-                authorUsername = effectiveAuthorUsername,
-                authorPhotoUrl = (targetPost.authorPhotoUrl ?: photoUrl).orEmpty(),
-            )
-            togglePostLike(post = uiModel)
+            val isOwnFeedPost = feedPosts.any { resolveOtherProfilePostId(it) == targetPostId }
+            val uiModel = if (isOwnFeedPost) {
+                targetPost.toPostUiModel(
+                    fallbackDisplayName = resolvedDisplayName,
+                    fallbackUsername = resolvedUsername,
+                    fallbackPhotoUrl = photoUrl,
+                    language = language,
+                )
+            } else {
+                targetPost.toPostUiModel(language = language)
+            }
+            togglePostLike(post = hydratePostWithLiveProfiles(uiModel, liveProfiles))
         }
     }
 
-    val handleShareUserPost: (UserPost) -> Unit = { targetPost ->
+    val handleShareUserPost: (UserPost) -> Unit = {
         if (!isPreview) {
-            val authorName = normalizeDisplayName(targetPost.authorDisplayName)
-                .ifEmpty { resolvedDisplayName }
-            val primaryImageUrl = targetPost.effectiveImageUrls.firstOrNull()
-            val shareText = buildString {
-                append("$authorName: ${targetPost.caption}")
-                if (!primaryImageUrl.isNullOrBlank()) {
-                    append("\n$primaryImageUrl")
-                }
-            }
-            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, shareText)
-            }
-            runCatching {
-                context.startActivity(
-                    Intent.createChooser(
-                        shareIntent,
-                        AppStringsProvider.get(context).feed.sharePostChooserTitle,
-                    ),
-                )
-            }
+            showSharePostInDevelopmentFeedback(context)
         }
     }
 
@@ -538,6 +535,26 @@ internal fun OtherUserProfileContent(
 
     val activeViewerPost = activeImageViewerPostId?.let { targetId ->
         (feedPosts + hydratedTaggedPosts).firstOrNull { resolveOtherProfilePostId(it) == targetId }
+    }
+    val activeReplyPost = activeCommentPostId?.let { targetId ->
+        val ownFeedPost = feedPosts.firstOrNull { resolveOtherProfilePostId(it) == targetId }
+        val baseModel = when {
+            ownFeedPost != null -> ownFeedPost.toPostUiModel(
+                fallbackDisplayName = resolvedDisplayName,
+                fallbackUsername = resolvedUsername,
+                fallbackPhotoUrl = photoUrl,
+                language = language,
+            )
+            else -> hydratedTaggedPosts.firstOrNull { resolveOtherProfilePostId(it) == targetId }
+                ?.toPostUiModel(language = language)
+        }
+        baseModel?.let { model ->
+            if (isPreview || liveProfiles.isEmpty()) {
+                model
+            } else {
+                hydratePostWithLiveProfiles(model, liveProfiles)
+            }
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -577,6 +594,8 @@ internal fun OtherUserProfileContent(
                     secondaryActionLabel = profileStrings.messageButton,
                     primaryActionSelected = isFollowing,
                     primaryActionEnabled = followEnabled,
+                    onFollowersClick = onFollowersClick,
+                    onFollowingClick = onFollowingClick,
                 )
             }
             val contentModifier = Modifier
@@ -685,9 +704,8 @@ internal fun OtherUserProfileContent(
             )
         }
 
-        CommentOverlay(
-            visible = activeCommentPostId != null,
-            postId = activeCommentPostId,
+        PostQuickReplyComposerHost(
+            post = activeReplyPost,
             onDismiss = { activeCommentPostId = null },
         )
     }

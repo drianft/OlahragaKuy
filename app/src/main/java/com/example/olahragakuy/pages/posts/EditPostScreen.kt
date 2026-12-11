@@ -3,16 +3,14 @@ package com.example.olahragakuy.pages.posts
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
@@ -22,18 +20,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,11 +49,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import com.example.olahragakuy.R
+import com.example.olahragakuy.pages.profile.user.LiveUserProfileCache
+import com.example.olahragakuy.pages.profile.user.resolveSafeUsernameFallback
 import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.components.KuySuccessPopupOverlay
-import com.example.olahragakuy.ui.components.KuyUserAvatar
-import com.example.olahragakuy.ui.components.PostActionCard
-import com.example.olahragakuy.ui.components.TaggedFriendsRow
+import com.example.olahragakuy.ui.components.PostComposerAuthorCaptionBlock
+import com.example.olahragakuy.ui.components.PostComposerBottomActionBar
+import com.example.olahragakuy.ui.components.PostComposerPrimaryButton
+import com.example.olahragakuy.ui.components.PostComposerTaggedFriendsStrip
+import com.example.olahragakuy.ui.components.PostComposerTopicsStrip
 import com.example.olahragakuy.ui.i18n.AppLanguage
 import com.example.olahragakuy.ui.i18n.AppLanguageHolder
 import com.example.olahragakuy.ui.i18n.AppStringsProvider
@@ -89,6 +88,8 @@ data class EditPostTarget(
     val taggedFriends: List<FollowingFriend> = emptyList(),
     val taggedNames: List<String> = taggedFriends.map { it.displayName },
     val imageUrls: List<String> = emptyList(),
+    val authorUsername: String = "",
+    val authorPhotoUrl: String? = null,
 ) {
     val effectiveImageUrls: List<String>
         get() = resolvePostImageUrls(imageUrl = imageUrl, imageUrls = imageUrls)
@@ -322,9 +323,11 @@ fun EditPostScreen(
         return
     }
 
+    val isPreview = LocalInspectionMode.current
     val context = LocalContext.current
-    val auth = remember { FirebaseAuth.getInstance() }
-    val db = remember { FirebaseFirestore.getInstance() }
+    val feed = LocalAppStrings.current.feed
+    val auth = remember(isPreview) { if (isPreview) null else FirebaseAuth.getInstance() }
+    val db = remember(isPreview) { if (isPreview) null else FirebaseFirestore.getInstance() }
     var draft by rememberSaveable(target.postId) { mutableStateOf(target.caption) }
     var taggedFriends by rememberSaveable(target.postId, stateSaver = TaggedFriendsSaver) {
         mutableStateOf(target.taggedFriends)
@@ -333,6 +336,30 @@ fun EditPostScreen(
     var isSaving by remember { mutableStateOf(false) }
     var notice by rememberSaveable(target.postId) { mutableStateOf<String?>(null) }
     var showSuccessPopup by rememberSaveable(target.postId) { mutableStateOf(false) }
+
+    val authorUid = target.authorId.trim().ifEmpty { auth?.currentUser?.uid.orEmpty() }
+    val liveProfiles by LiveUserProfileCache.profiles.collectAsState()
+    LaunchedEffect(isPreview, authorUid) {
+        if (!isPreview && authorUid.isNotBlank() && db != null) {
+            LiveUserProfileCache.ensureLoaded(uids = listOf(authorUid), db = db)
+        }
+    }
+
+    val liveProfile = liveProfiles[authorUid]
+    val effectiveAuthorDisplayName = liveProfile?.displayName?.takeIf { it.isNotBlank() }
+        ?: target.authorName.trim().ifBlank { feed.createPostDefaultFriendName }
+    val effectiveAuthorUsername = liveProfile?.username?.takeIf { it.isNotBlank() }
+        ?: target.authorUsername.trim().takeIf { it.isNotBlank() }
+        ?: resolveSafeUsernameFallback(
+            rawUsername = null,
+            rawDisplayName = effectiveAuthorDisplayName,
+            rawEmail = auth?.currentUser?.email,
+        )
+    val effectiveAuthorPhotoUrl = liveProfile?.photoUrl?.takeIf { it.isNotBlank() }
+        ?: target.authorPhotoUrl?.trim()?.takeIf { it.isNotBlank() }
+        ?: auth?.currentUser?.photoUrl?.toString()?.takeIf {
+            authorUid.isNotBlank() && authorUid == auth.currentUser?.uid
+        }
 
     BackHandler(enabled = isSaving) { }
 
@@ -344,6 +371,9 @@ fun EditPostScreen(
             isSaving = isSaving,
             notice = notice,
             showSuccessPopup = showSuccessPopup,
+            authorDisplayName = effectiveAuthorDisplayName,
+            authorUsername = effectiveAuthorUsername,
+            authorPhotoUrl = effectiveAuthorPhotoUrl,
             onDraftChange = { next ->
                 draft = clampPostCaptionInput(
                     previous = draft,
@@ -359,6 +389,7 @@ fun EditPostScreen(
             },
             onBack = onBack,
             onSaveClick = {
+                if (isPreview || db == null || auth == null) return@EditPostContent
                 isSaving = true
                 notice = null
                 submitEditedPost(
@@ -411,21 +442,17 @@ internal fun EditPostContent(
     onBack: () -> Unit,
     onSaveClick: () -> Unit,
     onContinueAfterSuccess: () -> Unit,
+    authorDisplayName: String = target.authorName,
+    authorUsername: String = target.authorUsername.ifBlank {
+        resolveSafeUsernameFallback(rawUsername = null, rawDisplayName = target.authorName)
+    },
+    authorPhotoUrl: String? = target.authorPhotoUrl,
 ) {
-    val strings = LocalAppStrings.current
-    val feed = strings.feed
+    val isPreview = LocalInspectionMode.current
+    val feed = LocalAppStrings.current.feed
     val rawLength = draft.length
     val trimmedLength = draft.trim().length
     val isTooLong = trimmedLength > MAX_POST_CAPTION_LENGTH
-    val counterSeverity = resolveCaptionCounterSeverity(
-        length = rawLength,
-        maxLength = MAX_POST_CAPTION_LENGTH,
-    )
-    val counterColor = when (counterSeverity) {
-        CaptionCounterSeverity.NORMAL -> Color.White.copy(alpha = 0.55f)
-        CaptionCounterSeverity.NEAR_LIMIT -> HomeOrange
-        CaptionCounterSeverity.AT_OR_OVER_LIMIT -> Color(0xFFFF6B6B)
-    }
     val effectiveImageUrls = remember(target.imageUrl, target.imageUrls) {
         target.effectiveImageUrls
     }
@@ -438,11 +465,16 @@ internal fun EditPostContent(
         isSaving = isSaving,
         hasPhoto = hasPhoto,
     )
-    val categoryTags = remember(target.category, strings) {
+    val rawCategoryTags = remember(target.category) {
         target.category.split(",", ";")
             .map { it.trim() }
             .filter { it.isNotEmpty() }
-            .map { localizedPostCategoryLabel(it, strings) }
+            .distinctBy { it.lowercase() }
+    }
+    val validationError = when {
+        trimmedLength == 0 && !hasPhoto -> feed.editPostCaptionEmptyError
+        isTooLong -> feed.formatPostCaptionTooLong(MAX_POST_CAPTION_LENGTH)
+        else -> null
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -457,126 +489,98 @@ internal fun EditPostContent(
                     onSaveClick = onSaveClick,
                 )
             },
+            bottomBar = {
+                PostComposerBottomActionBar(
+                    captionLength = rawLength,
+                    maxCaptionLength = MAX_POST_CAPTION_LENGTH,
+                    enabled = !isSaving,
+                    showPhotoAction = false,
+                    taggedCount = taggedFriends.size,
+                    onTagFriendsClick = onOpenTagFriends,
+                    showTopicAction = false,
+                    modifier = if (isPreview) {
+                        Modifier
+                    } else {
+                        Modifier
+                            .navigationBarsPadding()
+                            .imePadding()
+                    },
+                )
+            },
         ) { insets ->
             Column(
-                Modifier
+                modifier = Modifier
                     .fillMaxSize()
                     .padding(insets)
-                    .imePadding()
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
-                ) {
-                    notice?.let { message ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color(0xFF4A1C24),
-                            contentColor = Color(0xFFFFD6D6),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = message,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            )
-                        }
-                    }
-
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        KuyUserAvatar(name = target.authorName)
-                        Text(
-                            text = target.authorName,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = HomeText,
-                        )
-                    }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedTextField(
-                            value = draft,
-                            onValueChange = onDraftChange,
-                            enabled = !isSaving,
-                            placeholder = {
-                                Text(feed.createPostCaptionPlaceholder, fontSize = 11.sp)
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(260.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = HomeText),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = if (isTooLong) Color(0xFFE53935) else HomeOrange,
-                                unfocusedBorderColor = if (isTooLong) Color(0xFFE53935) else HomeOrange,
-                                focusedTextColor = HomeText,
-                                unfocusedTextColor = HomeText,
-                                focusedPlaceholderColor = HomeText.copy(alpha = 0.75f),
-                                unfocusedPlaceholderColor = HomeText.copy(alpha = 0.75f),
-                                cursorColor = HomeOrange,
-                            ),
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = when {
-                                    trimmedLength == 0 && !hasPhoto -> feed.editPostCaptionEmptyError
-                                    isTooLong -> feed.formatPostCaptionTooLong(MAX_POST_CAPTION_LENGTH)
-                                    else -> ""
-                                },
-                                color = Color(0xFFFF6B6B),
-                                fontFamily = Poppins,
-                                fontSize = 12.sp,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = "$rawLength/$MAX_POST_CAPTION_LENGTH",
-                                color = counterColor,
-                                fontFamily = Poppins,
-                                fontSize = 12.sp,
-                                fontWeight = if (counterSeverity == CaptionCounterSeverity.NORMAL) {
-                                    FontWeight.Normal
-                                } else {
-                                    FontWeight.SemiBold
-                                },
-                            )
-                        }
-                    }
-
-                    if (effectiveImageUrls.isNotEmpty()) {
-                        LockedPostPhotoSection(imageUrls = effectiveImageUrls)
-                    }
-
-                    PostActionCard(
-                        label = feed.tagFriendsTitle,
-                        photo = false,
-                        enabled = !isSaving,
+                notice?.let { message ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFF4A1C24),
+                        contentColor = Color(0xFFFFD6D6),
                         modifier = Modifier.fillMaxWidth(),
-                        onClick = onOpenTagFriends,
-                    )
-
-                    if (taggedFriends.isNotEmpty()) {
-                        TaggedFriendsRow(
-                            friends = taggedFriends,
-                            enabled = !isSaving,
-                            onRemove = onRemoveTaggedFriend,
+                    ) {
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                         )
                     }
+                }
 
-                    if (categoryTags.isNotEmpty()) {
-                        ReadOnlyChipSection(
-                            title = feed.editPostReadOnlyTopicsTitle,
-                            items = categoryTags,
+                PostComposerAuthorCaptionBlock(
+                    authorDisplayName = authorDisplayName,
+                    authorUsername = authorUsername,
+                    authorPhotoUrl = authorPhotoUrl,
+                    caption = draft,
+                    onCaptionChange = onDraftChange,
+                    placeholder = feed.createPostCaptionPlaceholder,
+                    enabled = !isSaving,
+                )
+
+                if (!validationError.isNullOrBlank()) {
+                    Text(
+                        text = validationError,
+                        color = Color(0xFFFF6B6B),
+                        fontFamily = Poppins,
+                        fontSize = 12.sp,
+                    )
+                }
+
+                if (effectiveImageUrls.isNotEmpty()) {
+                    LockedPostPhotoSection(imageUrls = effectiveImageUrls)
+                }
+
+                if (taggedFriends.isNotEmpty()) {
+                    PostComposerTaggedFriendsStrip(
+                        friends = taggedFriends,
+                        enabled = !isSaving,
+                        onRemove = onRemoveTaggedFriend,
+                        onChipClick = onOpenTagFriends,
+                    )
+                }
+
+                if (rawCategoryTags.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .alpha(0.82f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = feed.editPostReadOnlyTopicsTitle,
+                            color = Color(0xFFA3B4C8),
+                            fontFamily = Poppins,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 12.sp,
+                        )
+                        PostComposerTopicsStrip(
+                            topics = rawCategoryTags,
+                            enabled = false,
+                            onRemoveTopic = null,
                         )
                     }
                 }
@@ -599,27 +603,22 @@ private fun EditPostTopBar(
     onBack: () -> Unit,
     onSaveClick: () -> Unit,
 ) {
+    val isPreview = LocalInspectionMode.current
     val feed = LocalAppStrings.current.feed
     KuySubScreenTopBar(
         title = feed.editPostTitle,
         onBackClick = onBack,
         backEnabled = !isSaving,
+        containerColor = HomeNavy,
         showDivider = true,
+        applyStatusBarsPadding = !isPreview,
         actions = {
-            Button(
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF54CC0C),
-                    contentColor = HomeText,
-                    disabledContainerColor = Color(0xFF54CC0C).copy(alpha = 0.45f),
-                    disabledContentColor = HomeText.copy(alpha = 0.65f),
-                ),
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 0.dp),
-                shape = RoundedCornerShape(24.dp),
+            PostComposerPrimaryButton(
+                label = if (isSaving) feed.editPostSavingButton else feed.editPostSaveButton,
                 enabled = canSave,
+                isLoading = isSaving,
                 onClick = onSaveClick,
-            ) {
-                Text(if (isSaving) feed.editPostSavingButton else feed.editPostSaveButton)
-            }
+            )
         },
     )
 }
@@ -640,24 +639,30 @@ private fun LockedPostPhotoSection(
     if (imageUrls.isEmpty()) return
     val isInspection = LocalInspectionMode.current
     val feed = LocalAppStrings.current.feed
+    val lockedBorderColor = HomeBlue.copy(alpha = 0.72f)
+    val lockedLabelColor = Color(0xFFA3B4C8)
 
     if (imageUrls.size == 1) {
         val singleImageUrl = imageUrls.first()
+        val frameShape = RoundedCornerShape(16.dp)
         Column(
             modifier = modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
                 text = feed.editPostPhotoSectionTitle,
-                color = HomeText,
-                style = MaterialTheme.typography.titleSmall,
+                color = lockedLabelColor,
+                fontFamily = Poppins,
+                fontWeight = FontWeight.Medium,
+                fontSize = 12.sp,
             )
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(220.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(HomeBlue),
+                    .clip(frameShape)
+                    .background(HomeBlue.copy(alpha = 0.45f))
+                    .border(1.dp, lockedBorderColor, frameShape),
                 contentAlignment = Alignment.Center,
             ) {
                 if (isInspection) {
@@ -697,15 +702,17 @@ private fun LockedPostPhotoSection(
     }
 
     val total = imageUrls.size
-    val tileShape = RoundedCornerShape(12.dp)
+    val tileShape = RoundedCornerShape(16.dp)
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
             text = feed.formatLockedPhotosCount(total),
-            color = HomeText,
-            style = MaterialTheme.typography.titleSmall,
+            color = lockedLabelColor,
+            fontFamily = Poppins,
+            fontWeight = FontWeight.Medium,
+            fontSize = 12.sp,
         )
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
@@ -721,10 +728,10 @@ private fun LockedPostPhotoSection(
                 ]
                 Box(
                     modifier = Modifier
-                        .size(108.dp)
+                        .size(112.dp)
                         .clip(tileShape)
-                        .background(HomeBlue)
-                        .border(1.dp, HomeBlue, tileShape),
+                        .background(HomeBlue.copy(alpha = 0.45f))
+                        .border(1.dp, lockedBorderColor, tileShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (isInspection) {
@@ -741,7 +748,7 @@ private fun LockedPostPhotoSection(
                             Icon(
                                 imageVector = Icons.Rounded.Image,
                                 contentDescription = photoDesc,
-                                tint = HomeText.copy(alpha = 0.5f),
+                                tint = HomeText.copy(alpha = 0.55f),
                                 modifier = Modifier.size(28.dp),
                             )
                         }
@@ -778,9 +785,9 @@ private fun LockedPostPhotoSection(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .padding(6.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color.Black.copy(alpha = 0.62f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color.Black.copy(alpha = 0.65f))
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
                     ) {
                         Text(
                             text = "${index + 1}",
@@ -796,139 +803,17 @@ private fun LockedPostPhotoSection(
     }
 }
 
-@Composable
-private fun ReadOnlyChipSection(
-    title: String,
-    items: List<String>,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .alpha(0.75f),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(title, color = HomeText, style = MaterialTheme.typography.titleSmall)
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items.forEach { label ->
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = HomeBlue,
-                    contentColor = HomeText,
-                ) {
-                    Text(
-                        text = label,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        fontSize = 12.sp,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Preview(name = "Edit Postingan Dengan Foto (ID)", showBackground = true, widthDp = 360, heightDp = 760)
-@Composable
-private fun EditPostWithPhotoPreview() {
-    val initialFriends = listOf(FollowingFriend("u1", "Raka"))
-    OlahragaKuyTheme(language = AppLanguage.ID) {
-        EditPostContent(
-            target = EditPostTarget(
-                postId = "post-1",
-                authorId = "me",
-                authorName = "BibiOlahraga",
-                caption = "Lari pagi 3 km santai bareng teman!",
-                imageUrl = "https://example.com/run.jpg",
-                category = "Olahraga Pagi, Kardio",
-                taggedFriends = initialFriends,
-            ),
-            draft = "Lari pagi 3 km santai bareng teman! Semangat sehat hari ini.",
-            taggedFriends = initialFriends + FollowingFriend("u2", "Dina"),
-            isSaving = false,
-            notice = null,
-            showSuccessPopup = false,
-            onDraftChange = {},
-            onOpenTagFriends = {},
-            onRemoveTaggedFriend = {},
-            onBack = {},
-            onSaveClick = {},
-            onContinueAfterSuccess = {},
-        )
-    }
-}
-
-@Preview(name = "Edit Post With Photo (EN)", showBackground = true, widthDp = 360, heightDp = 760)
-@Composable
-private fun EditPostWithPhotoEnPreview() {
-    val initialFriends = listOf(FollowingFriend("u1", "Raka"))
-    OlahragaKuyTheme(language = AppLanguage.EN) {
-        EditPostContent(
-            target = EditPostTarget(
-                postId = "post-1-en",
-                authorId = "me",
-                authorName = "BibiOlahraga",
-                caption = "Easy 3 km morning run with friends!",
-                imageUrl = "https://example.com/run.jpg",
-                category = "Olahraga Pagi, Kardio",
-                taggedFriends = initialFriends,
-            ),
-            draft = "Easy 3 km morning run with friends! Staying active today.",
-            taggedFriends = initialFriends + FollowingFriend("u2", "Dina"),
-            isSaving = false,
-            notice = null,
-            showSuccessPopup = false,
-            onDraftChange = {},
-            onOpenTagFriends = {},
-            onRemoveTaggedFriend = {},
-            onBack = {},
-            onSaveClick = {},
-            onContinueAfterSuccess = {},
-        )
-    }
-}
-
-@Preview(name = "Edit Postingan Tanpa Foto (ID)", showBackground = true, widthDp = 360, heightDp = 640)
-@Composable
-private fun EditPostTextOnlyPreview() {
-    OlahragaKuyTheme(language = AppLanguage.ID) {
-        EditPostContent(
-            target = EditPostTarget(
-                postId = "post-2",
-                authorId = "me",
-                authorName = "BibiOlahraga",
-                caption = "Stretching 10 menit sebelum tidur.",
-                imageUrl = null,
-            ),
-            draft = "Stretching 10 menit sebelum tidur.",
-            taggedFriends = emptyList(),
-            isSaving = false,
-            notice = null,
-            showSuccessPopup = false,
-            onDraftChange = {},
-            onOpenTagFriends = {},
-            onRemoveTaggedFriend = {},
-            onBack = {},
-            onSaveClick = {},
-            onContinueAfterSuccess = {},
-        )
-    }
-}
-
 @Preview(name = "Edit Postingan Multi-Foto (ID)", showBackground = true, widthDp = 360, heightDp = 760)
 @Composable
-private fun EditPostMultiPhotoIdPreview() {
-    val initialFriends = listOf(FollowingFriend("u1", "Raka"))
+private fun EditPostScreenIdPreview() {
+    val initialFriends = listOf(FollowingFriend("u1", "Raka Pratama"))
     OlahragaKuyTheme(language = AppLanguage.ID) {
         EditPostContent(
             target = EditPostTarget(
                 postId = "post-multi-id",
                 authorId = "me",
-                authorName = "BibiOlahraga",
+                authorName = "Bibi Olahraga",
+                authorUsername = "bibiolahraga",
                 caption = "Lari pagi 5 km santai bareng teman komunitas!",
                 imageUrl = "https://example.com/multi-1.jpg",
                 imageUrls = listOf(
@@ -940,7 +825,7 @@ private fun EditPostMultiPhotoIdPreview() {
                 taggedFriends = initialFriends,
             ),
             draft = "Lari pagi 5 km santai bareng teman komunitas! Tetap konsisten.",
-            taggedFriends = initialFriends,
+            taggedFriends = initialFriends + FollowingFriend("u2", "Dina Kartika"),
             isSaving = false,
             notice = null,
             showSuccessPopup = false,
@@ -956,14 +841,15 @@ private fun EditPostMultiPhotoIdPreview() {
 
 @Preview(name = "Edit Multi-Photo Post (EN)", showBackground = true, widthDp = 360, heightDp = 760)
 @Composable
-private fun EditPostMultiPhotoEnPreview() {
-    val initialFriends = listOf(FollowingFriend("u1", "Raka"))
+private fun EditPostScreenEnPreview() {
+    val initialFriends = listOf(FollowingFriend("u1", "Raka Pratama"))
     OlahragaKuyTheme(language = AppLanguage.EN) {
         EditPostContent(
             target = EditPostTarget(
                 postId = "post-multi-en",
                 authorId = "me",
-                authorName = "BibiOlahraga",
+                authorName = "Bibi Olahraga",
+                authorUsername = "bibiolahraga",
                 caption = "Easy 5K morning jog with community friends!",
                 imageUrl = "https://example.com/multi-1.jpg",
                 imageUrls = listOf(
@@ -975,7 +861,35 @@ private fun EditPostMultiPhotoEnPreview() {
                 taggedFriends = initialFriends,
             ),
             draft = "Easy 5K morning jog with community friends! Staying steady.",
-            taggedFriends = initialFriends,
+            taggedFriends = initialFriends + FollowingFriend("u2", "Dina Kartika"),
+            isSaving = false,
+            notice = null,
+            showSuccessPopup = false,
+            onDraftChange = {},
+            onOpenTagFriends = {},
+            onRemoveTaggedFriend = {},
+            onBack = {},
+            onSaveClick = {},
+            onContinueAfterSuccess = {},
+        )
+    }
+}
+
+@Preview(name = "Edit Postingan Teks Saja (ID)", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun EditPostTextOnlyPreview() {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        EditPostContent(
+            target = EditPostTarget(
+                postId = "post-2",
+                authorId = "me",
+                authorName = "Bibi Olahraga",
+                authorUsername = "bibiolahraga",
+                caption = "Stretching 10 menit sebelum tidur.",
+                imageUrl = null,
+            ),
+            draft = "Stretching 10 menit sebelum tidur.",
+            taggedFriends = emptyList(),
             isSaving = false,
             notice = null,
             showSuccessPopup = false,

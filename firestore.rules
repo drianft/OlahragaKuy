@@ -557,7 +557,7 @@ service cloud.firestore {
       allow delete: if false;
 
       match /following/{friendId} {
-        allow read: if isOwner(userId);
+        allow read: if isAuthenticated();
         allow create, update: if isOwner(userId)
           && hasOnlyAllowedFields(['uid', 'displayName', 'name', 'username', 'photoUrl', 'avatarUrl', 'createdAt']);
         allow delete: if isOwner(userId);

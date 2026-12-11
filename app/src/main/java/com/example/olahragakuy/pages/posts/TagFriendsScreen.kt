@@ -2,30 +2,43 @@ package com.example.olahragakuy.pages.posts
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,7 +51,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -64,8 +80,13 @@ import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.HomeText
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
+import com.example.olahragakuy.ui.theme.Poppins
 
 private val MutedHandleColor = Color(0xFF9EB0C7)
+private val TagSearchSurface = Color(0xFF132941)
+private val TagChipSurface = Color(0xFF17324E)
+private val TagDividerColor = HomeBlue.copy(alpha = 0.55f)
+private val TagUncheckedRing = Color(0xFF4D6B8B)
 
 /** Akun yang diikuti pengguna dan dapat ditandai pada postingan. */
 data class FollowingFriend(
@@ -247,12 +268,13 @@ fun TagFriendsScreen(
 
     TagFriendsContent(
         friends = friends,
+        selectedFriends = selected,
         searchQuery = searchQuery,
         onSearchQueryChange = { searchQuery = it },
-        selectedIds = selected.map { it.uid }.toSet(),
         loading = loading,
         error = error,
         onToggle = { onSelectedChange(toggleTaggedFriend(selected, it)) },
+        onDone = onBack,
         onBack = onBack,
         onRetry = { reloadKey++ },
         modifier = modifier,
@@ -262,36 +284,55 @@ fun TagFriendsScreen(
 @Composable
 private fun TagFriendsContent(
     friends: List<FollowingFriend>,
+    selectedFriends: List<FollowingFriend>,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
-    selectedIds: Set<String>,
     loading: Boolean,
     error: String?,
     onToggle: (FollowingFriend) -> Unit,
+    onDone: () -> Unit,
     onBack: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val inPreview = LocalInspectionMode.current
     val strings = LocalAppStrings.current
     val feed = strings.feed
     val common = strings.common
+    val selectedIds = remember(selectedFriends) { selectedFriends.map { it.uid }.toSet() }
     val filteredFriends = remember(friends, searchQuery) {
         filterTagFriends(friends, searchQuery)
     }
 
-    Surface(modifier = modifier.fillMaxSize(), color = HomeBlue, contentColor = HomeText) {
-        Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+    Surface(modifier = modifier.fillMaxSize(), color = HomeNavy, contentColor = HomeText) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (inPreview) Modifier else Modifier.navigationBarsPadding()),
+        ) {
             KuySubScreenTopBar(
                 title = feed.tagFriendsTitle,
                 onBackClick = onBack,
+                containerColor = HomeNavy,
                 showDivider = true,
+                applyStatusBarsPadding = !inPreview,
                 actions = {
-                    if (selectedIds.isNotEmpty()) {
+                    Button(
+                        onClick = onDone,
+                        shape = RoundedCornerShape(999.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = HomeOrange,
+                            contentColor = Color.White,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                        modifier = Modifier.height(34.dp),
+                    ) {
                         Text(
-                            text = feed.tagFriendsSelectedCount(selectedIds.size),
-                            color = HomeOrange,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
+                            text = feed.tagFriendsDoneLabel(selectedFriends.size),
+                            fontFamily = Poppins,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.5.sp,
+                            maxLines = 1,
                         )
                     }
                 },
@@ -303,38 +344,52 @@ private fun TagFriendsContent(
                     onQueryChange = onSearchQueryChange,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                )
+            }
+
+            if (selectedFriends.isNotEmpty()) {
+                SelectedFriendsChipStrip(
+                    selectedFriends = selectedFriends,
+                    onRemove = onToggle,
+                )
+                HorizontalDivider(
+                    thickness = 0.6.dp,
+                    color = TagDividerColor.copy(alpha = 0.7f),
                 )
             }
 
             when {
-                loading -> CenterMessage {
+                loading -> TagFriendsStatusMessage(
+                    icon = null,
+                    message = null,
+                    actionLabel = null,
+                    onAction = null,
+                ) {
                     CircularProgressIndicator(color = HomeOrange)
                 }
-                error != null -> CenterMessage {
-                    Text(error, color = HomeText, textAlign = TextAlign.Center)
-                    TextButton(onClick = onRetry) { Text(common.retry, color = HomeOrange) }
-                }
-                friends.isEmpty() -> CenterMessage {
-                    Text(
-                        feed.tagFriendsEmptyFollowing,
-                        color = HomeText,
-                        textAlign = TextAlign.Center,
-                        fontSize = 13.sp,
-                    )
-                }
-                filteredFriends.isEmpty() -> CenterMessage {
-                    Text(
-                        feed.tagFriendsNotFound(searchQuery.trim()),
-                        color = HomeText,
-                        textAlign = TextAlign.Center,
-                        fontSize = 13.sp,
-                    )
-                    TextButton(onClick = { onSearchQueryChange("") }) {
-                        Text(feed.tagFriendsResetSearch, color = HomeOrange)
-                    }
-                }
-                else -> LazyColumn(Modifier.fillMaxSize()) {
+                error != null -> TagFriendsStatusMessage(
+                    icon = Icons.Rounded.Groups,
+                    message = error,
+                    actionLabel = common.retry,
+                    onAction = onRetry,
+                )
+                friends.isEmpty() -> TagFriendsStatusMessage(
+                    icon = Icons.Rounded.Groups,
+                    message = feed.tagFriendsEmptyFollowing,
+                    actionLabel = null,
+                    onAction = null,
+                )
+                filteredFriends.isEmpty() -> TagFriendsStatusMessage(
+                    icon = Icons.Rounded.SearchOff,
+                    message = feed.tagFriendsNotFound(searchQuery.trim()),
+                    actionLabel = feed.tagFriendsResetSearch,
+                    onAction = { onSearchQueryChange("") },
+                )
+                else -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(vertical = 4.dp),
+                ) {
                     itemsIndexed(filteredFriends, key = { _, friend -> friend.uid }) { index, friend ->
                         FriendRow(
                             friend = friend,
@@ -342,6 +397,13 @@ private fun TagFriendsContent(
                             checked = friend.uid in selectedIds,
                             onToggle = { onToggle(friend) },
                         )
+                        if (index < filteredFriends.lastIndex) {
+                            HorizontalDivider(
+                                thickness = 0.6.dp,
+                                color = TagDividerColor.copy(alpha = 0.42f),
+                                modifier = Modifier.padding(start = 74.dp, end = 16.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -357,63 +419,196 @@ private fun TagFriendsSearchBar(
 ) {
     val strings = LocalAppStrings.current
     val feed = strings.feed
-    OutlinedTextField(
-        value = query,
-        onValueChange = onQueryChange,
-        modifier = modifier,
-        singleLine = true,
-        shape = RoundedCornerShape(12.dp),
-        textStyle = TextStyle(color = HomeText, fontSize = 13.sp),
-        placeholder = {
-            Text(
-                text = feed.tagFriendsSearchPlaceholder,
-                color = MutedHandleColor,
-                fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-        leadingIcon = {
-            Icon(
-                imageVector = Icons.Outlined.Search,
-                contentDescription = feed.tagFriendsSearchDesc,
-                tint = MutedHandleColor,
-                modifier = Modifier.size(18.dp),
-            )
-        },
-        trailingIcon = if (query.isNotEmpty()) {
-            {
-                IconButton(onClick = { onQueryChange("") }) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = strings.search.clearSearchDesc,
-                        tint = MutedHandleColor,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
+    Row(
+        modifier = modifier
+            .height(44.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(TagSearchSurface)
+            .border(1.dp, TagDividerColor, RoundedCornerShape(999.dp))
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Search,
+            contentDescription = feed.tagFriendsSearchDesc,
+            tint = MutedHandleColor,
+            modifier = Modifier.size(19.dp),
+        )
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (query.isEmpty()) {
+                Text(
+                    text = feed.tagFriendsSearchPlaceholder,
+                    color = MutedHandleColor.copy(alpha = 0.8f),
+                    fontFamily = Poppins,
+                    fontSize = 13.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-        } else {
-            null
-        },
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = HomeNavy,
-            unfocusedContainerColor = HomeNavy,
-            focusedBorderColor = HomeOrange,
-            unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
-            cursorColor = HomeOrange,
-            focusedTextColor = HomeText,
-            unfocusedTextColor = HomeText,
-        ),
-    )
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                cursorBrush = SolidColor(HomeOrange),
+                textStyle = TextStyle(
+                    color = Color.White,
+                    fontFamily = Poppins,
+                    fontSize = 13.5.sp,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (query.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(HomeBlue.copy(alpha = 0.6f))
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = strings.search.clearSearchDesc,
+                        onClick = { onQueryChange("") },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = strings.search.clearSearchDesc,
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+        }
+    }
 }
 
 @Composable
-private fun CenterMessage(content: @Composable () -> Unit) {
+private fun SelectedFriendsChipStrip(
+    selectedFriends: List<FollowingFriend>,
+    onRemove: (FollowingFriend) -> Unit,
+) {
+    val feed = LocalAppStrings.current.feed
+    LazyRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 10.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items(selectedFriends, key = { "selected:${it.uid}" }) { friend ->
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = TagChipSurface,
+                border = BorderStroke(1.dp, HomeOrange.copy(alpha = 0.45f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 6.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    KuyUserAvatar(
+                        name = friend.displayName,
+                        size = 22.dp,
+                        fontSize = 10.sp,
+                        photoUrl = friend.photoUrl,
+                    )
+                    Text(
+                        text = friend.displayName,
+                        color = Color.White,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 132.dp),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = feed.tagFriendsRemoveChipDesc(friend.displayName),
+                                onClick = { onRemove(friend) },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = feed.tagFriendsRemoveChipDesc(friend.displayName),
+                            tint = Color.White.copy(alpha = 0.9f),
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TagFriendsStatusMessage(
+    icon: ImageVector?,
+    message: String?,
+    actionLabel: String?,
+    onAction: (() -> Unit)?,
+    customContent: (@Composable () -> Unit)? = null,
+) {
     Column(
-        Modifier.fillMaxSize().padding(24.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
-    ) { content() }
+    ) {
+        if (customContent != null) {
+            customContent()
+        } else {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MutedHandleColor.copy(alpha = 0.72f),
+                    modifier = Modifier.size(44.dp),
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+            if (!message.isNullOrBlank()) {
+                Text(
+                    text = message,
+                    color = MutedHandleColor,
+                    fontFamily = Poppins,
+                    fontSize = 13.5.sp,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            if (!actionLabel.isNullOrBlank() && onAction != null) {
+                Spacer(modifier = Modifier.height(14.dp))
+                OutlinedButton(
+                    onClick = onAction,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, HomeOrange.copy(alpha = 0.85f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color.Transparent,
+                        contentColor = HomeOrange,
+                    ),
+                ) {
+                    Text(
+                        text = actionLabel,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -431,16 +626,16 @@ private fun FriendRow(
     }
 
     Row(
-        Modifier
+        modifier = Modifier
             .fillMaxWidth()
             .clickable(role = Role.Checkbox, onClick = onToggle)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         KuyUserAvatar(
             name = friend.displayName,
-            size = 38.dp,
+            size = 44.dp,
             fontSize = 15.sp,
             photoUrl = friend.photoUrl,
             backgroundColor = AvatarColors[index.mod(AvatarColors.size)],
@@ -451,35 +646,47 @@ private fun FriendRow(
         ) {
             Text(
                 text = friend.displayName,
-                color = HomeText,
-                fontSize = 13.sp,
+                color = Color.White,
+                fontFamily = Poppins,
+                fontSize = 14.5.sp,
                 fontWeight = FontWeight.SemiBold,
+                lineHeight = 19.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = handleText,
                 color = MutedHandleColor,
-                fontSize = 11.sp,
+                fontFamily = Poppins,
+                fontSize = 12.5.sp,
+                lineHeight = 17.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        TagCheckbox(checked)
+        TagCheckCircle(checked = checked)
     }
 }
 
 @Composable
-private fun TagCheckbox(checked: Boolean) {
+private fun TagCheckCircle(checked: Boolean) {
     Surface(
-        modifier = Modifier.size(20.dp),
-        shape = RoundedCornerShape(6.dp),
-        color = if (checked) HomeOrange else Color.White,
-        border = BorderStroke(1.5.dp, HomeOrange),
+        modifier = Modifier.size(24.dp),
+        shape = CircleShape,
+        color = if (checked) HomeOrange else Color.Transparent,
+        border = BorderStroke(
+            width = 1.5.dp,
+            color = if (checked) HomeOrange else TagUncheckedRing,
+        ),
     ) {
         if (checked) {
             Box(contentAlignment = Alignment.Center) {
-                Text("✓", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(15.dp),
+                )
             }
         }
     }
@@ -487,10 +694,10 @@ private fun TagCheckbox(checked: Boolean) {
 
 @Preview(name = "Tag Friends (ID)", showBackground = true, widthDp = 360, heightDp = 640)
 @Composable
-private fun TagFriendsScreenPreview() {
+private fun TagFriendsScreenIdPreview() {
     OlahragaKuyTheme(language = AppLanguage.ID) {
         TagFriendsScreen(
-            selected = listOf(SampleFriends[1]),
+            selected = listOf(SampleFriends[0], SampleFriends[2]),
             onSelectedChange = {},
             onBack = {},
         )
@@ -502,7 +709,7 @@ private fun TagFriendsScreenPreview() {
 private fun TagFriendsScreenEnPreview() {
     OlahragaKuyTheme(language = AppLanguage.EN) {
         TagFriendsScreen(
-            selected = listOf(SampleFriends[1]),
+            selected = listOf(SampleFriends[0], SampleFriends[2]),
             onSelectedChange = {},
             onBack = {},
         )

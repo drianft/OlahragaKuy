@@ -1,32 +1,12 @@
 package com.example.olahragakuy.pages.posts
 
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -36,22 +16,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,7 +34,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.olahragakuy.R
 import com.example.olahragakuy.pages.profile.user.DISPLAY_NAME_MAX_LENGTH
 import com.example.olahragakuy.pages.profile.user.LiveAuthorProfile
 import com.example.olahragakuy.pages.profile.user.LiveUserProfileCache
@@ -69,7 +42,6 @@ import com.example.olahragakuy.pages.profile.user.isValidUsernameFormat
 import com.example.olahragakuy.pages.profile.user.normalizeDisplayName
 import com.example.olahragakuy.pages.profile.user.normalizeUsername
 import com.example.olahragakuy.pages.profile.user.resolveSafeUsernameFallback
-import com.example.olahragakuy.ui.components.KuyBackIconButton
 import com.example.olahragakuy.ui.components.KuyUserAvatar
 import com.example.olahragakuy.ui.components.LocalKuyRefresh
 import com.example.olahragakuy.ui.components.addRefreshableSnapshotListener
@@ -80,8 +52,6 @@ import com.example.olahragakuy.ui.i18n.LocalAppLanguage
 import com.example.olahragakuy.ui.i18n.LocalAppStrings
 import com.example.olahragakuy.ui.i18n.common
 import com.example.olahragakuy.ui.i18n.feed
-import com.example.olahragakuy.ui.theme.HomeBlue
-import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
@@ -144,7 +114,8 @@ private val AvatarColors = listOf(
 
 /**
  * State terpadu untuk komentar & balasan sebuah post (`posts/{postId}/comments`),
- * dipakai bersama oleh [CommentOverlay] dan `PostDetailScreen` agar tidak ada duplikasi listener.
+ * dipakai bersama oleh [PostReplyComposerOverlay] / [PostQuickReplyComposerHost] dan `PostDetailScreen`
+ * agar tidak ada duplikasi listener.
  */
 @Stable
 internal class PostCommentsState(
@@ -199,13 +170,14 @@ internal class PostCommentsState(
 
 /**
  * Mengelola listener real-time Firestore `posts/{postId}/comments`, hidrasi `LiveUserProfileCache`,
- * state balasan, dan aksi kirim komentar untuk dipakai oleh [CommentOverlay] maupun `PostDetailScreen`.
+ * state balasan, dan aksi kirim komentar untuk dipakai oleh [PostReplyComposerOverlay] maupun `PostDetailScreen`.
  */
 @Composable
 internal fun rememberPostCommentsState(
     postId: String,
     enabled: Boolean = true,
     previewComments: List<CommentData>? = null,
+    listenComments: Boolean = true,
 ): PostCommentsState {
     val isPreview = LocalInspectionMode.current
     val refreshRegistry = LocalKuyRefresh.current
@@ -219,8 +191,8 @@ internal fun rememberPostCommentsState(
         mutableStateOf(if (isPreview) previewComments.orEmpty() else emptyList())
     }
     var sending by remember(postId) { mutableStateOf(false) }
-    var loading by remember(postId, isPreview, enabled) {
-        mutableStateOf(!isPreview && enabled && postId.isNotBlank())
+    var loading by remember(postId, isPreview, enabled, listenComments) {
+        mutableStateOf(!isPreview && enabled && listenComments && postId.isNotBlank())
     }
     var hasLoadError by remember(postId) { mutableStateOf(false) }
     var sendError by remember(postId) { mutableStateOf<String?>(null) }
@@ -280,8 +252,8 @@ internal fun rememberPostCommentsState(
     }
 
     // Listen to Firestore comments for this post (tanpa strings/language sebagai key)
-    DisposableEffect(isPreview, enabled, postId, retry) {
-        if (isPreview || !enabled || postId.isBlank()) {
+    DisposableEffect(isPreview, enabled, listenComments, postId, retry) {
+        if (isPreview || !enabled || !listenComments || postId.isBlank()) {
             loading = false
             return@DisposableEffect onDispose {}
         }
@@ -562,21 +534,7 @@ internal fun LazyListScope.postCommentThreadItems(
                     }
                 },
                 onShare = {
-                    val mention = comment.replyToAuthorName?.let { "@$it " }.orEmpty()
-                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(
-                            Intent.EXTRA_TEXT,
-                            "${comment.name}: $mention${comment.text}\n\n${feed.commentShareFooter}",
-                        )
-                    }
-                    try {
-                        context.startActivity(
-                            Intent.createChooser(shareIntent, feed.commentShareChooserTitle),
-                        )
-                    } catch (_: ActivityNotFoundException) {
-                        state.onReportSendError(feed.commentNoShareAppError)
-                    }
+                    showSharePostInDevelopmentFeedback(context)
                 },
                 onAuthorClick = onAuthorClick,
             )
@@ -601,261 +559,6 @@ internal fun LazyListScope.postCommentThreadItems(
                         color = Color(0xFFA3A8B1),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * Bilah input komentar + banner balasan + indikator kirim/error yang dipakai ulang oleh
- * [CommentOverlay] dan `PostDetailScreen`.
- */
-@Composable
-internal fun PostCommentComposerBar(
-    state: PostCommentsState,
-    modifier: Modifier = Modifier,
-    containerColor: Color = Color(0xFF0F2236),
-    shape: Shape = RectangleShape,
-    showTopDivider: Boolean = false,
-    applySystemBarPadding: Boolean = false,
-) {
-    val strings = LocalAppStrings.current
-    val feed = strings.feed
-    val common = strings.common
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(containerColor)
-            .then(
-                if (applySystemBarPadding) {
-                    Modifier
-                        .navigationBarsPadding()
-                        .imePadding()
-                } else {
-                    Modifier
-                },
-            ),
-    ) {
-        if (showTopDivider) {
-            HorizontalDivider(
-                thickness = 0.8.dp,
-                color = HomeBlue.copy(alpha = 0.65f),
-            )
-        }
-
-        state.sendError?.let { errMsg ->
-            Text(
-                text = errMsg,
-                color = Color(0xFFFFB4AB),
-                fontSize = 12.sp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 10.dp),
-            )
-        }
-
-        if (state.isSending) {
-            Text(
-                text = feed.commentSending,
-                color = Color.White.copy(alpha = 0.78f),
-                fontSize = 12.sp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 8.dp),
-            )
-        }
-
-        state.replyTarget?.let { target ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 10.dp, top = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = feed.commentReplyingTo(target.name),
-                    color = Color(0xFFFFA183),
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .clickable(
-                            enabled = !state.isSending,
-                            onClickLabel = common.cancel,
-                            onClick = { state.clearReplyTarget() },
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = common.cancel,
-                        tint = Color.White.copy(alpha = 0.82f),
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            BasicTextField(
-                value = state.newCommentText,
-                enabled = !state.isSending,
-                onValueChange = state.onNewCommentTextChange,
-                modifier = Modifier
-                    .weight(1f)
-                    .focusRequester(state.inputFocusRequester)
-                    .heightIn(min = 44.dp)
-                    .border(1.dp, HomeOrange, RoundedCornerShape(16.dp))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                textStyle = TextStyle(color = Color.White, fontSize = 12.sp),
-                cursorBrush = SolidColor(HomeOrange),
-                maxLines = 4,
-                decorationBox = { innerTextField ->
-                    Box(contentAlignment = Alignment.CenterStart) {
-                        if (state.newCommentText.isEmpty()) {
-                            Text(
-                                text = feed.commentInputPlaceholder,
-                                color = Color.White.copy(alpha = 0.6f),
-                                fontSize = 12.sp,
-                            )
-                        }
-                        innerTextField()
-                    }
-                },
-            )
-
-            IconButton(
-                onClick = { state.sendComment() },
-                enabled = !state.isSending && state.newCommentText.isNotBlank(),
-                modifier = Modifier.size(36.dp),
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_send),
-                    contentDescription = feed.commentSendDesc,
-                    tint = Color.Unspecified,
-                    modifier = Modifier.size(28.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun CommentOverlay(
-    visible: Boolean,
-    postId: String?,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    if (!visible || postId == null) return
-
-    BackHandler(enabled = visible) { onDismiss() }
-
-    val strings = LocalAppStrings.current
-    val feed = strings.feed
-    val common = strings.common
-    val commentsState = rememberPostCommentsState(postId = postId)
-
-    val visibilityState = remember {
-        MutableTransitionState(false).apply { targetState = true }
-    }
-
-    AnimatedVisibility(
-        visibleState = visibilityState,
-        enter = fadeIn(tween(250)),
-        exit = fadeOut(tween(200)),
-        modifier = modifier.fillMaxSize(),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.5f))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss,
-                )
-                .navigationBarsPadding()
-                .imePadding(),
-            contentAlignment = Alignment.BottomCenter,
-        ) {
-            Box(
-                modifier = Modifier.animateEnterExit(
-                    enter = slideInVertically(
-                        animationSpec = tween(350, easing = FastOutSlowInEasing),
-                        initialOffsetY = { fullHeight -> fullHeight },
-                    ) + fadeIn(tween(200)),
-                    exit = slideOutVertically(
-                        animationSpec = tween(280, easing = FastOutSlowInEasing),
-                        targetOffsetY = { fullHeight -> fullHeight },
-                    ) + fadeOut(tween(150)),
-                ),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .fillMaxHeight(0.88f)
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 12.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(Color(0xFF1B3B5F))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {}, // Prevent clicking card from dismissing overlay
-                        ),
-                ) {
-                    // Header Row
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 8.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        KuyBackIconButton(
-                            onClick = onDismiss,
-                            contentDescription = common.back,
-                        )
-                        Text(
-                            text = feed.commentTitle,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp,
-                        )
-                    }
-
-                    // Comment List
-                    LazyColumn(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        postCommentThreadItems(state = commentsState)
-                    }
-
-                    // Bottom Input Bar
-                    PostCommentComposerBar(
-                        state = commentsState,
-                        shape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp),
                     )
                 }
             }
