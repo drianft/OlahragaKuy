@@ -168,4 +168,53 @@ class PostReportTest {
         assertEquals("PENDING", payload["status"])
         assertEquals("post_min", payload["postDocumentId"])
     }
+
+    @Test
+    fun buildPostReportDataUsesFirstResolvedImageAsThumbnailForMultiPhotoPost() {
+        val multiPhotoOnlyPost = otherUsersPost.copy(
+            imageUrl = null,
+            imageUrls = listOf(
+                "  https://example.com/photo1.jpg  ",
+                "https://example.com/photo2.jpg",
+                "https://example.com/photo3.jpg",
+            ),
+        )
+        val payloadMulti = buildPostReportData(
+            post = multiPhotoOnlyPost,
+            reporterId = "user_me",
+            reporterName = "Budi",
+            reason = PostReportReason.INAPPROPRIATE,
+            detail = "",
+        )
+        assertEquals("https://example.com/photo1.jpg", payloadMulti["thumbnailUrl"])
+
+        val multiWithLegacyPost = otherUsersPost.copy(
+            imageUrl = "https://example.com/legacy.jpg",
+            imageUrls = listOf(
+                "https://example.com/first.jpg",
+                "https://example.com/second.jpg",
+            ),
+        )
+        val payloadPriority = buildPostReportData(
+            post = multiWithLegacyPost,
+            reporterId = "user_me",
+            reporterName = "Budi",
+            reason = PostReportReason.SPAM,
+            detail = "",
+        )
+        assertEquals("https://example.com/first.jpg", payloadPriority["thumbnailUrl"])
+
+        val blankImagesPost = otherUsersPost.copy(
+            imageUrl = "   ",
+            imageUrls = listOf("   ", ""),
+        )
+        val payloadBlank = buildPostReportData(
+            post = blankImagesPost,
+            reporterId = "user_me",
+            reporterName = "Budi",
+            reason = PostReportReason.SPAM,
+            detail = "",
+        )
+        assertFalse("thumbnailUrl" in payloadBlank)
+    }
 }

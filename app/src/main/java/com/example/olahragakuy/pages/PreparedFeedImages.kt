@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.core.graphics.drawable.toBitmap
 import coil.imageLoader
 import coil.request.ImageRequest
@@ -34,11 +35,18 @@ internal fun rememberPreparedFeedImages(
     widthPx: Int,
     retry: Int,
 ): PreparedFeedImages {
+    if (LocalInspectionMode.current) {
+        return PreparedFeedImages(
+            painters = emptyMap(),
+            preparing = false,
+            failed = false,
+        )
+    }
     val context = LocalContext.current
     val gate = remember(widthPx) { FeedReadiness<Painter>() }
     val permits = remember { Semaphore(3) }
     var version by remember { mutableIntStateOf(0) }
-    val images = posts.mapNotNull { post -> post.imageUrl?.let { post.id to it } }.toMap()
+    val images = posts.mapNotNull { post -> post.primaryImageUrl?.let { post.id to it } }.toMap()
     // Plain bookkeeping, not snapshot state: reconcile before launching keyed requests.
     gate.reconcile(images)
     LaunchedEffect(retry, gate) {

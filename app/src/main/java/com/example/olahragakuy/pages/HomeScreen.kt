@@ -140,6 +140,12 @@ private val PreviewHomePosts = listOf(
         time = "2 jam lalu",
         compactTimeLabel = "2j",
         caption = "Baru selesai sesi workout rumahan 15 menit hari ini. Badan langsung lebih segar!",
+        imageUrl = "preview://home-photo-1",
+        imageUrls = listOf(
+            "preview://home-photo-1",
+            "preview://home-photo-2",
+            "preview://home-photo-3",
+        ),
         category = "Workout Rumahan",
         likesCount = 29L,
         commentsCount = 6L,
@@ -173,6 +179,7 @@ fun HomeScreen(
     var notice by rememberSaveable { mutableStateOf<String?>(null) }
     var activeCommentPostId by remember { mutableStateOf<String?>(null) }
     var activeImageViewerPostId by remember { mutableStateOf<String?>(null) }
+    var activeImageViewerInitialPage by remember { mutableIntStateOf(0) }
     var postPendingReport by remember { mutableStateOf<PostUiModel?>(null) }
     var reportSubmitting by remember { mutableStateOf(false) }
     var reportError by remember { mutableStateOf<String?>(null) }
@@ -376,8 +383,9 @@ fun HomeScreen(
     val handleSharePost: (PostUiModel) -> Unit = { targetPost ->
         val shareText = buildString {
             append("${targetPost.authorDisplayName}: ${targetPost.caption}")
-            if (!targetPost.imageUrl.isNullOrBlank()) {
-                append("\n${targetPost.imageUrl}")
+            val shareImageUrl = targetPost.primaryImageUrl
+            if (!shareImageUrl.isNullOrBlank()) {
+                append("\n$shareImageUrl")
             }
         }
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
@@ -395,7 +403,7 @@ fun HomeScreen(
     val activeViewerPost = activeImageViewerPostId?.let { targetId ->
         posts.firstOrNull { it.id == targetId }
             ?.let { hydratePostWithLiveProfiles(it.withLocalState(), liveProfiles) }
-            ?.takeIf { !it.imageUrl.isNullOrBlank() }
+            ?.takeIf { it.effectiveImageUrls.isNotEmpty() }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -411,7 +419,11 @@ fun HomeScreen(
                 (maxWidth - 84.dp).roundToPx().coerceAtLeast(1)
             }
             val images = rememberPreparedFeedImages(posts, widthPx, imageRetry)
-            val visiblePosts = posts.filter { it.imageUrl == null || it.id in images.painters }
+            val visiblePosts = if (isPreview) {
+                posts
+            } else {
+                posts.filter { it.primaryImageUrl == null || it.id in images.painters }
+            }
 
             LazyColumn(
                 state = lazyListState,
@@ -496,10 +508,11 @@ fun HomeScreen(
                                         authorId = post.authorId,
                                         authorName = post.authorDisplayName,
                                         caption = post.caption,
-                                        imageUrl = post.imageUrl,
+                                        imageUrl = post.primaryImageUrl,
                                         category = post.category,
                                         taggedFriends = post.taggedFriends,
                                         taggedNames = post.taggedNames,
+                                        imageUrls = post.effectiveImageUrls,
                                     ),
                                 )
                             },
@@ -535,7 +548,10 @@ fun HomeScreen(
                             onCommentClick = { activeCommentPostId = post.id },
                             onAuthorClick = { onUserProfileClick(post.authorId, post.authorDisplayName) },
                             onTaggedFriendClick = onUserProfileClick,
-                            onImageClick = { activeImageViewerPostId = post.id },
+                            onImageClickAt = { pageIndex ->
+                                activeImageViewerPostId = post.id
+                                activeImageViewerInitialPage = pageIndex
+                            },
                             onPostClick = { onOpenPostDetail(post.id) },
                         )
                     }
@@ -731,16 +747,21 @@ fun HomeScreen(
 
     activeViewerPost?.let { viewerPost ->
         KuyFullscreenImageViewer(
-            imageUrl = viewerPost.imageUrl.orEmpty(),
+            imageUrls = viewerPost.effectiveImageUrls,
+            initialPage = activeImageViewerInitialPage,
             caption = viewerPost.caption,
             isLiked = currentUser?.uid != null && currentUser.uid in viewerPost.likedByIds,
             likesCount = viewerPost.likesCount.toInt(),
             commentsCount = viewerPost.commentsCount.toInt(),
             sharesCount = viewerPost.sharesCount.toInt(),
-            onDismiss = { activeImageViewerPostId = null },
+            onDismiss = {
+                activeImageViewerPostId = null
+                activeImageViewerInitialPage = 0
+            },
             onLikeClick = { handleLikePost(viewerPost) },
             onCommentClick = {
                 activeImageViewerPostId = null
+                activeImageViewerInitialPage = 0
                 activeCommentPostId = viewerPost.id
             },
             onShareClick = { handleSharePost(viewerPost) },

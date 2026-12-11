@@ -17,9 +17,11 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Photo
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.rounded.FilterNone
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.olahragakuy.ui.i18n.AppLanguage
 import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.feed
 import com.example.olahragakuy.ui.i18n.profile
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeText
@@ -65,7 +68,9 @@ internal fun ProfileGridContent(
     header: @Composable () -> Unit = {},
 ) {
     val isPreview = LocalInspectionMode.current
-    val profileStrings = LocalAppStrings.current.profile
+    val strings = LocalAppStrings.current
+    val profileStrings = strings.profile
+    val feedStrings = strings.feed
     val photoPosts = remember(posts) { filterPhotoGridPosts(posts) }
     val resolvedEmptyMessage = emptyMessage ?: if (tagged) {
         profileStrings.emptyTaggedPostsMessage
@@ -124,6 +129,8 @@ internal fun ProfileGridContent(
                 items = photoPosts,
                 key = { it.documentId },
             ) { post ->
+                val postImages = post.effectiveImageUrls
+                val primaryImageUrl = postImages.firstOrNull()
                 val postDesc = post.caption.ifBlank { profileStrings.statPostsLabel }
                 Box(
                     modifier = Modifier
@@ -156,12 +163,38 @@ internal fun ProfileGridContent(
                             )
                         }
                     } else {
+                        Icon(
+                            imageVector = Icons.Outlined.Photo,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.25f),
+                            modifier = Modifier.size(26.dp),
+                        )
                         AsyncImage(
-                            model = post.imageUrl,
+                            model = primaryImageUrl,
                             contentDescription = postDesc,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
                         )
+                    }
+
+                    // Badge tumpukan foto ala Instagram khusus postingan > 1 foto
+                    if (postImages.size > 1) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(6.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color.Black.copy(alpha = 0.56f))
+                                .padding(4.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FilterNone,
+                                contentDescription = feedStrings.formatMultiPhotoBadgeDesc(postImages.size),
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -177,13 +210,81 @@ private fun ProfilePhotoGridIdPreview() {
             // Post text-only (wajib tidak tampil di grid foto)
             UserPost(id = 1, caption = "Lari pagi 3 km tanpa foto", time = "1 jam lalu", imageUrl = null),
             UserPost(id = 2, caption = "Stretching di rumah", time = "2 jam lalu", imageUrl = "   "),
-            // Post bergambar (wajib tampil di grid 3 kolom rapat)
-            UserPost(id = 3, caption = "Jogging di taman", time = "3 jam lalu", imageUrl = "https://example.com/1.jpg"),
+            // Post multi-foto & 1 foto berdampingan di grid 3 kolom rapat
+            UserPost(
+                id = 3,
+                caption = "Jogging di taman",
+                time = "3 jam lalu",
+                imageUrl = "https://example.com/1a.jpg",
+                imageUrls = listOf(
+                    "https://example.com/1a.jpg",
+                    "https://example.com/1b.jpg",
+                    "https://example.com/1c.jpg",
+                ),
+            ),
             UserPost(id = 4, caption = "Bulu tangkis sore", time = "1 hari lalu", imageUrl = "https://example.com/2.jpg"),
-            UserPost(id = 5, caption = "Sepeda santai", time = "2 hari lalu", imageUrl = "https://example.com/3.jpg"),
+            UserPost(
+                id = 5,
+                caption = "Sepeda santai",
+                time = "2 hari lalu",
+                imageUrl = "https://example.com/3a.jpg",
+                imageUrls = listOf(
+                    "https://example.com/3a.jpg",
+                    "https://example.com/3b.jpg",
+                ),
+            ),
             UserPost(id = 6, caption = "Yoga pagi", time = "3 hari lalu", imageUrl = "https://example.com/4.jpg"),
-            UserPost(id = 7, caption = "Renang ringan", time = "4 hari lalu", imageUrl = "https://example.com/5.jpg"),
+            UserPost(
+                id = 7,
+                caption = "Renang ringan",
+                time = "4 hari lalu",
+                imageUrls = listOf(
+                    "https://example.com/5a.jpg",
+                    "https://example.com/5b.jpg",
+                    "https://example.com/5c.jpg",
+                ),
+            ),
             UserPost(id = 8, caption = "Jalan cepat sore", time = "5 hari lalu", imageUrl = "https://example.com/6.jpg"),
+        )
+        ProfileGridContent(
+            posts = mixedPosts,
+            onPostClick = {},
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+@Preview(name = "Profile Photo Grid 3 Columns (EN)", showBackground = true, widthDp = 393, heightDp = 380)
+@Composable
+private fun ProfilePhotoGridEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        val mixedPosts = listOf(
+            UserPost(id = 1, caption = "Text-only update", time = "1h ago", imageUrl = null),
+            UserPost(
+                id = 3,
+                caption = "Park morning jog",
+                time = "3h ago",
+                imageUrl = "https://example.com/1a.jpg",
+                imageUrls = listOf(
+                    "https://example.com/1a.jpg",
+                    "https://example.com/1b.jpg",
+                    "https://example.com/1c.jpg",
+                ),
+            ),
+            UserPost(id = 4, caption = "Evening badminton", time = "1d ago", imageUrl = "https://example.com/2.jpg"),
+            UserPost(
+                id = 5,
+                caption = "Easy cycling",
+                time = "2d ago",
+                imageUrl = "https://example.com/3a.jpg",
+                imageUrls = listOf(
+                    "https://example.com/3a.jpg",
+                    "https://example.com/3b.jpg",
+                ),
+            ),
+            UserPost(id = 6, caption = "Morning yoga", time = "3d ago", imageUrl = "https://example.com/4.jpg"),
+            UserPost(id = 7, caption = "Light swim", time = "4d ago", imageUrl = "https://example.com/5.jpg"),
+            UserPost(id = 8, caption = "Brisk walk", time = "5d ago", imageUrl = "https://example.com/6.jpg"),
         )
         ProfileGridContent(
             posts = mixedPosts,
@@ -195,7 +296,7 @@ private fun ProfilePhotoGridIdPreview() {
 
 @Preview(name = "Profile Photo Grid Empty (EN)", showBackground = true, widthDp = 393, heightDp = 260)
 @Composable
-private fun ProfilePhotoGridEnPreview() {
+private fun ProfilePhotoGridEmptyEnPreview() {
     OlahragaKuyTheme(language = AppLanguage.EN) {
         ProfileGridContent(
             posts = listOf(

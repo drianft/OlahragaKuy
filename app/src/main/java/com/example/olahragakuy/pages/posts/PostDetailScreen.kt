@@ -64,7 +64,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -157,6 +156,7 @@ fun PostDetailScreen(
     var retry by remember(cleanPostId) { mutableIntStateOf(0) }
 
     var isImageViewerOpen by remember(cleanPostId) { mutableStateOf(false) }
+    var activeImageViewerInitialPage by remember(cleanPostId) { mutableIntStateOf(0) }
     var isReplyComposerOpen by remember(cleanPostId) { mutableStateOf(false) }
     var notice by rememberSaveable(cleanPostId) { mutableStateOf<String?>(null) }
     var showDeleteDialog by remember(cleanPostId) { mutableStateOf(false) }
@@ -196,6 +196,7 @@ fun PostDetailScreen(
                         loadError = null
                         isNotFound = true
                         isImageViewerOpen = false
+                        activeImageViewerInitialPage = 0
                     } else {
                         rawPost = snapshot.toPostUiModel()
                         loadError = null
@@ -255,10 +256,11 @@ fun PostDetailScreen(
     }
 
     val handleSharePost: (PostUiModel) -> Unit = { targetPost ->
+        val primaryImageUrl = targetPost.primaryImageUrl
         val shareText = buildString {
             append("${targetPost.authorDisplayName}: ${targetPost.caption}")
-            if (!targetPost.imageUrl.isNullOrBlank()) {
-                append("\n${targetPost.imageUrl}")
+            if (!primaryImageUrl.isNullOrBlank()) {
+                append("\n$primaryImageUrl")
             }
         }
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
@@ -351,11 +353,6 @@ fun PostDetailScreen(
                         item(key = "post_detail_card") {
                             HomePostCard(
                                 post = hydratedPost,
-                                preparedImage = if (isPreview && !hydratedPost.imageUrl.isNullOrBlank()) {
-                                    ColorPainter(HomeBlue)
-                                } else {
-                                    null
-                                },
                                 isLiked = currentUser?.uid != null && currentUser.uid in hydratedPost.likedByIds,
                                 isOwnPost = ownPost,
                                 isReported = alreadyReported,
@@ -382,10 +379,11 @@ fun PostDetailScreen(
                                                 authorId = hydratedPost.authorId,
                                                 authorName = hydratedPost.authorDisplayName,
                                                 caption = hydratedPost.caption,
-                                                imageUrl = hydratedPost.imageUrl,
+                                                imageUrl = hydratedPost.primaryImageUrl,
                                                 category = hydratedPost.category,
                                                 taggedFriends = hydratedPost.taggedFriends,
                                                 taggedNames = hydratedPost.taggedNames,
+                                                imageUrls = hydratedPost.effectiveImageUrls,
                                             ),
                                         )
                                     }
@@ -411,9 +409,12 @@ fun PostDetailScreen(
                                     onUserProfileClick(hydratedPost.authorId, hydratedPost.authorDisplayName)
                                 },
                                 onTaggedFriendClick = onUserProfileClick,
-                                onImageClick = { isImageViewerOpen = true },
                                 onPostClick = null,
                                 maxCaptionLines = Int.MAX_VALUE,
+                                onImageClickAt = { pageIndex ->
+                                    activeImageViewerInitialPage = pageIndex.coerceAtLeast(0)
+                                    isImageViewerOpen = true
+                                },
                             )
                         }
 
@@ -588,18 +589,24 @@ fun PostDetailScreen(
         }
 
         // Overlay penampil gambar layar penuh di root Box (di luar Scaffold)
-        if (isImageViewerOpen && hydratedPost != null && !hydratedPost.imageUrl.isNullOrBlank()) {
+        val viewerImages = hydratedPost?.effectiveImageUrls.orEmpty()
+        if (isImageViewerOpen && hydratedPost != null && viewerImages.isNotEmpty()) {
             KuyFullscreenImageViewer(
-                imageUrl = hydratedPost.imageUrl,
+                imageUrls = viewerImages,
+                initialPage = activeImageViewerInitialPage,
                 caption = hydratedPost.caption,
                 isLiked = currentUser?.uid != null && currentUser.uid in hydratedPost.likedByIds,
                 likesCount = hydratedPost.likesCount.toInt(),
                 commentsCount = hydratedPost.commentsCount.toInt(),
                 sharesCount = hydratedPost.sharesCount.toInt(),
-                onDismiss = { isImageViewerOpen = false },
+                onDismiss = {
+                    isImageViewerOpen = false
+                    activeImageViewerInitialPage = 0
+                },
                 onLikeClick = { handleLikePost(hydratedPost) },
                 onCommentClick = {
                     isImageViewerOpen = false
+                    activeImageViewerInitialPage = 0
                     coroutineScope.launch {
                         listState.animateScrollToItem(1)
                     }
@@ -724,7 +731,12 @@ private val PreviewDetailPostId = PostUiModel(
     time = "15 menit lalu",
     compactTimeLabel = "15m",
     caption = "Lari santai 5K pagi ini bareng komunitas pemula! Yang penting konsisten tanpa tekanan kecepatan.",
-    imageUrl = "https://example.com/morning-run.jpg",
+    imageUrl = "https://example.com/morning-run-1.jpg",
+    imageUrls = listOf(
+        "https://example.com/morning-run-1.jpg",
+        "https://example.com/morning-run-2.jpg",
+        "https://example.com/morning-run-3.jpg",
+    ),
     category = "Kardio",
     taggedNames = listOf("Siti Rahma"),
     likesCount = 24L,
@@ -766,7 +778,12 @@ private val PreviewDetailPostEn = PostUiModel(
     time = "15m",
     compactTimeLabel = "15m",
     caption = "Easy 5K morning jog with beginner runners today! Consistency over speed every single time.",
-    imageUrl = "https://example.com/morning-run.jpg",
+    imageUrl = "https://example.com/morning-run-1.jpg",
+    imageUrls = listOf(
+        "https://example.com/morning-run-1.jpg",
+        "https://example.com/morning-run-2.jpg",
+        "https://example.com/morning-run-3.jpg",
+    ),
     category = "Kardio",
     taggedNames = listOf("Maya"),
     likesCount = 19L,
@@ -1020,10 +1037,10 @@ internal fun PostReplyComposerOverlay(
     val targetText = when {
         target != null -> target.text
         post.caption.isNotBlank() -> post.caption
-        !post.imageUrl.isNullOrBlank() -> feed.replyComposerPhotoOnlyFallback
+        post.effectiveImageUrls.isNotEmpty() -> feed.replyComposerPhotoOnlyFallback
         else -> ""
     }
-    val thumbnailUrl = if (target == null) post.imageUrl?.takeIf { it.isNotBlank() } else null
+    val thumbnailUrl = if (target == null) post.primaryImageUrl else null
     val canSubmit = state.newCommentText.isNotBlank() && !state.isSending
 
     Column(

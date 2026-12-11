@@ -251,4 +251,103 @@ class SearchFilterTest {
         assertFalse(result.hasMoreTextPosts)
         assertTrue(result.photoPosts.isEmpty())
     }
+
+    // =========================================================================
+    // Fase 3.3 — Multi-Foto (imageUrls) pada Filter Tab & Explore 3 Seksi
+    // =========================================================================
+
+    @Test
+    fun filterSearchPostsByTabClassifiesMultiPhotoPostsEvenWithoutLegacyImageUrl() {
+        val multiPhotoOnlyList = PostUiModel(
+            id = "p-multi-only",
+            authorName = "Raka Pratama",
+            authorDisplayName = "Raka Pratama",
+            authorUsername = "raka.lari",
+            time = "1j",
+            caption = "Dokumentasi lari 3 foto tanpa field legacy imageUrl",
+            imageUrl = null,
+            imageUrls = listOf(
+                "https://example.com/multi-1.jpg",
+                "https://example.com/multi-2.jpg",
+            ),
+            category = "Lari",
+        )
+        val multiPhotoBoth = PostUiModel(
+            id = "p-multi-both",
+            authorName = "Siti Rahma",
+            authorDisplayName = "Siti Rahma",
+            authorUsername = "siti.sehat",
+            time = "2j",
+            caption = "Dokumentasi workout dengan imageUrl dan imageUrls",
+            imageUrl = "https://example.com/both-1.jpg",
+            imageUrls = listOf(
+                "https://example.com/both-1.jpg",
+                "https://example.com/both-2.jpg",
+                "https://example.com/both-3.jpg",
+            ),
+            category = "Workout",
+        )
+        val textOnly = textPostNullImage.copy(id = "p-text-pure", imageUrl = null, imageUrls = emptyList())
+        val posts = listOf(textOnly, multiPhotoOnlyList, multiPhotoBoth)
+
+        assertEquals(
+            listOf("p-text-pure", "p-multi-only", "p-multi-both"),
+            filterSearchPostsByTab(posts, SearchSubTab.SEMUA).map { it.id },
+        )
+        assertEquals(
+            listOf("p-multi-only", "p-multi-both"),
+            filterSearchPostsByTab(posts, SearchSubTab.FOTO).map { it.id },
+        )
+        assertEquals(
+            listOf("p-text-pure"),
+            filterSearchPostsByTab(posts, SearchSubTab.TEKS).map { it.id },
+        )
+    }
+
+    @Test
+    fun buildSearchExploreAllSectionsRoutesMultiPhotoPostsToPhotoSectionOnly() {
+        val multiPhotoOnlyList = PostUiModel(
+            id = "p-multi-only",
+            authorName = "Raka Pratama",
+            authorDisplayName = "Raka Pratama",
+            authorUsername = "raka.lari",
+            time = "1j",
+            caption = "Multi-foto tanpa legacy imageUrl",
+            imageUrl = null,
+            imageUrls = listOf(
+                "https://example.com/multi-1.jpg",
+                "https://example.com/multi-2.jpg",
+            ),
+            category = "Lari",
+        )
+        val multiPhotoWithLegacy = PostUiModel(
+            id = "p-multi-legacy",
+            authorName = "Siti Rahma",
+            authorDisplayName = "Siti Rahma",
+            authorUsername = "siti.sehat",
+            time = "2j",
+            caption = "Multi-foto dengan legacy imageUrl",
+            imageUrl = "https://example.com/legacy-1.jpg",
+            imageUrls = listOf(
+                "https://example.com/legacy-1.jpg",
+                "https://example.com/legacy-2.jpg",
+            ),
+            category = "Workout",
+        )
+        val pureTextPost = textPostNullImage.copy(
+            id = "p-text-pure",
+            imageUrl = null,
+            imageUrls = emptyList(),
+        )
+
+        val result = buildSearchExploreAllSections(
+            accounts = listOf(sampleAccount(1)),
+            posts = listOf(pureTextPost, multiPhotoOnlyList, multiPhotoWithLegacy),
+        )
+
+        assertEquals(listOf("p-text-pure"), result.textPosts.map { it.id })
+        assertEquals(listOf("p-multi-only", "p-multi-legacy"), result.photoPosts.map { it.id })
+        assertTrue(result.textPosts.all { it.effectiveImageUrls.isEmpty() })
+        assertTrue(result.photoPosts.all { it.effectiveImageUrls.isNotEmpty() })
+    }
 }

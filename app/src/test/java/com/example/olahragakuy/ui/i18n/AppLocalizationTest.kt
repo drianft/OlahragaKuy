@@ -780,4 +780,44 @@ class AppLocalizationTest {
             assertFalse("Body dialog harus 1 kalimat: $body", body.trimEnd('.').contains(". "))
         }
     }
+
+    // =========================================================================
+    // 8. Fase 3.3: Multi-Foto pada Postingan (Maksimal 5 Foto)
+    // =========================================================================
+
+    @Test
+    fun phase33_multiImagePostStrings_localizeCleanly() {
+        val id = AppStringsProvider.get(AppLanguage.ID)
+        val en = AppStringsProvider.get(AppLanguage.EN)
+
+        // 1. Pilih foto (CreatePostScreen & sheet Galeri/Kamera)
+        assertEquals("Foto (2/5)", id.feed.formatAddPhotoWithCount(2, 5))
+        assertEquals("Photos (2/5)", en.feed.formatAddPhotoWithCount(2, 5))
+        assertEquals("Pilih dari Galeri", id.feed.createPostPhotoSheetGallery)
+        assertEquals("Choose from Gallery", en.feed.createPostPhotoSheetGallery)
+        assertEquals("Ambil Foto", id.feed.createPostPhotoSheetCamera)
+        assertEquals("Take Photo", en.feed.createPostPhotoSheetCamera)
+        assertEquals("Tambah foto", id.feed.createPostAddPhotoStripDesc)
+        assertEquals("Add photo", en.feed.createPostAddPhotoStripDesc)
+        assertEquals("Hapus foto 3", id.feed.formatRemovePhotoDesc(3))
+        assertEquals("Remove photo 3", en.feed.formatRemovePhotoDesc(3))
+
+        // 2. Peringatan batas & error kamera/upload
+        assertEquals("Maksimal 5 foto per postingan", id.feed.formatMaxPhotosReached(5))
+        assertEquals("Up to 5 photos per post", en.feed.formatMaxPhotosReached(5))
+        assertEquals("Hanya 5 foto pertama yang dipilih", id.feed.formatPhotosTrimmedToLimit(5))
+        assertEquals("Only the first 5 photos were kept", en.feed.formatPhotosTrimmedToLimit(5))
+        assertEquals("Gagal membuka kamera", id.feed.createPostCameraOpenError)
+        assertEquals("Unable to open camera", en.feed.createPostCameraOpenError)
+        assertEquals("Mengunggah foto 2/5...", id.feed.formatUploadingPhotoProgress(2, 5))
+        assertEquals("Uploading photo 2/5...", en.feed.formatUploadingPhotoProgress(2, 5))
+
+        // 3. Carousel feed, grid profil IG, fullscreen viewer, & edit post terkunci
+        assertEquals("Foto 2 dari 5", id.feed.formatPhotoPosition(2, 5))
+        assertEquals("Photo 2 of 5", en.feed.formatPhotoPosition(2, 5))
+        assertEquals("Postingan dengan 4 foto", id.feed.formatMultiPhotoBadgeDesc(4))
+        assertEquals("Post with 4 photos", en.feed.formatMultiPhotoBadgeDesc(4))
+        assertEquals("Foto Postingan (3) · Tidak dapat diubah", id.feed.formatLockedPhotosCount(3))
+        assertEquals("Post Photos (3) · Locked", en.feed.formatLockedPhotosCount(3))
+    }
 }

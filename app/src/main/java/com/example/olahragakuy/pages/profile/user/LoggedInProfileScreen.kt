@@ -296,10 +296,11 @@ fun LoggedInProfileScreen(
                             authorId = currentUser.uid,
                             authorName = displayName.ifBlank { username },
                             caption = post.caption,
-                            imageUrl = post.imageUrl,
+                            imageUrl = post.effectiveImageUrls.firstOrNull(),
                             category = post.category,
                             taggedFriends = post.taggedFriends,
                             taggedNames = post.taggedNames,
+                            imageUrls = post.effectiveImageUrls,
                         ),
                     )
                 }

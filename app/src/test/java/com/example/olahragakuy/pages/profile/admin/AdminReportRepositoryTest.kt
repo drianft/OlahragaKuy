@@ -336,4 +336,179 @@ class AdminReportRepositoryTest {
         )
         assertEquals(listOf("h-other"), historyForJames.map { it.id })
     }
+
+    @Test
+    fun sanitizePostBackupMapPreservesAndNormalizesMultiPhotoAndLegacyFields() {
+        val overlongUrl = "https://example.com/" + "a".repeat(1005)
+        val sanitizedMulti = sanitizePostBackupMap(
+            mapOf(
+                "authorId" to "uid-bibi",
+                "caption" to "Lari pagi 5 foto",
+                "imageUrl" to "https://example.com/legacy.jpg",
+                "imageUrls" to listOf(
+                    "  https://example.com/1.jpg  ",
+                    "   ",
+                    123,
+                    "https://example.com/1.jpg",
+                    "https://example.com/2.jpg",
+                    overlongUrl,
+                    "https://example.com/3.jpg",
+                    "https://example.com/4.jpg",
+                    "https://example.com/5.jpg",
+                    "https://example.com/6.jpg",
+                ),
+                "disallowedField" to "should-be-dropped",
+            ),
+        )
+        assertNotNull(sanitizedMulti)
+        assertFalse("disallowedField" in sanitizedMulti!!)
+        assertEquals("https://example.com/1.jpg", sanitizedMulti["imageUrl"])
+        assertEquals(
+            listOf(
+                "https://example.com/1.jpg",
+                "https://example.com/2.jpg",
+                "https://example.com/3.jpg",
+                "https://example.com/4.jpg",
+                "https://example.com/5.jpg",
+            ),
+            sanitizedMulti["imageUrls"],
+        )
+
+        val sanitizedLegacy = sanitizePostBackupMap(
+            mapOf(
+                "authorId" to "uid-bibi",
+                "caption" to "Legacy 1 foto",
+                "imageUrl" to "  https://example.com/single.jpg  ",
+            ),
+        )
+        assertNotNull(sanitizedLegacy)
+        assertEquals("https://example.com/single.jpg", sanitizedLegacy!!["imageUrl"])
+        assertEquals(listOf("https://example.com/single.jpg"), sanitizedLegacy["imageUrls"])
+
+        val sanitizedTextOnly = sanitizePostBackupMap(
+            mapOf(
+                "authorId" to "uid-bibi",
+                "caption" to "Teks saja",
+                "imageUrl" to "",
+                "imageUrls" to emptyList<String>(),
+            ),
+        )
+        assertNotNull(sanitizedTextOnly)
+        assertEquals("Teks saja", sanitizedTextOnly!!["caption"])
+        assertFalse("imageUrl" in sanitizedTextOnly)
+        assertFalse("imageUrls" in sanitizedTextOnly)
+    }
+
+    @Test
+    fun buildRestorePostPayloadRestoresMultiPhotoLegacyFallbackAndTextOnlyPosts() {
+        val baseItem = SampleAdminHistoryItems.first().copy(
+            report = SampleAdminHistoryItems.first().report.copy(
+                reportedUserId = "uid-bibi",
+                postDocumentId = "post-multi",
+                thumbnailUrl = null,
+            ),
+        )
+
+        // 1. Multi-foto backup (> 5 foto + duplikat + blank) -> dipulihkan maks 5 & sinkron imageUrl
+        val restoredMulti = buildRestorePostPayload(
+            item = baseItem.copy(
+                deletedPostBackup = mapOf(
+                    "authorId" to "uid-bibi",
+                    "authorName" to "BibiOlahraga",
+                    "caption" to "Multi foto",
+                    "imageUrls" to listOf(
+                        "https://example.com/a.jpg",
+                        "https://example.com/b.jpg",
+                        "https://example.com/c.jpg",
+                        "https://example.com/d.jpg",
+                        "https://example.com/e.jpg",
+                        "https://example.com/f.jpg",
+                    ),
+                ),
+            ),
+            restoredAt = "SERVER_TIME",
+        )
+        assertNotNull(restoredMulti)
+        assertEquals("https://example.com/a.jpg", restoredMulti!!["imageUrl"])
+        assertEquals(
+            listOf(
+                "https://example.com/a.jpg",
+                "https://example.com/b.jpg",
+                "https://example.com/c.jpg",
+                "https://example.com/d.jpg",
+                "https://example.com/e.jpg",
+            ),
+            restoredMulti["imageUrls"],
+        )
+
+        // 2. Legacy 1-foto backup (hanya imageUrl)
+        val restoredLegacy = buildRestorePostPayload(
+            item = baseItem.copy(
+                deletedPostBackup = mapOf(
+                    "authorId" to "uid-bibi",
+                    "authorName" to "BibiOlahraga",
+                    "caption" to "Legacy foto",
+                    "imageUrl" to "https://example.com/legacy.jpg",
+                ),
+            ),
+            restoredAt = "SERVER_TIME",
+        )
+        assertNotNull(restoredLegacy)
+        assertEquals("https://example.com/legacy.jpg", restoredLegacy!!["imageUrl"])
+        assertEquals(listOf("https://example.com/legacy.jpg"), restoredLegacy["imageUrls"])
+
+        // 3. Fallback ke report.thumbnailUrl saat backup null
+        val restoredThumbnailFallback = buildRestorePostPayload(
+            item = baseItem.copy(
+                report = baseItem.report.copy(thumbnailUrl = "https://example.com/thumb.jpg"),
+                deletedPostBackup = null,
+            ),
+            restoredAt = "SERVER_TIME",
+        )
+        assertNotNull(restoredThumbnailFallback)
+        assertEquals("https://example.com/thumb.jpg", restoredThumbnailFallback!!["imageUrl"])
+        assertEquals(listOf("https://example.com/thumb.jpg"), restoredThumbnailFallback["imageUrls"])
+
+        // 4. Post teks saja (tanpa gambar di backup & thumbnailUrl) -> imageUrl = "", tanpa key imageUrls
+        val restoredTextOnly = buildRestorePostPayload(
+            item = baseItem.copy(
+                report = baseItem.report.copy(thumbnailUrl = null),
+                deletedPostBackup = mapOf(
+                    "authorId" to "uid-bibi",
+                    "authorName" to "BibiOlahraga",
+                    "caption" to "Post teks saja",
+                ),
+            ),
+            restoredAt = "SERVER_TIME",
+        )
+        assertNotNull(restoredTextOnly)
+        assertEquals("", restoredTextOnly!!["imageUrl"])
+        assertFalse("imageUrls" in restoredTextOnly)
+    }
+
+    @Test
+    fun parseAdminActionHistoryItemFallsBackToBackupThumbnailForMultiPhotoPost() {
+        val history = parseAdminActionHistoryItem(
+            id = "hist-multi-thumb",
+            data = mapOf(
+                "type" to "POST",
+                "status" to REPORT_STATUS_RESOLVED_DELETED,
+                "reportedUserId" to "uid-bibi",
+                "reportedUsername" to "BibiOlahraga",
+                "reporterUsername" to "PecintaJogging",
+                "reportCategory" to "Aktivitas ilegal",
+                "postDocumentId" to "post-multi-1",
+                "deletedPostBackup" to mapOf(
+                    "authorId" to "uid-bibi",
+                    "caption" to "Backup multi foto",
+                    "imageUrls" to listOf(
+                        "https://example.com/first.jpg",
+                        "https://example.com/second.jpg",
+                    ),
+                ),
+            ),
+        )
+        assertNotNull(history)
+        assertEquals("https://example.com/first.jpg", history!!.report.thumbnailUrl)
+    }
 }

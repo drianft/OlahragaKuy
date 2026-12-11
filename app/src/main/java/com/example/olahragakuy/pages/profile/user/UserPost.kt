@@ -1,6 +1,7 @@
 package com.example.olahragakuy.pages.profile.user
 
 import com.example.olahragakuy.pages.posts.FollowingFriend
+import com.example.olahragakuy.pages.posts.resolvePostImageUrls
 
 data class UserPost(
     val id: Int,
@@ -21,4 +22,8 @@ data class UserPost(
     val likedByIds: List<String> = emptyList(),
     val commentsCount: Int = 0,
     val sharesCount: Int = 0,
-)
+    val imageUrls: List<String> = emptyList(),
+) {
+    val effectiveImageUrls: List<String>
+        get() = resolvePostImageUrls(imageUrl = imageUrl, imageUrls = imageUrls)
+}

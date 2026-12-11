@@ -99,4 +99,23 @@ class ImageViewerGestureLogicTest {
         // Melewati maxDragDistancePx -> ter-clamp di 0.25f
         assertEquals(0.25f, computeViewerScrimAlpha(scale = 1f, dragOffsetY = 600f, maxDragDistancePx = 400f), 0.0001f)
     }
+
+    @Test
+    fun canSwipePagerAtScale_allowsSwipeOnlyAtNormalScale() {
+        assertTrue(canSwipePagerAtScale(1.0f))
+        assertTrue(canSwipePagerAtScale(1.05f))
+        assertFalse(canSwipePagerAtScale(1.06f))
+        assertFalse(canSwipePagerAtScale(2.5f))
+    }
+
+    @Test
+    fun coerceViewerInitialPage_clampsSafelyWithinPageBounds() {
+        assertEquals(0, coerceViewerInitialPage(initialPage = 2, pageCount = 0))
+        assertEquals(0, coerceViewerInitialPage(initialPage = 0, pageCount = -3))
+        assertEquals(0, coerceViewerInitialPage(initialPage = -2, pageCount = 4))
+        assertEquals(0, coerceViewerInitialPage(initialPage = 0, pageCount = 4))
+        assertEquals(2, coerceViewerInitialPage(initialPage = 2, pageCount = 4))
+        assertEquals(3, coerceViewerInitialPage(initialPage = 4, pageCount = 4))
+        assertEquals(3, coerceViewerInitialPage(initialPage = 9, pageCount = 4))
+    }
 }

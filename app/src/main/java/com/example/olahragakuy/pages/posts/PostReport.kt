@@ -110,7 +110,7 @@ fun buildPostReportData(
     if (preview.isNotEmpty()) {
         put("contentPreview", preview)
     }
-    val thumbnail = post.imageUrl?.trim()?.take(1000).orEmpty()
+    val thumbnail = post.primaryImageUrl?.trim()?.take(1000).orEmpty()
     if (thumbnail.isNotEmpty()) {
         put("thumbnailUrl", thumbnail)
     }

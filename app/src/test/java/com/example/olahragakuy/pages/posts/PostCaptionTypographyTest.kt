@@ -81,4 +81,27 @@ class PostCaptionTypographyTest {
         assertFalse(isShortTextOnlyPost(caption, imageUrl))
         assertEquals(standardSpec, resolvePostCaptionTypography(caption, imageUrl))
     }
+
+    @Test
+    fun shortPostWithMultipleImageUrlsUsesStandardTypography() {
+        val caption = "Lari pagi santai bareng teman!"
+        val imageUrls = listOf(
+            "https://example.com/workout-photo-1.jpg",
+            "https://example.com/workout-photo-2.jpg",
+        )
+
+        assertFalse(isShortTextOnlyPost(caption, imageUrls))
+        assertEquals(standardSpec, resolvePostCaptionTypography(caption, imageUrls))
+    }
+
+    @Test
+    fun shortPostWithEmptyOrBlankImageUrlsListUsesEmphasizedTypography() {
+        val caption = "Stretching ringan 10 menit sebelum tidur."
+
+        assertTrue(isShortTextOnlyPost(caption, emptyList()))
+        assertEquals(emphasizedSpec, resolvePostCaptionTypography(caption, emptyList()))
+
+        assertTrue(isShortTextOnlyPost(caption, listOf("", "   ")))
+        assertEquals(emphasizedSpec, resolvePostCaptionTypography(caption, listOf("", "   ")))
+    }
 }
