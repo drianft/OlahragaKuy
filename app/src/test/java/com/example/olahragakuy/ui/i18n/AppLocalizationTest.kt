@@ -820,4 +820,140 @@ class AppLocalizationTest {
         assertEquals("Foto Postingan (3) · Tidak dapat diubah", id.feed.formatLockedPhotosCount(3))
         assertEquals("Post Photos (3) · Locked", en.feed.formatLockedPhotosCount(3))
     }
+
+    // =========================================================================
+    // 9. Fase 3.5: Keamanan Akun (AccountSecurityStrings - ID ↔ EN)
+    // =========================================================================
+
+    @Test
+    fun phase35_accountSecurityStrings_allKeysNonBlankAndDistinctBetweenIdAndEn() {
+        val id = AppStringsProvider.get(AppLanguage.ID).accountSecurity
+        val en = AppStringsProvider.get(AppLanguage.EN).accountSecurity
+
+        val allPairs: List<Pair<String, Pair<String, String>>> = listOf(
+            // 1. Seksi & baris pengaturan
+            "sectionAccountSecurity" to (id.sectionAccountSecurity to en.sectionAccountSecurity),
+            "sectionPreferences" to (id.sectionPreferences to en.sectionPreferences),
+            "sectionBusinessAccount" to (id.sectionBusinessAccount to en.sectionBusinessAccount),
+            "sectionModeration" to (id.sectionModeration to en.sectionModeration),
+            "sectionSession" to (id.sectionSession to en.sectionSession),
+            "activeEmailLabel" to (id.activeEmailLabel to en.activeEmailLabel),
+            "emailNotAvailable" to (id.emailNotAvailable to en.emailNotAvailable),
+            "signInMethodEmailPassword" to (id.signInMethodEmailPassword to en.signInMethodEmailPassword),
+            "signInMethodGoogle" to (id.signInMethodGoogle to en.signInMethodGoogle),
+            "signInMethodGoogleAndPassword" to (id.signInMethodGoogleAndPassword to en.signInMethodGoogleAndPassword),
+            "changeEmailRowSubtitleDefault" to (id.changeEmailRowSubtitleDefault to en.changeEmailRowSubtitleDefault),
+            "changeEmailRowSubtitlePendingTemplate" to (id.changeEmailRowSubtitlePendingTemplate to en.changeEmailRowSubtitlePendingTemplate),
+            "changePasswordRowSubtitleDefault" to (id.changePasswordRowSubtitleDefault to en.changePasswordRowSubtitleDefault),
+            "managedByGoogleSubtitle" to (id.managedByGoogleSubtitle to en.managedByGoogleSubtitle),
+            "businessNameRowTitle" to (id.businessNameRowTitle to en.businessNameRowTitle),
+            "businessNameNotRegistered" to (id.businessNameNotRegistered to en.businessNameNotRegistered),
+            "businessNamePendingBadgeTemplate" to (id.businessNamePendingBadgeTemplate to en.businessNamePendingBadgeTemplate),
+            "businessNameRejectedBadgeTemplate" to (id.businessNameRejectedBadgeTemplate to en.businessNameRejectedBadgeTemplate),
+            "switchToBusinessSubtitle" to (id.switchToBusinessSubtitle to en.switchToBusinessSubtitle),
+            "switchToRegularSubtitle" to (id.switchToRegularSubtitle to en.switchToRegularSubtitle),
+            "historyActionSubtitle" to (id.historyActionSubtitle to en.historyActionSubtitle),
+            "logoutRowSubtitle" to (id.logoutRowSubtitle to en.logoutRowSubtitle),
+
+            // 2. Layar Ganti Email
+            "changeEmailScreenSubtitle" to (id.changeEmailScreenSubtitle to en.changeEmailScreenSubtitle),
+            "currentEmailLabel" to (id.currentEmailLabel to en.currentEmailLabel),
+            "newEmailLabel" to (id.newEmailLabel to en.newEmailLabel),
+            "newEmailPlaceholder" to (id.newEmailPlaceholder to en.newEmailPlaceholder),
+            "currentPasswordLabel" to (id.currentPasswordLabel to en.currentPasswordLabel),
+            "sendVerificationLinkButton" to (id.sendVerificationLinkButton to en.sendVerificationLinkButton),
+            "verificationSentTitle" to (id.verificationSentTitle to en.verificationSentTitle),
+            "verificationSentMessageTemplate" to (id.verificationSentMessageTemplate to en.verificationSentMessageTemplate),
+            "checkVerificationStatusButton" to (id.checkVerificationStatusButton to en.checkVerificationStatusButton),
+            "emailSyncVerifiedMessageTemplate" to (id.emailSyncVerifiedMessageTemplate to en.emailSyncVerifiedMessageTemplate),
+            "emailSyncStillPendingMessage" to (id.emailSyncStillPendingMessage to en.emailSyncStillPendingMessage),
+            "googleEmailManagedTitle" to (id.googleEmailManagedTitle to en.googleEmailManagedTitle),
+            "googleEmailManagedDescription" to (id.googleEmailManagedDescription to en.googleEmailManagedDescription),
+
+            // 3. Layar Ganti Kata Sandi
+            "changePasswordScreenSubtitle" to (id.changePasswordScreenSubtitle to en.changePasswordScreenSubtitle),
+            "newPasswordLabel" to (id.newPasswordLabel to en.newPasswordLabel),
+            "confirmNewPasswordLabel" to (id.confirmNewPasswordLabel to en.confirmNewPasswordLabel),
+            "saveNewPasswordButton" to (id.saveNewPasswordButton to en.saveNewPasswordButton),
+            "passwordUpdatedTitle" to (id.passwordUpdatedTitle to en.passwordUpdatedTitle),
+            "passwordUpdatedMessage" to (id.passwordUpdatedMessage to en.passwordUpdatedMessage),
+            "googlePasswordManagedTitle" to (id.googlePasswordManagedTitle to en.googlePasswordManagedTitle),
+            "googlePasswordManagedDescription" to (id.googlePasswordManagedDescription to en.googlePasswordManagedDescription),
+
+            // 4. Error validasi & Firebase Auth
+            "errorNewEmailSameAsCurrent" to (id.errorNewEmailSameAsCurrent to en.errorNewEmailSameAsCurrent),
+            "errorCurrentPasswordEmpty" to (id.errorCurrentPasswordEmpty to en.errorCurrentPasswordEmpty),
+            "errorCurrentPasswordWrong" to (id.errorCurrentPasswordWrong to en.errorCurrentPasswordWrong),
+            "errorNewPasswordSameAsCurrent" to (id.errorNewPasswordSameAsCurrent to en.errorNewPasswordSameAsCurrent),
+            "errorRequiresRecentLogin" to (id.errorRequiresRecentLogin to en.errorRequiresRecentLogin),
+            "errorSessionExpiredReLogin" to (id.errorSessionExpiredReLogin to en.errorSessionExpiredReLogin),
+            "errorChangeEmailFailedGeneric" to (id.errorChangeEmailFailedGeneric to en.errorChangeEmailFailedGeneric),
+            "errorChangePasswordFailedGeneric" to (id.errorChangePasswordFailedGeneric to en.errorChangePasswordFailedGeneric),
+            "errorEmailChangeNotAllowed" to (id.errorEmailChangeNotAllowed to en.errorEmailChangeNotAllowed),
+            "errorReloadEmailStatusFailed" to (id.errorReloadEmailStatusFailed to en.errorReloadEmailStatusFailed),
+        )
+
+        assertEquals(53, allPairs.size)
+        allPairs.forEach { (keyName, pair) ->
+            val (idVal, enVal) = pair
+            assertTrue("Key ID '$keyName' tidak boleh kosong", idVal.isNotBlank())
+            assertTrue("Key EN '$keyName' tidak boleh kosong", enVal.isNotBlank())
+            assertNotEquals("Key '$keyName' harus berbeda antara ID dan EN", idVal, enVal)
+        }
+    }
+
+    @Test
+    fun phase35_accountSecurityFormatHelpers_replacePlaceholdersCleanly() {
+        val id = AppStringsProvider.get(AppLanguage.ID).accountSecurity
+        val en = AppStringsProvider.get(AppLanguage.EN).accountSecurity
+
+        val pendingEmailId = id.changeEmailRowSubtitlePending("  baru@olahragakuy.id  ")
+        val pendingEmailEn = en.changeEmailRowSubtitlePending("  baru@olahragakuy.id  ")
+        assertEquals("Menunggu verifikasi ke baru@olahragakuy.id", pendingEmailId)
+        assertEquals("Awaiting verification for baru@olahragakuy.id", pendingEmailEn)
+
+        val pendingBizId = id.businessNamePendingBadge("  Arena Sehat Medan  ")
+        val pendingBizEn = en.businessNamePendingBadge("  Arena Sehat Medan  ")
+        assertEquals("Menunggu ACC Admin: Arena Sehat Medan", pendingBizId)
+        assertEquals("Pending Admin approval: Arena Sehat Medan", pendingBizEn)
+
+        val rejectedBizId = id.businessNameRejectedBadge("  Dokumen kurang jelas  ")
+        val rejectedBizEn = en.businessNameRejectedBadge("  Document is unclear  ")
+        assertEquals("Pengajuan ditolak: Dokumen kurang jelas", rejectedBizId)
+        assertEquals("Request rejected: Document is unclear", rejectedBizEn)
+
+        val verificationSentId = id.verificationSentMessage("  new@example.com  ")
+        val verificationSentEn = en.verificationSentMessage("  new@example.com  ")
+        assertTrue(verificationSentId.contains("new@example.com"))
+        assertTrue(verificationSentEn.contains("new@example.com"))
+        assertNotEquals(verificationSentId, verificationSentEn)
+
+        val verifiedSyncId = id.emailSyncVerifiedMessage("  aktif@example.com  ")
+        val verifiedSyncEn = en.emailSyncVerifiedMessage("  aktif@example.com  ")
+        assertTrue(verifiedSyncId.contains("aktif@example.com"))
+        assertTrue(verifiedSyncEn.contains("aktif@example.com"))
+        assertNotEquals(verifiedSyncId, verifiedSyncEn)
+
+        val allFormatted = listOf(
+            pendingEmailId,
+            pendingEmailEn,
+            pendingBizId,
+            pendingBizEn,
+            rejectedBizId,
+            rejectedBizEn,
+            verificationSentId,
+            verificationSentEn,
+            verifiedSyncId,
+            verifiedSyncEn,
+        )
+        val positionalPlaceholder = "%1" + "$" + "s"
+        allFormatted.forEach { formatted ->
+            assertTrue("Hasil format tidak boleh kosong", formatted.isNotBlank())
+            assertFalse("Masih ada placeholder %s yang belum terganti: $formatted", formatted.contains("%s"))
+            assertFalse(
+                "Masih ada placeholder positional yang belum terganti: $formatted",
+                formatted.contains(positionalPlaceholder),
+            )
+        }
+    }
 }

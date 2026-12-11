@@ -1,66 +1,63 @@
 package com.example.olahragakuy.pages.profile.admin
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LockReset
+import androidx.compose.material.icons.rounded.MailOutline
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.example.olahragakuy.pages.profile.user.AccountSecuritySnapshot
+import com.example.olahragakuy.pages.profile.user.AccountSignInMethod
+import com.example.olahragakuy.pages.profile.user.EmailSyncResult
 import com.example.olahragakuy.pages.profile.user.LogoutConfirmationDialog
+import com.example.olahragakuy.pages.profile.user.SettingsAccountSummaryRow
+import com.example.olahragakuy.pages.profile.user.SettingsLogoutAccent
+import com.example.olahragakuy.pages.profile.user.SettingsMenuRow
+import com.example.olahragakuy.pages.profile.user.SettingsRowDivider
+import com.example.olahragakuy.pages.profile.user.SettingsRowSubtitleColor
+import com.example.olahragakuy.pages.profile.user.SettingsSectionDivider
+import com.example.olahragakuy.pages.profile.user.SettingsSectionHeader
+import com.example.olahragakuy.pages.profile.user.readCurrentAccountSecuritySnapshot
+import com.example.olahragakuy.pages.profile.user.reloadAndSyncAccountEmail
+import com.example.olahragakuy.pages.profile.user.signInMethodLabel
 import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.i18n.AppLanguage
-import com.example.olahragakuy.ui.i18n.KuyLanguageSettingsCard
+import com.example.olahragakuy.ui.i18n.KuyLanguageSettingsRow
 import com.example.olahragakuy.ui.i18n.LocalAppStrings
+import com.example.olahragakuy.ui.i18n.accountSecurity
 import com.example.olahragakuy.ui.i18n.admin
 import com.example.olahragakuy.ui.i18n.profile
 import com.example.olahragakuy.ui.theme.HomeNavy
+import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.HomeText
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
-import com.example.olahragakuy.ui.theme.Poppins
-
-private val AdminSettingsCardStart = Color(0xFF244872)
-private val AdminSettingsCardEnd = Color(0xFF142B45)
-private val AdminRedLogout = Color(0xFFE53935)
 
 /**
- * Halaman pengaturan menu khusus Admin yang dibuka dari tombol menu kanan atas pada [AdminProfileScreen].
- * Menyediakan akses ke Ganti Email, Ganti Password, History Action, Pengaturan Bahasa, dan Keluar Akun.
+ * Halaman pengaturan menu khusus Admin bergaya daftar baris minimalis ala X/IG di atas [HomeNavy].
+ * Seragam dengan `AccountSettingsScreen` dan menyediakan akses ke Keamanan Akun (Ganti Email &
+ * Ganti Kata Sandi), Pengaturan Bahasa ID ↔ EN, Riwayat Tindakan Admin, serta Keluar Akun.
  */
 @Composable
 fun AdminProfileEditScreen(
@@ -70,9 +67,58 @@ fun AdminProfileEditScreen(
     onHistoryAction: () -> Unit = {},
     onLogout: () -> Unit = {},
     modifier: Modifier = Modifier,
+    onSessionExpiredReLogin: (prefilledEmail: String, message: String) -> Unit = { _, _ -> },
 ) {
-    val strings = LocalAppStrings.current
+    val context = LocalContext.current
+    val isPreview = LocalInspectionMode.current
     var showLogoutDialog by rememberSaveable { mutableStateOf(false) }
+
+    var securitySnapshot by remember(isPreview) {
+        mutableStateOf(
+            if (isPreview) {
+                AccountSecuritySnapshot(
+                    uid = "preview_admin",
+                    currentEmail = "admin@olahragakuy.id",
+                    signInMethod = AccountSignInMethod.EMAIL_PASSWORD,
+                )
+            } else {
+                readCurrentAccountSecuritySnapshot(context)
+            },
+        )
+    }
+
+    LaunchedEffect(isPreview) {
+        if (isPreview) return@LaunchedEffect
+        securitySnapshot = readCurrentAccountSecuritySnapshot(context)
+        when (val result = reloadAndSyncAccountEmail(context, signOutOnSessionRevoked = true)) {
+            is EmailSyncResult.Verified -> {
+                securitySnapshot = readCurrentAccountSecuritySnapshot(context).copy(
+                    currentEmail = result.activeEmail,
+                    pendingNewEmail = null,
+                )
+                Toast.makeText(context, result.message, Toast.LENGTH_SHORT).show()
+            }
+
+            is EmailSyncResult.SessionExpiredReLoginRequired -> {
+                onSessionExpiredReLogin(result.prefilledEmail, result.message)
+            }
+
+            is EmailSyncResult.Synced -> {
+                securitySnapshot = readCurrentAccountSecuritySnapshot(context).copy(
+                    currentEmail = result.activeEmail,
+                )
+            }
+
+            is EmailSyncResult.StillPending -> {
+                securitySnapshot = securitySnapshot.copy(
+                    currentEmail = result.activeEmail,
+                    pendingNewEmail = result.pendingEmail,
+                )
+            }
+
+            is EmailSyncResult.Error -> Unit
+        }
+    }
 
     BackHandler {
         if (showLogoutDialog) {
@@ -92,8 +138,50 @@ fun AdminProfileEditScreen(
         )
     }
 
-    Scaffold(
+    AdminProfileEditContent(
+        securitySnapshot = securitySnapshot,
+        onBack = onBack,
+        onChangeEmail = onChangeEmail,
+        onChangePassword = onChangePassword,
+        onHistoryAction = onHistoryAction,
+        onOpenLogoutDialog = { showLogoutDialog = true },
         modifier = modifier,
+    )
+}
+
+@Composable
+internal fun AdminProfileEditContent(
+    securitySnapshot: AccountSecuritySnapshot,
+    onBack: () -> Unit,
+    onChangeEmail: () -> Unit,
+    onChangePassword: () -> Unit,
+    onHistoryAction: () -> Unit,
+    onOpenLogoutDialog: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val strings = LocalAppStrings.current
+    val securityStrings = strings.accountSecurity
+
+    val pendingEmail = securitySnapshot.pendingNewEmail?.trim().orEmpty()
+    val changeEmailSubtitle = when {
+        securitySnapshot.isGoogleOnly -> securityStrings.managedByGoogleSubtitle
+        pendingEmail.isNotEmpty() -> securityStrings.changeEmailRowSubtitlePending(pendingEmail)
+        securitySnapshot.currentEmail.isNotBlank() -> securitySnapshot.currentEmail
+        else -> securityStrings.changeEmailRowSubtitleDefault
+    }
+    val changeEmailSubtitleColor = if (!securitySnapshot.isGoogleOnly && pendingEmail.isNotEmpty()) {
+        HomeOrange
+    } else {
+        SettingsRowSubtitleColor
+    }
+    val changePasswordSubtitle = if (securitySnapshot.isGoogleOnly) {
+        securityStrings.managedByGoogleSubtitle
+    } else {
+        securityStrings.changePasswordRowSubtitleDefault
+    }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
         containerColor = HomeNavy,
         contentColor = HomeText,
         topBar = {
@@ -109,124 +197,110 @@ fun AdminProfileEditScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = 24.dp, vertical = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState()),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
-            ) {
-                AdminSettingsGradientCard(
-                    icon = Icons.Default.Email,
-                    title = strings.profile.changeEmailTitle,
-                    onClick = onChangeEmail,
-                )
+            // 1. Seksi Keamanan Akun
+            SettingsSectionHeader(title = securityStrings.sectionAccountSecurity)
+            SettingsAccountSummaryRow(
+                email = securitySnapshot.currentEmail.ifBlank { securityStrings.emailNotAvailable },
+                signInMethodLabel = signInMethodLabel(securitySnapshot.signInMethod, strings),
+                isGoogleOnly = securitySnapshot.isGoogleOnly,
+            )
+            SettingsRowDivider()
+            SettingsMenuRow(
+                icon = Icons.Rounded.MailOutline,
+                title = strings.profile.changeEmailTitle,
+                subtitle = changeEmailSubtitle,
+                subtitleColor = changeEmailSubtitleColor,
+                onClick = onChangeEmail,
+            )
+            SettingsRowDivider()
+            SettingsMenuRow(
+                icon = Icons.Rounded.LockReset,
+                title = strings.profile.changePasswordTitle,
+                subtitle = changePasswordSubtitle,
+                onClick = onChangePassword,
+            )
 
-                AdminSettingsGradientCard(
-                    icon = Icons.Default.Lock,
-                    title = strings.profile.changePasswordTitle,
-                    onClick = onChangePassword,
-                )
+            SettingsSectionDivider()
 
-                AdminSettingsGradientCard(
-                    icon = Icons.Default.History,
-                    title = strings.admin.historyActionTitle,
-                    onClick = onHistoryAction,
-                )
+            // 2. Seksi Preferensi
+            SettingsSectionHeader(title = securityStrings.sectionPreferences)
+            KuyLanguageSettingsRow()
 
-                KuyLanguageSettingsCard()
-            }
+            SettingsSectionDivider()
 
-            Spacer(Modifier.height(16.dp))
+            // 3. Seksi Moderasi
+            SettingsSectionHeader(title = securityStrings.sectionModeration)
+            SettingsMenuRow(
+                icon = Icons.Rounded.History,
+                iconTint = HomeOrange,
+                iconContainerColor = HomeOrange.copy(alpha = 0.14f),
+                title = strings.admin.historyActionTitle,
+                subtitle = securityStrings.historyActionSubtitle,
+                onClick = onHistoryAction,
+            )
 
-            Button(
-                onClick = { showLogoutDialog = true },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp),
-                shape = RoundedCornerShape(22.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = AdminRedLogout),
-            ) {
-                Text(
-                    text = strings.profile.logoutButton,
-                    color = Color.White,
-                    fontFamily = Poppins,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp,
-                )
-            }
+            SettingsSectionDivider()
 
-            Spacer(Modifier.height(16.dp))
+            // 4. Seksi Sesi
+            SettingsSectionHeader(title = securityStrings.sectionSession)
+            SettingsMenuRow(
+                icon = Icons.AutoMirrored.Rounded.Logout,
+                iconTint = SettingsLogoutAccent,
+                iconContainerColor = SettingsLogoutAccent.copy(alpha = 0.13f),
+                title = strings.profile.logoutButton,
+                titleColor = SettingsLogoutAccent,
+                subtitle = securityStrings.logoutRowSubtitle,
+                showChevron = false,
+                onClick = onOpenLogoutDialog,
+            )
+
+            Spacer(Modifier.height(24.dp))
         }
     }
 }
 
-@Composable
-private fun AdminSettingsGradientCard(
-    icon: ImageVector,
-    title: String,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(84.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(AdminSettingsCardStart, AdminSettingsCardEnd),
-                ),
-            )
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 22.dp),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = icon,
-                contentDescription = title,
-                tint = Color.White,
-                modifier = Modifier.size(34.dp),
-            )
-            Spacer(Modifier.width(20.dp))
-            Text(
-                text = title,
-                color = HomeText,
-                fontFamily = Poppins,
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp,
-            )
-        }
-    }
-}
+// ---------------------------------------------------------------------------
+// Previews (ID & EN)
+// ---------------------------------------------------------------------------
 
-@Preview(name = "Admin Profile Edit (ID)", showBackground = true, showSystemUi = true)
+@Preview(name = "Pengaturan Admin (ID)", showBackground = true, widthDp = 393, heightDp = 851)
 @Composable
-private fun AdminProfileEditScreenPreview() {
+private fun AdminProfileEditIdPreview() {
     OlahragaKuyTheme(language = AppLanguage.ID) {
-        AdminProfileEditScreen(
+        AdminProfileEditContent(
+            securitySnapshot = AccountSecuritySnapshot(
+                uid = "uid_admin",
+                currentEmail = "admin@olahragakuy.id",
+                signInMethod = AccountSignInMethod.EMAIL_PASSWORD,
+            ),
             onBack = {},
             onChangeEmail = {},
             onChangePassword = {},
             onHistoryAction = {},
-            onLogout = {},
+            onOpenLogoutDialog = {},
         )
     }
 }
 
-@Preview(name = "Admin Profile Edit (EN)", showBackground = true, showSystemUi = true)
+@Preview(name = "Admin Settings (EN)", showBackground = true, widthDp = 393, heightDp = 851)
 @Composable
-private fun AdminProfileEditScreenEnPreview() {
+private fun AdminProfileEditEnPreview() {
     OlahragaKuyTheme(language = AppLanguage.EN) {
-        AdminProfileEditScreen(
+        AdminProfileEditContent(
+            securitySnapshot = AccountSecuritySnapshot(
+                uid = "uid_admin",
+                currentEmail = "admin@olahragakuy.id",
+                pendingNewEmail = "admin.new@olahragakuy.id",
+                signInMethod = AccountSignInMethod.EMAIL_PASSWORD,
+            ),
             onBack = {},
             onChangeEmail = {},
             onChangePassword = {},
             onHistoryAction = {},
-            onLogout = {},
+            onOpenLogoutDialog = {},
         )
     }
 }

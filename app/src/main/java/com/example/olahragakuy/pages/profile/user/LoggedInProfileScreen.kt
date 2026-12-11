@@ -54,6 +54,9 @@ fun LoggedInProfileScreen(
         username: String,
         initialTab: FollowListTab,
     ) -> Unit = { _, _, _, _ -> },
+    onChangeEmail: () -> Unit = {},
+    onChangePassword: () -> Unit = {},
+    onSessionExpiredReLogin: (prefilledEmail: String, message: String) -> Unit = { _, _ -> },
 ) {
     val isPreview = LocalInspectionMode.current
     val context = LocalContext.current
@@ -370,6 +373,9 @@ fun LoggedInProfileScreen(
                     onAuthorClick = onTaggedFriendClick,
                     onFollowersClick = { handleOpenFollowList(FollowListTab.FOLLOWERS) },
                     onFollowingClick = { handleOpenFollowList(FollowListTab.FOLLOWING) },
+                    onChangeEmail = onChangeEmail,
+                    onChangePassword = onChangePassword,
+                    onSessionExpiredReLogin = onSessionExpiredReLogin,
                 )
             } else {
                 ProfileScreen(
@@ -408,6 +414,9 @@ fun LoggedInProfileScreen(
                     onAuthorClick = onTaggedFriendClick,
                     onFollowersClick = { handleOpenFollowList(FollowListTab.FOLLOWERS) },
                     onFollowingClick = { handleOpenFollowList(FollowListTab.FOLLOWING) },
+                    onChangeEmail = onChangeEmail,
+                    onChangePassword = onChangePassword,
+                    onSessionExpiredReLogin = onSessionExpiredReLogin,
                 )
             }
         }

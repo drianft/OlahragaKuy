@@ -88,6 +88,9 @@ fun AdminProfileScreen(
     onAuthorClick: ((userId: String, displayName: String) -> Unit)? = null,
     onFollowersClick: (() -> Unit)? = null,
     onFollowingClick: (() -> Unit)? = null,
+    onChangeEmail: () -> Unit = {},
+    onChangePassword: () -> Unit = {},
+    onSessionExpiredReLogin: (prefilledEmail: String, message: String) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val isPreview = LocalInspectionMode.current
@@ -194,13 +197,14 @@ fun AdminProfileScreen(
         AdminProfileSubScreen.PROFILE_EDIT -> {
             AdminProfileEditScreen(
                 onBack = { activeSubScreen = AdminProfileSubScreen.PROFILE },
-                onChangeEmail = { /* Aksi ganti email */ },
-                onChangePassword = { /* Aksi ganti password */ },
+                onChangeEmail = onChangeEmail,
+                onChangePassword = onChangePassword,
                 onHistoryAction = { activeSubScreen = AdminProfileSubScreen.HISTORY_ACTION },
                 onLogout = {
                     activeSubScreen = AdminProfileSubScreen.PROFILE
                     onLogout()
                 },
+                onSessionExpiredReLogin = onSessionExpiredReLogin,
             )
         }
 

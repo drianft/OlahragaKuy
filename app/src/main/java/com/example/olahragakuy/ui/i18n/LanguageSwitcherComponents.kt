@@ -251,6 +251,75 @@ private fun LanguageOptionButton(
     }
 }
 
+/**
+ * Varian baris pengaturan bahasa minimalis ala X/IG di atas kanvas [HomeNavy].
+ * Menampilkan ikon bahasa di kiri, judul & subjudul di tengah, serta pill `ID | EN` instan di kanan
+ * tanpa restart Activity dan 100% aman untuk `@Preview` (`LocalInspectionMode.current`).
+ */
+@Composable
+fun KuyLanguageSettingsRow(
+    modifier: Modifier = Modifier,
+    selectedLanguage: AppLanguage = LocalAppLanguage.current,
+    onLanguageSelected: ((AppLanguage) -> Unit)? = null,
+) {
+    val strings = LocalAppStrings.current
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.08f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Default.Language,
+                contentDescription = strings.languageSectionTitle,
+                tint = HomeText,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+
+        Spacer(Modifier.width(14.dp))
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = strings.languageSectionTitle,
+                color = Color.White,
+                fontFamily = Poppins,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = strings.languageSectionSubtitle,
+                color = Color.White.copy(alpha = 0.64f),
+                fontFamily = Poppins,
+                fontWeight = FontWeight.Normal,
+                fontSize = 12.5.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        Spacer(Modifier.width(12.dp))
+
+        KuyLanguagePillSwitcher(
+            selectedLanguage = selectedLanguage,
+            onLanguageSelected = onLanguageSelected,
+        )
+    }
+}
+
 @Preview(name = "Language Pill (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
 @Composable
 private fun LanguagePillSwitcherIdPreview() {
@@ -303,6 +372,26 @@ private fun LanguageSettingsCardEnPreview() {
                 .padding(16.dp),
         ) {
             KuyLanguageSettingsCard()
+        }
+    }
+}
+
+@Preview(name = "Language Settings Row (ID)", showBackground = true, widthDp = 393)
+@Composable
+private fun LanguageSettingsRowIdPreview() {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        Box(modifier = Modifier.background(HomeNavy)) {
+            KuyLanguageSettingsRow()
+        }
+    }
+}
+
+@Preview(name = "Language Settings Row (EN)", showBackground = true, widthDp = 393)
+@Composable
+private fun LanguageSettingsRowEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        Box(modifier = Modifier.background(HomeNavy)) {
+            KuyLanguageSettingsRow()
         }
     }
 }
