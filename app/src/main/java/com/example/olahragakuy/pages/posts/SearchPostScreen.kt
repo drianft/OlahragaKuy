@@ -1,6 +1,5 @@
 package com.example.olahragakuy.pages.posts
 
-import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -689,29 +688,17 @@ fun SearchPostScreen(
         )
     }
 
-    val handleSharePost: (PostUiModel) -> Unit = { targetPost ->
-        val shareText = buildString {
-            append("${targetPost.authorDisplayName}: ${targetPost.caption}")
-            val shareImageUrl = targetPost.primaryImageUrl
-            if (!shareImageUrl.isNullOrBlank()) {
-                append("\n$shareImageUrl")
-            }
-        }
-        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, shareText)
-        }
-        context.startActivity(
-            Intent.createChooser(
-                shareIntent,
-                AppStringsProvider.get(context).feed.sharePostChooserTitle,
-            ),
-        )
+    val handleSharePost: (PostUiModel) -> Unit = { _ ->
+        showSharePostInDevelopmentFeedback(context)
     }
 
     val activeViewerPost = activeImageViewerPostId?.let { targetId ->
         effectivePosts.firstOrNull { it.id == targetId }
             ?.takeIf { it.effectiveImageUrls.isNotEmpty() }
+    }
+
+    val activeReplyPost = activeCommentPostId?.let { targetId ->
+        effectivePosts.firstOrNull { it.id == targetId }
     }
 
     val renderPostCard: @Composable (PostUiModel) -> Unit = { post ->
@@ -1117,6 +1104,11 @@ fun SearchPostScreen(
                 onShareClick = { handleSharePost(viewerPost) },
             )
         }
+
+        PostQuickReplyComposerHost(
+            post = activeReplyPost,
+            onDismiss = { activeCommentPostId = null },
+        )
     }
 
     notice?.let { message ->
@@ -1127,12 +1119,6 @@ fun SearchPostScreen(
             confirmButton = { TextButton(onClick = { notice = null }) { Text(commonStrings.gotIt) } },
         )
     }
-
-    CommentOverlay(
-        visible = activeCommentPostId != null,
-        postId = activeCommentPostId,
-        onDismiss = { activeCommentPostId = null },
-    )
 }
 
 @Composable

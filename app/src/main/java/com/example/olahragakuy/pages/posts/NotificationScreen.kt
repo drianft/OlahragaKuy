@@ -6,7 +6,6 @@ import com.example.olahragakuy.ui.components.addRefreshableSnapshotListener
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -692,20 +691,7 @@ fun NotificationScreen(
                                 Toast.makeText(context, feedStrings.toastCaptionCopied, Toast.LENGTH_SHORT).show()
                             },
                             onShareClick = {
-                                val primaryImageUrl = post.primaryImageUrl
-                                val shareText = buildString {
-                                    append("${post.authorDisplayName}: ${post.caption}")
-                                    if (!primaryImageUrl.isNullOrBlank()) {
-                                        append("\n$primaryImageUrl")
-                                    }
-                                }
-                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, shareText)
-                                }
-                                context.startActivity(
-                                    Intent.createChooser(shareIntent, feedStrings.sharePostChooserTitle),
-                                )
+                                showSharePostInDevelopmentFeedback(context)
                             },
                             onDeleteClick = {
                                 postPendingDelete = post
@@ -1083,27 +1069,16 @@ fun NotificationScreen(
                 activeCommentPostId = viewerPost.id
             },
             onShareClick = {
-                val primaryImageUrl = viewerPost.primaryImageUrl
-                val shareText = buildString {
-                    append("${viewerPost.authorDisplayName}: ${viewerPost.caption}")
-                    if (!primaryImageUrl.isNullOrBlank()) {
-                        append("\n$primaryImageUrl")
-                    }
-                }
-                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, shareText)
-                }
-                context.startActivity(
-                    Intent.createChooser(shareIntent, feedStrings.sharePostChooserTitle),
-                )
+                showSharePostInDevelopmentFeedback(context)
             },
         )
     }
 
-    CommentOverlay(
-        visible = activeCommentPostId != null,
-        postId = activeCommentPostId,
+    val activeReplyPost = activeCommentPostId?.let { targetId ->
+        viewerPost?.takeIf { it.id == targetId }
+    }
+    PostQuickReplyComposerHost(
+        post = activeReplyPost,
         onDismiss = { activeCommentPostId = null },
     )
     }

@@ -126,4 +126,59 @@ class AppLanguageTest {
             assertTrue("Expected non-blank core string", text.isNotBlank())
         }
     }
+
+    @Test
+    fun fase34FeedAndProfileStrings_areNonBlankAndFormattedForIdAndEn() {
+        val idStrings = AppStringsProvider.get(AppLanguage.ID)
+        val enStrings = AppStringsProvider.get(AppLanguage.EN)
+
+        listOf(idStrings, enStrings).forEach { strings ->
+            val feed = strings.feed
+            val profile = strings.profile
+
+            val feedValues = listOf(
+                feed.sharePostInDevelopmentToast,
+                feed.tagFriendsDoneButton,
+                feed.tagFriendsDoneCountTemplate,
+                feed.tagFriendsRemoveChipDescTemplate,
+                feed.composerActionPhotoDesc,
+                feed.composerActionTagFriendsDesc,
+                feed.composerActionTopicDesc,
+                feed.composerTopicToggleLabel,
+                feed.tagFriendsDoneLabel(0),
+                feed.tagFriendsDoneLabel(2),
+                feed.tagFriendsRemoveChipDesc("Raka"),
+            )
+            feedValues.forEach { text ->
+                assertTrue("Expected non-blank feed string for ${strings.language}", text.isNotBlank())
+            }
+
+            val profileValues = listOf(
+                profile.followListSearchPlaceholder,
+                profile.followListSearchDesc,
+                profile.followListEmptySearchTemplate,
+                profile.followListLoadError,
+                profile.followListResetSearch,
+                profile.followListYouBadge,
+                profile.followListEmptySearch("raka"),
+            )
+            profileValues.forEach { text ->
+                assertTrue("Expected non-blank profile string for ${strings.language}", text.isNotBlank())
+            }
+        }
+
+        assertEquals("Selesai", idStrings.feed.tagFriendsDoneLabel(0))
+        assertEquals("Selesai (2)", idStrings.feed.tagFriendsDoneLabel(2))
+        assertEquals("Hapus tanda Raka", idStrings.feed.tagFriendsRemoveChipDesc(" Raka "))
+
+        assertEquals("Done", enStrings.feed.tagFriendsDoneLabel(0))
+        assertEquals("Done (2)", enStrings.feed.tagFriendsDoneLabel(2))
+        assertEquals("Remove tag Raka", enStrings.feed.tagFriendsRemoveChipDesc(" Raka "))
+
+        assertEquals("Tidak ada akun untuk \"raka\"", idStrings.profile.followListEmptySearch(" raka "))
+        assertEquals("No accounts found for \"raka\"", enStrings.profile.followListEmptySearch(" raka "))
+
+        assertNotEquals(idStrings.feed.sharePostInDevelopmentToast, enStrings.feed.sharePostInDevelopmentToast)
+        assertNotEquals(idStrings.profile.followListYouBadge, enStrings.profile.followListYouBadge)
+    }
 }

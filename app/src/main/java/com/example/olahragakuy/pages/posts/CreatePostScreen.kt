@@ -6,16 +6,15 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -26,15 +25,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -50,7 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.Role
@@ -60,16 +55,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.example.olahragakuy.R
-import com.example.olahragakuy.pages.profile.user.formatUsernameHandle
 import com.example.olahragakuy.pages.profile.user.normalizeDisplayName
 import com.example.olahragakuy.pages.profile.user.resolveSafeUsernameFallback
 import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.components.KuySuccessPopupOverlay
-import com.example.olahragakuy.ui.components.KuyUserAvatar
-import com.example.olahragakuy.ui.components.PostActionCard
-import com.example.olahragakuy.ui.components.PostCategoryInputSection
+import com.example.olahragakuy.ui.components.PostComposerAuthorCaptionBlock
+import com.example.olahragakuy.ui.components.PostComposerBottomActionBar
+import com.example.olahragakuy.ui.components.PostComposerPrimaryButton
+import com.example.olahragakuy.ui.components.PostComposerTaggedFriendsStrip
+import com.example.olahragakuy.ui.components.PostComposerTopicPickerPanel
+import com.example.olahragakuy.ui.components.PostComposerTopicsStrip
 import com.example.olahragakuy.ui.components.SelectedPhotosStripSection
-import com.example.olahragakuy.ui.components.TaggedFriendsRow
 import com.example.olahragakuy.ui.i18n.AppLanguage
 import com.example.olahragakuy.ui.i18n.AppStringsProvider
 import com.example.olahragakuy.ui.i18n.LocalAppStrings
@@ -102,6 +98,8 @@ fun CreatePostScreen(
     onPosted: () -> Unit,
     initialSelectedPhotos: List<Uri> = emptyList(),
     initialDraft: String = "",
+    initialCategory: String = "",
+    initialTaggedFriends: List<FollowingFriend> = emptyList(),
 ) {
     val isPreview = LocalInspectionMode.current
     val strings = LocalAppStrings.current
@@ -113,7 +111,8 @@ fun CreatePostScreen(
     }
     var pendingCameraUriString by rememberSaveable { mutableStateOf<String?>(null) }
     var draft by rememberSaveable { mutableStateOf(initialDraft) }
-    var category by rememberSaveable { mutableStateOf("") }
+    var category by rememberSaveable { mutableStateOf(initialCategory) }
+    var showTopicPicker by rememberSaveable { mutableStateOf(false) }
     val currentUser = remember(isPreview) { if (isPreview) null else currentUserOrNull() }
     val uiContext = LocalContext.current
     val context = uiContext.applicationContext
@@ -122,7 +121,7 @@ fun CreatePostScreen(
     var notice by rememberSaveable { mutableStateOf<String?>(null) }
     var showTagFriends by rememberSaveable { mutableStateOf(false) }
     var taggedFriends by rememberSaveable(stateSaver = TaggedFriendsSaver) {
-        mutableStateOf(emptyList<FollowingFriend>())
+        mutableStateOf(initialTaggedFriends)
     }
     var showSuccessPopup by rememberSaveable { mutableStateOf(false) }
 
@@ -151,6 +150,13 @@ fun CreatePostScreen(
             rawDisplayName = effectiveAuthorDisplayName,
             rawEmail = currentUser?.email,
         )
+    }
+
+    val selectedTopics = remember(category) {
+        category.split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }
     }
 
     LaunchedEffect(isPreview, currentUser?.uid) {
@@ -339,6 +345,7 @@ fun CreatePostScreen(
                                 category = ""
                                 selectedPhotos = emptyList()
                                 taggedFriends = emptyList()
+                                showTopicPicker = false
                                 uploadProgressText = null
                                 menyimpan = false
                                 showSuccessPopup = true
@@ -352,152 +359,111 @@ fun CreatePostScreen(
                     },
                 )
             },
+            bottomBar = {
+                PostComposerBottomActionBar(
+                    captionLength = draft.length,
+                    maxCaptionLength = POST_CAPTION_MAX_LENGTH,
+                    enabled = !menyimpan,
+                    showPhotoAction = true,
+                    photoCount = selectedPhotos.size,
+                    maxPhotos = POST_MAX_IMAGES,
+                    onPhotoClick = openPhotoSourceSheet,
+                    taggedCount = taggedFriends.size,
+                    onTagFriendsClick = { showTagFriends = true },
+                    showTopicAction = true,
+                    topicCount = selectedTopics.size,
+                    isTopicPickerExpanded = showTopicPicker,
+                    onTopicClick = { showTopicPicker = !showTopicPicker },
+                    modifier = if (isPreview) {
+                        Modifier
+                    } else {
+                        Modifier
+                            .navigationBarsPadding()
+                            .imePadding()
+                    },
+                )
+            },
         ) { insets ->
             Column(
-                Modifier
+                modifier = Modifier
                     .fillMaxSize()
                     .padding(insets)
-                    .imePadding()
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        KuyUserAvatar(name = effectiveAuthorDisplayName, photoUrl = authorPhotoUrl)
-                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                            Text(
-                                text = effectiveAuthorDisplayName,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = HomeText,
-                            )
-                            Text(
-                                text = formatUsernameHandle(effectiveAuthorUsername, effectiveAuthorDisplayName),
-                                fontSize = 12.sp,
-                                color = HomeText.copy(alpha = 0.65f),
-                            )
-                        }
-                    }
-                    val counterSeverity = resolveCaptionCounterSeverity(draft.length)
-                    val counterColor = when (counterSeverity) {
-                        CaptionCounterSeverity.NORMAL -> Color.White.copy(alpha = 0.55f)
-                        CaptionCounterSeverity.NEAR_LIMIT -> HomeOrange
-                        CaptionCounterSeverity.AT_OR_OVER_LIMIT -> Color(0xFFFF6B6B)
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedTextField(
-                            value = draft,
-                            onValueChange = { next ->
-                                draft = clampPostCaptionInput(previous = draft, next = next)
-                            },
-                            enabled = !menyimpan,
-                            placeholder = {
-                                Text(feed.createPostCaptionPlaceholder, fontSize = 11.sp)
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(260.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = HomeText),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = HomeOrange,
-                                unfocusedBorderColor = HomeOrange,
-                                focusedTextColor = HomeText,
-                                unfocusedTextColor = HomeText,
-                                focusedPlaceholderColor = HomeText.copy(alpha = 0.75f),
-                                unfocusedPlaceholderColor = HomeText.copy(alpha = 0.75f),
-                                cursorColor = HomeOrange,
-                            ),
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "${draft.length}/$POST_CAPTION_MAX_LENGTH",
-                                color = counterColor,
-                                fontFamily = Poppins,
-                                fontSize = 12.sp,
-                                fontWeight = if (counterSeverity == CaptionCounterSeverity.NORMAL) {
-                                    FontWeight.Normal
-                                } else {
-                                    FontWeight.SemiBold
-                                },
-                            )
-                        }
-                    }
-                    PostCategoryInputSection(
+                PostComposerAuthorCaptionBlock(
+                    authorDisplayName = effectiveAuthorDisplayName,
+                    authorUsername = effectiveAuthorUsername,
+                    authorPhotoUrl = authorPhotoUrl,
+                    caption = draft,
+                    onCaptionChange = { next ->
+                        draft = clampPostCaptionInput(previous = draft, next = next)
+                    },
+                    placeholder = feed.createPostCaptionPlaceholder,
+                    enabled = !menyimpan,
+                )
+
+                SelectedPhotosStripSection(
+                    photoUris = selectedPhotos,
+                    maxPhotos = POST_MAX_IMAGES,
+                    onRemoveAt = { idx ->
+                        selectedPhotos = removeSelectedPostPhotoAt(selectedPhotos, idx)
+                    },
+                    onAddClick = openPhotoSourceSheet,
+                    enabled = !menyimpan,
+                )
+
+                if (taggedFriends.isNotEmpty()) {
+                    PostComposerTaggedFriendsStrip(
+                        friends = taggedFriends,
+                        enabled = !menyimpan,
+                        onRemove = { taggedFriends = toggleTaggedFriend(taggedFriends, it) },
+                        onChipClick = { showTagFriends = true },
+                    )
+                }
+
+                if (selectedTopics.isNotEmpty()) {
+                    PostComposerTopicsStrip(
+                        topics = selectedTopics,
+                        enabled = !menyimpan,
+                        onRemoveTopic = { topic ->
+                            category = toggleCategoryTag(category, topic)
+                        },
+                    )
+                }
+
+                AnimatedVisibility(visible = showTopicPicker) {
+                    PostComposerTopicPickerPanel(
                         category = category,
                         enabled = !menyimpan,
                         onCategoryChange = { category = it },
                         onToggleQuickTag = { tag -> category = toggleCategoryTag(category, tag) },
                     )
-                    SelectedPhotosStripSection(
-                        photoUris = selectedPhotos,
-                        maxPhotos = POST_MAX_IMAGES,
-                        onRemoveAt = { idx ->
-                            selectedPhotos = removeSelectedPostPhotoAt(selectedPhotos, idx)
-                        },
-                        onAddClick = openPhotoSourceSheet,
-                        enabled = !menyimpan,
-                    )
+                }
+
+                if (menyimpan && !uploadProgressText.isNullOrBlank()) {
                     Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        PostActionCard(
-                            label = feed.formatAddPhotoWithCount(selectedPhotos.size, POST_MAX_IMAGES),
-                            photo = true,
-                            enabled = !menyimpan,
-                            modifier = Modifier.weight(1f),
-                            onClick = openPhotoSourceSheet,
+                        CircularProgressIndicator(
+                            color = HomeOrange,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp),
                         )
-                        PostActionCard(
-                            label = feed.createPostTagFriendsCardLabel,
-                            photo = false,
-                            enabled = !menyimpan,
-                            modifier = Modifier.weight(1f),
-                            onClick = { showTagFriends = true },
+                        Text(
+                            text = uploadProgressText.orEmpty(),
+                            color = HomeText,
+                            fontFamily = Poppins,
+                            fontSize = 13.sp,
                         )
                     }
-                    if (taggedFriends.isNotEmpty()) {
-                        TaggedFriendsRow(
-                            friends = taggedFriends,
-                            enabled = !menyimpan,
-                            onRemove = { taggedFriends = toggleTaggedFriend(taggedFriends, it) },
-                        )
-                    }
-                    if (menyimpan && !uploadProgressText.isNullOrBlank()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            CircularProgressIndicator(
-                                color = HomeOrange,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text(
-                                text = uploadProgressText.orEmpty(),
-                                color = HomeText,
-                                fontFamily = Poppins,
-                                fontSize = 13.sp,
-                            )
-                        }
-                    }
-                    notice?.let {
-                        Text(it, color = HomeText, style = MaterialTheme.typography.bodySmall)
-                    }
+                }
+
+                notice?.let {
+                    Text(it, color = HomeText.copy(alpha = 0.88f), style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -571,7 +537,7 @@ fun CreatePostScreen(
 @Composable
 private fun PhotoSourceOptionRow(
     label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     onClick: () -> Unit,
 ) {
     Surface(
@@ -614,30 +580,30 @@ private fun CreatePostTopBar(
     onBack: () -> Unit,
     onPostClick: () -> Unit,
 ) {
+    val isPreview = LocalInspectionMode.current
     val feed = LocalAppStrings.current.feed
     KuySubScreenTopBar(
         title = feed.createPostTitle,
         onBackClick = onBack,
         backEnabled = !isSaving,
+        containerColor = HomeNavy,
         showDivider = true,
+        applyStatusBarsPadding = !isPreview,
         actions = {
-            Button(
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF54CC0C),
-                    contentColor = HomeText,
-                    disabledContainerColor = Color(0xFF54CC0C).copy(alpha = 0.55f),
-                    disabledContentColor = HomeText.copy(alpha = 0.7f),
-                ),
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 0.dp),
-                shape = RoundedCornerShape(24.dp),
+            PostComposerPrimaryButton(
+                label = if (isSaving) feed.createPostSavingButton else feed.createPostButton,
                 enabled = canPost,
+                isLoading = isSaving,
                 onClick = onPostClick,
-            ) {
-                Text(if (isSaving) feed.createPostSavingButton else feed.createPostButton)
-            }
+            )
         },
     )
 }
+
+private val PreviewTaggedFriends = listOf(
+    FollowingFriend(uid = "preview-1", displayName = "Sinta Dewi", username = "sintadewi.fit"),
+    FollowingFriend(uid = "preview-2", displayName = "Budi Santoso", username = "budi_lari"),
+)
 
 @Preview(name = "Create Post (ID)", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
@@ -663,6 +629,8 @@ private fun CreatePostMultiPhotoPreview() {
             onBack = {},
             onPosted = {},
             initialDraft = "Selesai jogging santai 5K bareng komunitas pagi ini!",
+            initialCategory = "Kardio, Lari",
+            initialTaggedFriends = PreviewTaggedFriends,
             initialSelectedPhotos = listOf(
                 Uri.parse("https://example.com/1.jpg"),
                 Uri.parse("https://example.com/2.jpg"),
@@ -680,6 +648,8 @@ private fun CreatePostMultiPhotoEnPreview() {
             onBack = {},
             onPosted = {},
             initialDraft = "Finished an easy 5K morning jog with the beginner crew!",
+            initialCategory = "Kardio, Lari",
+            initialTaggedFriends = PreviewTaggedFriends,
             initialSelectedPhotos = listOf(
                 Uri.parse("https://example.com/1.jpg"),
                 Uri.parse("https://example.com/2.jpg"),

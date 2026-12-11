@@ -3,7 +3,6 @@ package com.example.olahragakuy.pages
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -63,15 +62,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.olahragakuy.pages.posts.CommentOverlay
 import com.example.olahragakuy.pages.posts.EditPostTarget
 import com.example.olahragakuy.pages.posts.LocalReportedPostIds
+import com.example.olahragakuy.pages.posts.PostQuickReplyComposerHost
 import com.example.olahragakuy.pages.posts.PostUiModel
 import com.example.olahragakuy.pages.posts.RealtimeBadgeStore
 import com.example.olahragakuy.pages.posts.currentUserOrNull
 import com.example.olahragakuy.pages.posts.hydratePostWithLiveProfiles
 import com.example.olahragakuy.pages.posts.isOwnPost
 import com.example.olahragakuy.pages.posts.resolveDisplayName
+import com.example.olahragakuy.pages.posts.showSharePostInDevelopmentFeedback
 import com.example.olahragakuy.pages.posts.submitPostReport
 import com.example.olahragakuy.pages.posts.syncCurrentUserToFirestore
 import com.example.olahragakuy.pages.posts.toPostUiModel
@@ -380,30 +380,19 @@ fun HomeScreen(
         )
     }
 
-    val handleSharePost: (PostUiModel) -> Unit = { targetPost ->
-        val shareText = buildString {
-            append("${targetPost.authorDisplayName}: ${targetPost.caption}")
-            val shareImageUrl = targetPost.primaryImageUrl
-            if (!shareImageUrl.isNullOrBlank()) {
-                append("\n$shareImageUrl")
-            }
-        }
-        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, shareText)
-        }
-        context.startActivity(
-            Intent.createChooser(
-                shareIntent,
-                AppStringsProvider.get(context).feed.sharePostChooserTitle,
-            ),
-        )
+    val handleSharePost: (PostUiModel) -> Unit = { _ ->
+        showSharePostInDevelopmentFeedback(context)
     }
 
     val activeViewerPost = activeImageViewerPostId?.let { targetId ->
         posts.firstOrNull { it.id == targetId }
             ?.let { hydratePostWithLiveProfiles(it.withLocalState(), liveProfiles) }
             ?.takeIf { it.effectiveImageUrls.isNotEmpty() }
+    }
+
+    val activeReplyPost = activeCommentPostId?.let { targetId ->
+        posts.firstOrNull { it.id == targetId }
+            ?.let { hydratePostWithLiveProfiles(it.withLocalState(), liveProfiles) }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -739,12 +728,6 @@ fun HomeScreen(
         )
     }
 
-    CommentOverlay(
-        visible = activeCommentPostId != null,
-        postId = activeCommentPostId,
-        onDismiss = { activeCommentPostId = null },
-    )
-
     activeViewerPost?.let { viewerPost ->
         KuyFullscreenImageViewer(
             imageUrls = viewerPost.effectiveImageUrls,
@@ -767,6 +750,11 @@ fun HomeScreen(
             onShareClick = { handleSharePost(viewerPost) },
         )
     }
+
+    PostQuickReplyComposerHost(
+        post = activeReplyPost,
+        onDismiss = { activeCommentPostId = null },
+    )
     }
 }
 

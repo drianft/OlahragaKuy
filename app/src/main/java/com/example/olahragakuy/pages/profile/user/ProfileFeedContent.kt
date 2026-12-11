@@ -3,7 +3,6 @@ package com.example.olahragakuy.pages.profile.user
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
@@ -68,10 +67,12 @@ import com.example.olahragakuy.R
 import com.example.olahragakuy.pages.posts.FEED_CAPTION_MAX_LINES
 import com.example.olahragakuy.pages.posts.FollowingFriend
 import com.example.olahragakuy.pages.posts.LocalLikedByIds
+import com.example.olahragakuy.pages.posts.PostUiModel
 import com.example.olahragakuy.pages.posts.currentUserOrNull
 import com.example.olahragakuy.pages.posts.formatCompactPostTimeFromRawLabel
 import com.example.olahragakuy.pages.posts.formatPostTopicHashtags
 import com.example.olahragakuy.pages.posts.formatTaggedFriendsSummary
+import com.example.olahragakuy.pages.posts.showSharePostInDevelopmentFeedback
 import com.example.olahragakuy.ui.components.KuyUserAvatar
 import com.example.olahragakuy.ui.components.PostImageCarousel
 import com.example.olahragakuy.ui.components.PostMetaTagsSection
@@ -154,29 +155,59 @@ private fun rememberLivePostInteraction(
     }
 }
 
+/**
+ * Mengonversi [UserPost] dari feed profil (tab Feed maupun Ditandai) menjadi [PostUiModel]
+ * agar siap dipakai oleh `togglePostLike`, `PostQuickReplyComposerHost`, dll.
+ */
+internal fun UserPost.toPostUiModel(
+    fallbackDisplayName: String = "",
+    fallbackUsername: String = "",
+    fallbackPhotoUrl: String? = null,
+    language: AppLanguage = AppLanguage.ID,
+): PostUiModel {
+    val resolvedId = documentId.ifBlank { id.toString() }
+    val resolvedDisplayName = normalizeDisplayName(authorDisplayName)
+        .ifEmpty { normalizeDisplayName(fallbackDisplayName) }
+        .ifEmpty { AppStringsProvider.get(language).profile.defaultUserName }
+    val resolvedUsername = resolveSafeUsernameFallback(
+        rawUsername = authorUsername.takeIf { it.isNotBlank() }
+            ?: fallbackUsername.takeIf { it.isNotBlank() },
+        rawDisplayName = resolvedDisplayName,
+    )
+    val resolvedCompactTime = toCompactProfilePostTime(
+        rawTime = time,
+        createdAtMillis = createdAtMillis,
+        compactTimeLabel = compactTimeLabel,
+        language = language,
+    )
+    val resolvedImages = effectiveImageUrls
+    return PostUiModel(
+        id = resolvedId,
+        authorId = authorId,
+        authorName = resolvedDisplayName,
+        time = time,
+        compactTimeLabel = resolvedCompactTime,
+        caption = caption,
+        imageUrl = resolvedImages.firstOrNull(),
+        imageUrls = resolvedImages,
+        category = category,
+        taggedNames = taggedNames,
+        taggedFriends = taggedFriends,
+        likesCount = likesCount.toLong().coerceAtLeast(0L),
+        likedByIds = likedByIds,
+        commentsCount = commentsCount.toLong().coerceAtLeast(0L),
+        sharesCount = sharesCount.toLong().coerceAtLeast(0L),
+        authorDisplayName = resolvedDisplayName,
+        authorUsername = resolvedUsername,
+        authorPhotoUrl = (authorPhotoUrl?.takeIf { it.isNotBlank() }
+            ?: fallbackPhotoUrl?.takeIf { it.isNotBlank() }).orEmpty(),
+    )
+}
+
 private fun launchProfilePostShareIntent(
     context: Context,
-    authorDisplayName: String,
-    authorHandle: String,
-    post: UserPost,
 ) {
-    val shareText = buildString {
-        append("$authorDisplayName ($authorHandle): ${post.caption}")
-        val shareImageUrl = post.effectiveImageUrls.firstOrNull()
-        if (!shareImageUrl.isNullOrBlank()) {
-            append("\n$shareImageUrl")
-        }
-    }
-    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, shareText)
-    }
-    context.startActivity(
-        Intent.createChooser(
-            shareIntent,
-            AppStringsProvider.get(context).profile.sharePostChooserTitle,
-        ),
-    )
+    showSharePostInDevelopmentFeedback(context)
 }
 
 /** Menyingkat label waktu postingan profil ke gaya ringkas ala X (mendukung epoch millis & format tanggal mentah). */
@@ -280,12 +311,7 @@ internal fun ProfileFeedContent(
                     if (onSharePost != null) {
                         onSharePost(post)
                     } else {
-                        launchProfilePostShareIntent(
-                            context = context,
-                            authorDisplayName = resolvedDisplayName,
-                            authorHandle = resolvedHandle,
-                            post = post,
-                        )
+                        launchProfilePostShareIntent(context = context)
                     }
                 }
 
@@ -517,12 +543,7 @@ fun ProfileTaggedFeedContent(
                         if (onSharePost != null) {
                             onSharePost(hydratedPost)
                         } else {
-                            launchProfilePostShareIntent(
-                                context = context,
-                                authorDisplayName = resolvedAuthorName,
-                                authorHandle = resolvedAuthorHandle,
-                                post = hydratedPost,
-                            )
+                            launchProfilePostShareIntent(context = context)
                         }
                     },
                     onImageClickAt = onImageClickAt?.let { callback -> { index -> callback(hydratedPost, index) } },

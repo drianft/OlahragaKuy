@@ -2,6 +2,7 @@ package com.example.olahragakuy.pages.posts
 
 import android.content.Context
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import com.google.firebase.Timestamp
@@ -33,6 +34,15 @@ import java.util.TimeZone
 
 /** Batas maksimal panjang caption postingan (dipakai bersama di CreatePost, EditPost, & PostHelpers). */
 const val POST_CAPTION_MAX_LENGTH = 500
+
+/** Menampilkan feedback dwibahasa bahwa fitur bagikan postingan/komentar sedang dalam pengembangan. */
+fun showSharePostInDevelopmentFeedback(context: Context) {
+    Toast.makeText(
+        context,
+        AppStringsProvider.get(context).feed.sharePostInDevelopmentToast,
+        Toast.LENGTH_SHORT,
+    ).show()
+}
 
 /** Ambang batas peringatan halus counter caption (oranye) sebelum mencapai batas maksimal. */
 const val POST_CAPTION_WARNING_THRESHOLD = 450

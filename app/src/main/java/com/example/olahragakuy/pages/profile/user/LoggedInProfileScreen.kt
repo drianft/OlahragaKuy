@@ -48,6 +48,12 @@ fun LoggedInProfileScreen(
     unreadChatCount: Int = 0,
     onTaggedFriendClick: ((userId: String, displayName: String) -> Unit)? = null,
     onOpenPostDetail: ((postId: String) -> Unit)? = null,
+    onOpenFollowList: (
+        userId: String,
+        displayName: String,
+        username: String,
+        initialTab: FollowListTab,
+    ) -> Unit = { _, _, _, _ -> },
 ) {
     val isPreview = LocalInspectionMode.current
     val context = LocalContext.current
@@ -322,6 +328,19 @@ fun LoggedInProfileScreen(
             }
 
             val currentUid = if (isPreview) null else currentUser.uid
+            val handleOpenFollowList: (FollowListTab) -> Unit = { tab ->
+                val safeUid = currentUid?.trim().orEmpty()
+                if (!isPreview && safeUid.isNotEmpty()) {
+                    val safeDisplayName = normalizeDisplayName(displayName)
+                        .ifEmpty { fallbackDisplayName }
+                    val safeUsername = resolveSafeUsernameFallback(
+                        rawUsername = username,
+                        rawDisplayName = safeDisplayName,
+                        rawEmail = currentUser.email,
+                    )
+                    onOpenFollowList(safeUid, safeDisplayName, safeUsername, tab)
+                }
+            }
             if (userRole.equals("admin", ignoreCase = true)) {
                 AdminProfileScreen(
                     initialUsername = username,
@@ -349,6 +368,8 @@ fun LoggedInProfileScreen(
                     currentUserId = currentUid,
                     onOpenPostDetail = onOpenPostDetail,
                     onAuthorClick = onTaggedFriendClick,
+                    onFollowersClick = { handleOpenFollowList(FollowListTab.FOLLOWERS) },
+                    onFollowingClick = { handleOpenFollowList(FollowListTab.FOLLOWING) },
                 )
             } else {
                 ProfileScreen(
@@ -385,6 +406,8 @@ fun LoggedInProfileScreen(
                     currentUserId = currentUid,
                     onOpenPostDetail = onOpenPostDetail,
                     onAuthorClick = onTaggedFriendClick,
+                    onFollowersClick = { handleOpenFollowList(FollowListTab.FOLLOWERS) },
+                    onFollowingClick = { handleOpenFollowList(FollowListTab.FOLLOWING) },
                 )
             }
         }

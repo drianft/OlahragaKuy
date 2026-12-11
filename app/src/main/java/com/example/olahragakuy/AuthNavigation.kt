@@ -63,8 +63,11 @@ import com.example.olahragakuy.pages.posts.observeRealtimeBadges
 import com.example.olahragakuy.pages.posts.resolveDisplayName
 import com.example.olahragakuy.pages.drinkreminder.DrinkReminderScreen
 import com.example.olahragakuy.pages.profile.admin.AdminDashboardReportScreen
+import com.example.olahragakuy.pages.profile.user.FollowListScreen
+import com.example.olahragakuy.pages.profile.user.FollowListTab
 import com.example.olahragakuy.pages.profile.user.LoggedInProfileScreen
 import com.example.olahragakuy.pages.profile.user.OtherUserProfileScreen
+import com.example.olahragakuy.pages.profile.user.parseFollowListTab
 import com.example.olahragakuy.pages.steptracker.StepTrackerScreen
 import com.example.olahragakuy.pages.training.CreateCustomWorkoutScreen
 import com.example.olahragakuy.pages.training.CustomWorkoutDetailScreen
@@ -453,6 +456,23 @@ fun AuthNavigation(
             }
         }
     }
+
+    val navigateToFollowList: (String, String, String, FollowListTab) -> Unit =
+        { targetUserId, displayName, username, initialTab ->
+            val cleanUid = targetUserId.trim()
+            if (cleanUid.isNotEmpty()) {
+                val encodedUid = Uri.encode(cleanUid)
+                val encodedName = Uri.encode(displayName.trim().ifEmpty { strings.commonDefaultUserName })
+                val encodedUsername = Uri.encode(username.trim())
+                val encodedTab = Uri.encode(initialTab.routeArg)
+                // Push biasa tanpa popUpTo agar posisi scroll & tab profil tetap terjaga saat Back
+                navController.navigate(
+                    "follow_list?userId=$encodedUid&name=$encodedName&username=$encodedUsername&initialTab=$encodedTab",
+                ) {
+                    launchSingleTop = false
+                }
+            }
+        }
 
     val navigateToDirectChat: (String, String) -> Unit = { targetUid, targetName ->
         val encodedUid = Uri.encode(targetUid.trim())
@@ -977,6 +997,7 @@ fun AuthNavigation(
                 unreadChatCount = unreadChatCount,
                 onTaggedFriendClick = navigateToUserProfile,
                 onOpenPostDetail = navigateToPostDetail,
+                onOpenFollowList = navigateToFollowList,
                 onLogout = {
                     performLogout(activeUid, true)
                 },
@@ -1121,6 +1142,57 @@ fun AuthNavigation(
                 unreadChatCount = unreadChatCount,
                 onTaggedFriendClick = navigateToUserProfile,
                 onOpenPostDetail = navigateToPostDetail,
+                onOpenFollowList = navigateToFollowList,
+            )
+        }
+        composable(
+            route = "follow_list?userId={userId}&name={name}&username={username}&initialTab={initialTab}",
+            arguments = listOf(
+                navArgument("userId") { type = NavType.StringType; defaultValue = "" },
+                navArgument("name") { type = NavType.StringType; defaultValue = "" },
+                navArgument("username") { type = NavType.StringType; defaultValue = "" },
+                navArgument("initialTab") {
+                    type = NavType.StringType
+                    defaultValue = FollowListTab.FOLLOWERS.routeArg
+                },
+            ),
+        ) { entry ->
+            val targetUserId = entry.arguments?.getString("userId").orEmpty().trim()
+            val targetName = entry.arguments?.getString("name").orEmpty()
+                .ifBlank { strings.commonDefaultUserName }
+            val targetUsername = entry.arguments?.getString("username").orEmpty()
+            val initialTab = parseFollowListTab(entry.arguments?.getString("initialTab"))
+            FollowListScreen(
+                targetUserId = targetUserId,
+                profileDisplayName = targetName,
+                profileUsername = targetUsername,
+                initialTab = initialTab,
+                onBack = { navController.popBackStack() },
+                onUserClick = { clickedUid, clickedDisplayName ->
+                    val cleanClickedUid = clickedUid.trim()
+                    if (cleanClickedUid.isNotEmpty()) {
+                        val activeUid = (currentUserUid ?: auth.currentUser?.uid)?.trim().orEmpty()
+                        val isSelf = activeUid.isNotEmpty() && cleanClickedUid == activeUid
+                        if (isSelf) {
+                            if (targetUserId == activeUid) {
+                                navController.popBackStack()
+                            } else {
+                                // Push "profile" tanpa popUpTo("home") agar riwayat eksplorasi tetap utuh
+                                navController.navigate("profile") {
+                                    launchSingleTop = true
+                                }
+                            }
+                        } else {
+                            val encodedUid = Uri.encode(cleanClickedUid)
+                            val encodedName = Uri.encode(
+                                clickedDisplayName.trim().ifEmpty { strings.commonDefaultUserName },
+                            )
+                            navController.navigate("user_profile?userId=$encodedUid&name=$encodedName") {
+                                launchSingleTop = false
+                            }
+                        }
+                    }
+                },
             )
         }
         composable(
