@@ -16,3 +16,13 @@ app/build/
 .cxx
 local.properties
 .kotlin/
+**/google-services.json
+**/GoogleService-Info.plist
+*firebase-adminsdk*.json
+*service-account*.json
+secrets.properties
+*.env
+.env.*
+*.jks
+*.keystore
+keystore.properties
