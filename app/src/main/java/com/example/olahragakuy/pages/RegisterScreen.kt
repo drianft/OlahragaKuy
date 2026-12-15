@@ -1,6 +1,7 @@
 package com.example.olahragakuy.pages
 
 import android.util.Patterns
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -109,6 +111,7 @@ fun RegisterScreen(
     var googleIsNewUser by rememberSaveable { mutableStateOf(true) }
     val busy = loading || googleLoading
     val context = LocalContext.current
+    val isPreview = LocalInspectionMode.current
     val language = LocalAppLanguage.current
     val strings = LocalAppStrings.current
     val coroutineScope = rememberCoroutineScope()
@@ -285,7 +288,7 @@ fun RegisterScreen(
     }
 
     val submitGoogleSignIn: () -> Unit = {
-        if (!busy) {
+        if (!busy && !isPreview) {
             focus.clearFocus()
             passwordVisible = false
             confirmationVisible = false
@@ -296,20 +299,25 @@ fun RegisterScreen(
             error = null
             googleLoading = true
             coroutineScope.launch {
-                val result = signInWithGoogle(context)
-                googleLoading = false
-                when (result) {
-                    is GoogleSignInResult.Success -> {
-                        password = ""
-                        confirmation = ""
-                        googleSignedInRole = result.role
-                        googleIsNewUser = result.isNewUser
-                        showGoogleSuccessPopup = true
+                try {
+                    when (val result = signInWithGoogle(context)) {
+                        is GoogleSignInResult.Success -> {
+                            password = ""
+                            confirmation = ""
+                            googleSignedInRole = result.role
+                            googleIsNewUser = result.isNewUser
+                            showGoogleSuccessPopup = true
+                        }
+                        GoogleSignInResult.Cancelled -> Unit
+                        is GoogleSignInResult.Error -> {
+                            error = result.message
+                            if (result.message.isNotBlank()) {
+                                Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
+                            }
+                        }
                     }
-                    GoogleSignInResult.Cancelled -> Unit
-                    is GoogleSignInResult.Error -> {
-                        error = result.message
-                    }
+                } finally {
+                    googleLoading = false
                 }
             }
         }

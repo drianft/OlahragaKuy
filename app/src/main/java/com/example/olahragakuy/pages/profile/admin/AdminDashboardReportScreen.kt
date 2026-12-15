@@ -10,7 +10,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,8 +26,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,24 +35,22 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.Cancel
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -79,7 +76,21 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
-import com.example.olahragakuy.ui.components.KuyPostSearchBar
+import com.example.olahragakuy.ui.components.AdminBadgeTone
+import com.example.olahragakuy.ui.components.AdminDialogSurface
+import com.example.olahragakuy.ui.components.AdminMutedText
+import com.example.olahragakuy.ui.components.AdminSubtleBorder
+import com.example.olahragakuy.ui.components.AdminSuiteBadgePill
+import com.example.olahragakuy.ui.components.AdminSuiteChevron
+import com.example.olahragakuy.ui.components.AdminSuiteDarkAlertDialog
+import com.example.olahragakuy.ui.components.AdminSuiteEmptyState
+import com.example.olahragakuy.ui.components.AdminSuiteErrorState
+import com.example.olahragakuy.ui.components.AdminSuiteFeedbackBanner
+import com.example.olahragakuy.ui.components.AdminSuiteFilterChip
+import com.example.olahragakuy.ui.components.AdminSuiteListItemContainer
+import com.example.olahragakuy.ui.components.AdminSuiteLoadingState
+import com.example.olahragakuy.ui.components.AdminSuiteSearchBar
+import com.example.olahragakuy.ui.components.AdminSuiteSectionDivider
 import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.i18n.AppLanguage
 import com.example.olahragakuy.ui.i18n.AppLanguageHolder
@@ -88,12 +99,11 @@ import com.example.olahragakuy.ui.i18n.AppStringsProvider
 import com.example.olahragakuy.ui.i18n.LocalAppLanguage
 import com.example.olahragakuy.ui.i18n.LocalAppStrings
 import com.example.olahragakuy.ui.i18n.adminReport
+import com.example.olahragakuy.ui.i18n.businessClaimModeration
 import com.example.olahragakuy.ui.i18n.common
-import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.HomeText
-import com.example.olahragakuy.ui.theme.KuyBlue
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 import com.example.olahragakuy.ui.theme.Poppins
 
@@ -109,6 +119,13 @@ fun AdminReportType.localizedLabel(strings: AppStrings): String = when (this) {
     AdminReportType.COMMENT -> strings.adminReport.typeComment
     AdminReportType.LOCATION -> strings.adminReport.typeLocation
     AdminReportType.ACCOUNT -> strings.adminReport.typeAccount
+}
+
+private fun AdminReportType.toBadgeTone(): AdminBadgeTone = when (this) {
+    AdminReportType.POST -> AdminBadgeTone.NEUTRAL_INFO
+    AdminReportType.COMMENT -> AdminBadgeTone.PENDING_WARNING
+    AdminReportType.LOCATION -> AdminBadgeTone.APPROVED_SUCCESS
+    AdminReportType.ACCOUNT -> AdminBadgeTone.REJECTED_DANGER
 }
 
 data class AdminReportItem(
@@ -129,6 +146,7 @@ data class AdminReportItem(
     val postDocumentId: String? = null,
     val reportedUserId: String = "",
     val createdAtMillis: Long = 0L,
+    val imageUrls: List<String> = emptyList(),
 )
 
 data class AdminReportFilterState(
@@ -207,6 +225,43 @@ val SampleAdminReports = listOf(
     ),
 )
 
+internal fun isSpecificReportTypeFilterActive(filterState: AdminReportFilterState): Boolean =
+    filterState.selectedTypes.isNotEmpty() &&
+        filterState.selectedTypes.size < AdminReportType.entries.size
+
+internal fun countActiveReportFilterCriteria(
+    filterState: AdminReportFilterState,
+    availableCategories: Collection<String> = DefaultAdminReportCategories,
+): Int {
+    var count = 0
+    if (isSpecificReportTypeFilterActive(filterState) || filterState.selectedTypes.isEmpty()) {
+        count += 1
+    }
+    val hasCategoryFilter = availableCategories.isNotEmpty() &&
+        !availableCategories.all { it in filterState.selectedCategories }
+    if (hasCategoryFilter) {
+        count += 1
+    }
+    if (filterState.onlyLastHour) {
+        count += 1
+    }
+    return count
+}
+
+internal fun removeSpecificReportTypeFilter(
+    filterState: AdminReportFilterState,
+    typeToRemove: AdminReportType,
+): AdminReportFilterState {
+    val remaining = filterState.selectedTypes - typeToRemove
+    return filterState.copy(
+        selectedTypes = if (remaining.isEmpty()) {
+            AdminReportType.entries.toSet()
+        } else {
+            remaining
+        },
+    )
+}
+
 internal fun filterAdminReports(
     reports: List<AdminReportItem>,
     query: String,
@@ -233,9 +288,6 @@ internal fun filterAdminReports(
         matchesType && matchesCategory && matchesTime && matchesQuery
     }
 }
-
-private val ReportChipLightBg = Color(0xFFE6E8EC)
-private val ReportDividerColor = Color(0xFF10243C)
 
 /**
  * Halaman Dashboard Report khusus Admin (`admin-dashboardreport`).
@@ -423,13 +475,12 @@ fun AdminDashboardReportScreen(
         )
 
         actionError?.let { msg ->
-            AlertDialog(
-                onDismissRequest = { actionError = null },
-                title = { Text(reportStrings.actionErrorDialogTitle) },
-                text = { Text(msg) },
-                confirmButton = {
-                    TextButton(onClick = { actionError = null }) { Text(strings.common.gotIt) }
-                },
+            AdminSuiteDarkAlertDialog(
+                title = reportStrings.actionErrorDialogTitle,
+                message = msg,
+                confirmLabel = strings.common.gotIt,
+                onConfirm = { actionError = null },
+                onDismiss = { actionError = null },
             )
         }
         return
@@ -452,20 +503,26 @@ fun AdminDashboardReportScreen(
     }
 
     val allCategoriesSelected = availableCategories.all { it in filterState.selectedCategories }
+    val isSpecificTypeFilter = isSpecificReportTypeFilterActive(filterState)
+    val activeFilterCount = countActiveReportFilterCriteria(
+        filterState = filterState,
+        availableCategories = availableCategories,
+    )
     val categoryChipLabel = when {
         allCategoriesSelected -> reportStrings.allCategoriesLabel
         filterState.selectedCategories.size == 1 ->
             reportStrings.localizeReportCategory(filterState.selectedCategories.first())
+
         else -> reportStrings.formatSelectedCategoriesCount(filterState.selectedCategories.size)
     }
 
-    val toggleType: (AdminReportType) -> Unit = { type ->
-        val nextTypes = if (type in filterState.selectedTypes) {
-            filterState.selectedTypes - type
-        } else {
-            filterState.selectedTypes + type
-        }
-        filterState = filterState.copy(selectedTypes = nextTypes)
+    val resetAllFilters: () -> Unit = {
+        searchQuery = ""
+        filterState = AdminReportFilterState(
+            selectedTypes = AdminReportType.entries.toSet(),
+            selectedCategories = availableCategories.toSet(),
+            onlyLastHour = false,
+        )
     }
 
     Scaffold(
@@ -489,317 +546,278 @@ fun AdminDashboardReportScreen(
                     onBackClick = onBack,
                     containerColor = HomeNavy,
                     showDivider = true,
+                    actions = {
+                        if (activeReports.isNotEmpty()) {
+                            AdminSuiteBadgePill(
+                                text = if (activeReports.size > 99) "99+" else activeReports.size.toString(),
+                                tone = AdminBadgeTone.PENDING_WARNING,
+                            )
+                        }
+                    },
                 )
 
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
+                        .fillMaxWidth(),
                 ) {
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(14.dp))
 
-                    KuyPostSearchBar(
-                query = searchQuery,
-                onQueryChange = { searchQuery = it },
-                onSearch = { focusManager.clearFocus() },
-                placeholder = reportStrings.searchReportsPlaceholder,
-            )
-
-            Spacer(Modifier.height(14.dp))
-
-            // Baris chip filter (Filter | Post x | Comment x | Semua Kategori | dst.)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FilterPillChip(
-                    label = reportStrings.filterChipLabel,
-                    onClick = { showFilterSheet = true },
-                )
-
-                ToggleFilterChip(
-                    label = AdminReportType.POST.localizedLabel(strings),
-                    selected = AdminReportType.POST in filterState.selectedTypes,
-                    onClick = { toggleType(AdminReportType.POST) },
-                )
-
-                ToggleFilterChip(
-                    label = AdminReportType.COMMENT.localizedLabel(strings),
-                    selected = AdminReportType.COMMENT in filterState.selectedTypes,
-                    onClick = { toggleType(AdminReportType.COMMENT) },
-                )
-
-                Box {
-                    CategoryFilterChip(
-                        label = categoryChipLabel,
-                        onClick = { categoryMenuExpanded = true },
+                    AdminSuiteSearchBar(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        onSearch = { focusManager.clearFocus() },
+                        placeholder = reportStrings.searchReportsPlaceholder,
+                        modifier = Modifier.padding(horizontal = 16.dp),
                     )
-                    DropdownMenu(
-                        expanded = categoryMenuExpanded,
-                        onDismissRequest = { categoryMenuExpanded = false },
-                        containerColor = HomeBlue,
+
+                    Spacer(Modifier.height(12.dp))
+
+                    // Baris kontrol filter full-bleed (Opsi A):
+                    // Filter (+ badge count jika aktif), All Categories dropdown, toggle cepat 1 jam terakhir,
+                    // serta chip tipe removable HANYA saat user menyaring tipe secara spesifik.
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = reportStrings.allCategoriesLabel,
-                                    color = if (allCategoriesSelected) HomeOrange else HomeText,
-                                    fontFamily = Poppins,
-                                    fontWeight = if (allCategoriesSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                    fontSize = 13.sp,
+                        item(key = "filter_button") {
+                            AdminSuiteFilterChip(
+                                label = reportStrings.filterChipLabel,
+                                selected = activeFilterCount > 0,
+                                count = activeFilterCount.takeIf { it > 0 },
+                                leadingIcon = Icons.Rounded.FilterList,
+                                onClick = { showFilterSheet = true },
+                            )
+                        }
+
+                        item(key = "category_dropdown") {
+                            Box {
+                                AdminSuiteFilterChip(
+                                    label = categoryChipLabel,
+                                    selected = !allCategoriesSelected,
+                                    trailingIcon = Icons.Rounded.KeyboardArrowDown,
+                                    onClick = { categoryMenuExpanded = true },
                                 )
-                            },
-                            onClick = {
-                                filterState = filterState.copy(
-                                    selectedCategories = availableCategories.toSet(),
-                                )
-                                categoryMenuExpanded = false
-                            },
-                        )
-                        availableCategories.forEach { category ->
-                            val isOnlyThis = !allCategoriesSelected &&
-                                filterState.selectedCategories.size == 1 &&
-                                category in filterState.selectedCategories
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = reportStrings.localizeReportCategory(category),
-                                        color = if (isOnlyThis) HomeOrange else HomeText,
-                                        fontFamily = Poppins,
-                                        fontWeight = if (isOnlyThis) FontWeight.SemiBold else FontWeight.Normal,
-                                        fontSize = 13.sp,
+                                DropdownMenu(
+                                    expanded = categoryMenuExpanded,
+                                    onDismissRequest = { categoryMenuExpanded = false },
+                                    containerColor = AdminDialogSurface,
+                                    border = BorderStroke(1.dp, AdminSubtleBorder),
+                                    shape = RoundedCornerShape(14.dp),
+                                ) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = reportStrings.allCategoriesLabel,
+                                                color = if (allCategoriesSelected) HomeOrange else HomeText,
+                                                fontFamily = Poppins,
+                                                fontWeight = if (allCategoriesSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                                fontSize = 13.sp,
+                                            )
+                                        },
+                                        onClick = {
+                                            filterState = filterState.copy(
+                                                selectedCategories = availableCategories.toSet(),
+                                            )
+                                            categoryMenuExpanded = false
+                                        },
                                     )
-                                },
+                                    availableCategories.forEach { category ->
+                                        val isOnlyThis = !allCategoriesSelected &&
+                                            filterState.selectedCategories.size == 1 &&
+                                            category in filterState.selectedCategories
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = reportStrings.localizeReportCategory(category),
+                                                    color = if (isOnlyThis) HomeOrange else HomeText,
+                                                    fontFamily = Poppins,
+                                                    fontWeight = if (isOnlyThis) FontWeight.SemiBold else FontWeight.Normal,
+                                                    fontSize = 13.sp,
+                                                )
+                                            },
+                                            onClick = {
+                                                filterState = filterState.copy(
+                                                    selectedCategories = setOf(category),
+                                                )
+                                                categoryMenuExpanded = false
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        item(key = "last_hour_toggle") {
+                            AdminSuiteFilterChip(
+                                label = reportStrings.lastHourLabel,
+                                selected = filterState.onlyLastHour,
                                 onClick = {
-                                    filterState = filterState.copy(
-                                        selectedCategories = setOf(category),
-                                    )
-                                    categoryMenuExpanded = false
+                                    filterState = filterState.copy(onlyLastHour = !filterState.onlyLastHour)
                                 },
                             )
                         }
-                    }
-                }
 
-                ToggleFilterChip(
-                    label = AdminReportType.LOCATION.localizedLabel(strings),
-                    selected = AdminReportType.LOCATION in filterState.selectedTypes,
-                    onClick = { toggleType(AdminReportType.LOCATION) },
-                )
-
-                ToggleFilterChip(
-                    label = AdminReportType.ACCOUNT.localizedLabel(strings),
-                    selected = AdminReportType.ACCOUNT in filterState.selectedTypes,
-                    onClick = { toggleType(AdminReportType.ACCOUNT) },
-                )
-
-                if (filterState.onlyLastHour) {
-                    ToggleFilterChip(
-                        label = reportStrings.lastHourLabel,
-                        selected = true,
-                        onClick = { filterState = filterState.copy(onlyLastHour = false) },
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(18.dp))
-
-            when {
-                loadingReports -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(color = HomeOrange)
-                    }
-                }
-                loadError != null -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                        ) {
-                            Text(
-                                text = reportStrings.loadReportsErrorTitle,
-                                color = HomeText,
-                                fontFamily = Poppins,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 15.sp,
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = loadError.orEmpty(),
-                                color = HomeText.copy(alpha = 0.75f),
-                                fontFamily = Poppins,
-                                fontSize = 12.sp,
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            Button(
-                                onClick = { retryCount++ },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = HomeOrange,
-                                    contentColor = Color.White,
-                                ),
-                            ) {
-                                Text(
-                                    text = strings.common.retry,
-                                    fontFamily = Poppins,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.sp,
+                        if (isSpecificTypeFilter) {
+                            val activeTypes = AdminReportType.entries.filter { it in filterState.selectedTypes }
+                            items(
+                                items = activeTypes,
+                                key = { type -> "type_${type.name}" },
+                            ) { type ->
+                                val typeLabel = type.localizedLabel(strings)
+                                AdminSuiteFilterChip(
+                                    label = typeLabel,
+                                    selected = true,
+                                    trailingIcon = Icons.Rounded.Close,
+                                    trailingContentDescription = reportStrings.formatRemoveFilterDesc(typeLabel),
+                                    onClick = {
+                                        filterState = removeSpecificReportTypeFilter(filterState, type)
+                                    },
                                 )
                             }
                         }
                     }
-                }
-                filteredReports.isEmpty() -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = if (activeReports.isEmpty()) {
-                                    reportStrings.emptyReportsTitle
-                                } else {
+
+                    Spacer(Modifier.height(14.dp))
+
+                    when {
+                        loadingReports -> {
+                            AdminSuiteLoadingState(
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+
+                        loadError != null -> {
+                            AdminSuiteErrorState(
+                                title = reportStrings.loadReportsErrorTitle,
+                                message = loadError.orEmpty(),
+                                onRetry = { retryCount++ },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+
+                        filteredReports.isEmpty() -> {
+                            val isFilteredEmpty = activeReports.isNotEmpty()
+                            AdminSuiteEmptyState(
+                                icon = Icons.Rounded.Flag,
+                                title = if (isFilteredEmpty) {
                                     reportStrings.emptyFilteredReportsTitle
-                                },
-                                color = HomeText,
-                                fontFamily = Poppins,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 15.sp,
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = if (activeReports.isEmpty()) {
-                                    reportStrings.emptyReportsBody
                                 } else {
+                                    reportStrings.emptyReportsTitle
+                                },
+                                body = if (isFilteredEmpty) {
                                     reportStrings.emptyFilteredReportsBody
+                                } else {
+                                    reportStrings.emptyReportsBody
                                 },
-                                color = HomeText.copy(alpha = 0.7f),
-                                fontFamily = Poppins,
-                                fontSize = 12.sp,
+                                actionLabel = if (isFilteredEmpty) {
+                                    strings.businessClaimModeration.historyResetFilterButton
+                                } else {
+                                    null
+                                },
+                                onAction = if (isFilteredEmpty) resetAllFilters else null,
+                                modifier = Modifier.weight(1f),
                             )
+                        }
+
+                        else -> {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+                            ) {
+                                items(filteredReports, key = { it.id }) { report ->
+                                    AdminReportCard(
+                                        report = report,
+                                        onClick = {
+                                            if (onReportClick != null) {
+                                                onReportClick(report)
+                                            } else {
+                                                selectedReportId = report.id
+                                            }
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
-                else -> {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                        contentPadding = PaddingValues(bottom = 24.dp),
-                    ) {
-                        items(filteredReports, key = { it.id }) { report ->
-                            AdminReportCard(
-                                report = report,
-                                onClick = {
-                                    if (onReportClick != null) {
-                                        onReportClick(report)
-                                    } else {
-                                        selectedReportId = report.id
-                                    }
-                                },
-                            )
-                        }
+            }
+
+            // In-screen Filter Bottom Sheet Overlay (bekerja mulus di Interactive Preview & Device)
+            if (showFilterSheet) {
+                BackHandler { showFilterSheet = false }
+            }
+
+            AnimatedVisibility(
+                visible = showFilterSheet,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.58f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { showFilterSheet = false },
+                        ),
+                )
+            }
+
+            AnimatedVisibility(
+                visible = showFilterSheet,
+                enter = slideInVertically(initialOffsetY = { it }),
+                exit = slideOutVertically(targetOffsetY = { it }),
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.85f),
+                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                    color = AdminDialogSurface,
+                    border = BorderStroke(1.dp, AdminSubtleBorder),
+                    shadowElevation = 16.dp,
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        FilterSheetDragHandle()
+                        AdminReportFilterSheetContent(
+                            initialFilter = filterState,
+                            categories = availableCategories,
+                            onApply = { applied ->
+                                filterState = applied
+                                showFilterSheet = false
+                            },
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
                     }
                 }
-                }
             }
-        }
 
-        // In-screen Filter Bottom Sheet Overlay (bekerja mulus di Interactive Preview & Device)
-        if (showFilterSheet) {
-            BackHandler { showFilterSheet = false }
-        }
-
-        AnimatedVisibility(
-            visible = showFilterSheet,
-            enter = fadeIn(),
-            exit = fadeOut(),
-        ) {
-            Box(
+            // Banner status singkat setelah tindakan (Abaikan / Hapus / Peringatan)
+            AnimatedVisibility(
+                visible = feedbackMessage != null,
+                enter = fadeIn() + slideInVertically(initialOffsetY = { it }),
+                exit = fadeOut() + slideOutVertically(targetOffsetY = { it }),
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = { showFilterSheet = false },
-                    ),
-            )
-        }
-
-        AnimatedVisibility(
-            visible = showFilterSheet,
-            enter = slideInVertically(initialOffsetY = { it }),
-            exit = slideOutVertically(targetOffsetY = { it }),
-            modifier = Modifier.align(Alignment.BottomCenter),
-        ) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(0.85f),
-                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                color = HomeNavy,
-                shadowElevation = 16.dp,
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
             ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    FilterSheetDragHandle()
-                    AdminReportFilterSheetContent(
-                        initialFilter = filterState,
-                        categories = availableCategories,
-                        onApply = { applied ->
-                            filterState = applied
-                            showFilterSheet = false
-                        },
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                }
-            }
-        }
-
-        // Banner status singkat setelah tindakan (Abaikan / Hapus / Peringatan)
-        AnimatedVisibility(
-            visible = feedbackMessage != null,
-            enter = fadeIn() + slideInVertically(initialOffsetY = { it }),
-            exit = fadeOut() + slideOutVertically(targetOffsetY = { it }),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-        ) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = HomeBlue,
-                border = BorderStroke(1.dp, HomeOrange),
-                shadowElevation = 8.dp,
-            ) {
-                Text(
-                    text = feedbackMessage.orEmpty(),
-                    color = Color.White,
-                    fontFamily = Poppins,
-                    fontSize = 12.5.sp,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                AdminSuiteFeedbackBanner(
+                    message = feedbackMessage.orEmpty(),
+                    tone = AdminBadgeTone.APPROVED_SUCCESS,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
     }
-}
 }
 
 @Composable
@@ -807,21 +825,21 @@ private fun FilterSheetDragHandle() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 14.dp, bottom = 10.dp),
+            .padding(top = 12.dp, bottom = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             modifier = Modifier
-                .width(120.dp)
-                .height(10.dp)
+                .width(36.dp)
+                .height(4.dp)
                 .clip(RoundedCornerShape(50))
-                .background(HomeBlue),
+                .background(Color.White.copy(alpha = 0.24f)),
         )
     }
 }
 
 /**
- * Konten pop-up filter laporan (Jenis Laporan, Kategori Laporan, Waktu Laporan, dan Apply Filter).
+ * Konten pop-up filter laporan (Jenis Laporan, Kategori Laporan, Waktu Laporan, dan Terapkan Filter).
  */
 @Composable
 internal fun AdminReportFilterSheetContent(
@@ -844,7 +862,7 @@ internal fun AdminReportFilterSheetContent(
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
-            .padding(horizontal = 28.dp, vertical = 6.dp),
+            .padding(horizontal = 22.dp, vertical = 8.dp),
     ) {
         // Bagian 1: Jenis Laporan
         FilterSectionHeader(title = reportStrings.filterSectionTypeTitle)
@@ -903,41 +921,34 @@ internal fun AdminReportFilterSheetContent(
             onToggle = { draftOnlyLastHour = !draftOnlyLastHour },
         )
 
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(20.dp))
 
-        // Tombol Apply Filter
-        Box(
+        Button(
+            onClick = {
+                onApply(
+                    AdminReportFilterState(
+                        selectedTypes = draftTypes,
+                        selectedCategories = draftCategories,
+                        onlyLastHour = draftOnlyLastHour,
+                    ),
+                )
+            },
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = HomeOrange,
+                contentColor = Color.White,
+            ),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 14.dp),
-            contentAlignment = Alignment.Center,
+                .padding(bottom = 14.dp)
+                .height(46.dp),
         ) {
-            Button(
-                onClick = {
-                    onApply(
-                        AdminReportFilterState(
-                            selectedTypes = draftTypes,
-                            selectedCategories = draftCategories,
-                            onlyLastHour = draftOnlyLastHour,
-                        ),
-                    )
-                },
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = HomeOrange,
-                    contentColor = Color.White,
-                ),
-                modifier = Modifier
-                    .widthIn(min = 190.dp)
-                    .height(48.dp),
-            ) {
-                Text(
-                    text = reportStrings.applyFilterButton,
-                    fontFamily = Poppins,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp,
-                )
-            }
+            Text(
+                text = reportStrings.applyFilterButton,
+                fontFamily = Poppins,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 15.sp,
+            )
         }
     }
 }
@@ -947,16 +958,13 @@ private fun FilterSectionHeader(title: String) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = title,
-            color = HomeText,
+            color = Color.White,
             fontFamily = Poppins,
-            fontWeight = FontWeight.Normal,
-            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 14.sp,
         )
-        Spacer(Modifier.height(4.dp))
-        HorizontalDivider(
-            thickness = 1.2.dp,
-            color = HomeOrange,
-        )
+        Spacer(Modifier.height(6.dp))
+        AdminSuiteSectionDivider()
         Spacer(Modifier.height(6.dp))
     }
 }
@@ -970,20 +978,20 @@ private fun FilterCheckboxRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(10.dp))
             .clickable(role = Role.Checkbox, onClick = onToggle)
-            .padding(horizontal = 8.dp, vertical = 5.dp),
+            .padding(horizontal = 6.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val boxShape = RoundedCornerShape(3.dp)
+        val boxShape = RoundedCornerShape(5.dp)
         Box(
             modifier = Modifier
-                .size(18.dp)
+                .size(19.dp)
                 .clip(boxShape)
                 .background(if (checked) HomeOrange else Color.Transparent)
                 .border(
-                    width = 1.6.dp,
-                    color = if (checked) HomeOrange else Color.White,
+                    width = 1.4.dp,
+                    color = if (checked) HomeOrange else AdminMutedText.copy(alpha = 0.7f),
                     shape = boxShape,
                 ),
             contentAlignment = Alignment.Center,
@@ -1000,109 +1008,11 @@ private fun FilterCheckboxRow(
         Spacer(Modifier.width(12.dp))
         Text(
             text = label,
-            color = HomeText.copy(alpha = 0.9f),
+            color = if (checked) Color.White else HomeText.copy(alpha = 0.85f),
             fontFamily = Poppins,
-            fontWeight = FontWeight.Normal,
+            fontWeight = if (checked) FontWeight.Medium else FontWeight.Normal,
             fontSize = 13.sp,
         )
-    }
-}
-
-@Composable
-private fun FilterPillChip(
-    label: String,
-    onClick: () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        color = KuyBlue,
-        border = BorderStroke(1.2.dp, ReportChipLightBg),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Default.FilterAlt,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(16.dp),
-            )
-            Text(
-                text = label,
-                color = Color.White,
-                fontFamily = Poppins,
-                fontWeight = FontWeight.Medium,
-                fontSize = 12.sp,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ToggleFilterChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val reportStrings = LocalAppStrings.current.adminReport
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        color = if (selected) ReportChipLightBg else HomeBlue,
-        border = BorderStroke(1.2.dp, if (selected) KuyBlue else KuyBlue.copy(alpha = 0.7f)),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Text(
-                text = label,
-                color = if (selected) KuyBlue else HomeText,
-                fontFamily = Poppins,
-                fontWeight = FontWeight.Medium,
-                fontSize = 12.sp,
-            )
-            if (selected) {
-                Icon(
-                    imageVector = Icons.Outlined.Cancel,
-                    contentDescription = reportStrings.formatRemoveFilterDesc(label),
-                    tint = KuyBlue,
-                    modifier = Modifier.size(15.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CategoryFilterChip(
-    label: String,
-    onClick: () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        color = ReportChipLightBg,
-        border = BorderStroke(1.2.dp, KuyBlue),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = label,
-                color = KuyBlue,
-                fontFamily = Poppins,
-                fontWeight = FontWeight.Medium,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
     }
 }
 
@@ -1111,7 +1021,8 @@ private fun AdminReportCard(
     report: AdminReportItem,
     onClick: () -> Unit,
 ) {
-    val reportStrings = LocalAppStrings.current.adminReport
+    val strings = LocalAppStrings.current
+    val reportStrings = strings.adminReport
     val language = LocalAppLanguage.current
     val localizedCategory = reportStrings.localizeReportCategory(report.reportCategory)
     val displayDate = if (report.createdAtMillis > 0L) {
@@ -1119,86 +1030,94 @@ private fun AdminReportCard(
     } else {
         report.reportDate
     }
-    val cardShape = RoundedCornerShape(20.dp)
-    Surface(
-        shape = cardShape,
-        color = HomeBlue,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(cardShape)
-            .clickable(role = Role.Button, onClick = onClick),
+
+    AdminSuiteListItemContainer(
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ReportThumbnail(
-                thumbnailUrl = report.thumbnailUrl,
+                thumbnailUrl = report.thumbnailUrl ?: report.imageUrls.firstOrNull(),
                 type = report.type,
             )
 
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(12.dp))
 
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "@${report.reportedUsername}",
-                    color = Color.White,
-                    fontFamily = Poppins,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = reportStrings.formatReportedBy(report.reporterUsername),
-                    color = HomeText.copy(alpha = 0.8f),
-                    fontFamily = Poppins,
-                    fontWeight = FontWeight.Normal,
-                    fontSize = 11.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-
-                HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 6.dp),
-                    thickness = 1.dp,
-                    color = ReportDividerColor,
-                )
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = reportStrings.formatCardReportCategory(localizedCategory),
-                            color = HomeText.copy(alpha = 0.88f),
-                            fontFamily = Poppins,
-                            fontSize = 11.5.sp,
-                            lineHeight = 15.sp,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = reportStrings.formatCardReportDate(displayDate),
-                            color = HomeText.copy(alpha = 0.88f),
-                            fontFamily = Poppins,
-                            fontSize = 11.5.sp,
-                            lineHeight = 15.sp,
-                        )
-                    }
-
-                    Spacer(Modifier.width(8.dp))
-
-                    Icon(
-                        imageVector = Icons.Default.PlayArrow,
+                    Text(
+                        text = "@${report.reportedUsername}",
+                        color = Color.White,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    AdminSuiteBadgePill(
+                        text = report.type.localizedLabel(strings),
+                        tone = report.type.toBadgeTone(),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    AdminSuiteChevron(
                         contentDescription = reportStrings.viewReportDetailDesc,
-                        tint = HomeOrange,
-                        modifier = Modifier.size(22.dp),
                     )
                 }
+
+                Spacer(Modifier.height(2.dp))
+
+                Text(
+                    text = reportStrings.formatReportedBy(report.reporterUsername),
+                    color = AdminMutedText,
+                    fontFamily = Poppins,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
+        }
+
+        AdminSuiteSectionDivider(modifier = Modifier.padding(vertical = 10.dp))
+
+        Text(
+            text = reportStrings.formatCardReportCategory(localizedCategory),
+            color = HomeText.copy(alpha = 0.9f),
+            fontFamily = Poppins,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+
+        Spacer(Modifier.height(4.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Schedule,
+                contentDescription = null,
+                tint = AdminMutedText,
+                modifier = Modifier.size(13.dp),
+            )
+            Text(
+                text = reportStrings.formatCardReportDate(displayDate),
+                color = AdminMutedText,
+                fontFamily = Poppins,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -1209,13 +1128,13 @@ private fun ReportThumbnail(
     type: AdminReportType,
 ) {
     val reportStrings = LocalAppStrings.current.adminReport
-    val thumbShape = RoundedCornerShape(14.dp)
+    val thumbShape = RoundedCornerShape(12.dp)
     Box(
         modifier = Modifier
-            .size(66.dp)
+            .size(56.dp)
             .clip(thumbShape)
             .background(HomeNavy)
-            .border(1.dp, HomeOrange.copy(alpha = 0.7f), thumbShape),
+            .border(0.8.dp, AdminSubtleBorder, thumbShape),
         contentAlignment = Alignment.Center,
     ) {
         if (!thumbnailUrl.isNullOrBlank()) {
@@ -1246,28 +1165,33 @@ internal fun ReportThumbnailFallback(type: AdminReportType) {
         imageVector = icon,
         contentDescription = null,
         tint = HomeOrange,
-        modifier = Modifier.size(30.dp),
+        modifier = Modifier.size(26.dp),
     )
 }
 
-@Preview(name = "Admin Dashboard Report (ID)", showBackground = true, showSystemUi = true)
+@Preview(
+    name = "Admin Dashboard Report (ID)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
 @Composable
 private fun AdminDashboardReportPreview() {
     OlahragaKuyTheme(language = AppLanguage.ID) {
-        var showDashboard by remember { mutableStateOf(true) }
-        if (showDashboard) {
-            AdminDashboardReportScreen(
-                onBack = { showDashboard = false },
-            )
-        } else {
-            AdminProfileScreen(
-                onOpenDashboardReport = { showDashboard = true },
-            )
-        }
+        AdminDashboardReportScreen(
+            onBack = {},
+        )
     }
 }
 
-@Preview(name = "Admin Report Dashboard (EN)", showBackground = true, showSystemUi = true)
+@Preview(
+    name = "Admin Report Dashboard (EN)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
 @Composable
 private fun AdminDashboardReportEnPreview() {
     OlahragaKuyTheme(language = AppLanguage.EN) {
@@ -1277,20 +1201,44 @@ private fun AdminDashboardReportEnPreview() {
     }
 }
 
-@Preview(name = "Filter Pop-up (ID)", showBackground = true)
+@Preview(
+    name = "Admin Dashboard Report - Kosong (ID)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
+@Composable
+private fun AdminDashboardReportEmptyPreview() {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        AdminDashboardReportScreen(
+            onBack = {},
+            reports = emptyList(),
+        )
+    }
+}
+
+@Preview(
+    name = "Filter Pop-up (ID)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 640,
+)
 @Composable
 private fun AdminReportFilterSheetPreview() {
     OlahragaKuyTheme(language = AppLanguage.ID) {
         Surface(
-            color = HomeNavy,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            color = AdminDialogSurface,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            border = BorderStroke(1.dp, AdminSubtleBorder),
         ) {
             Column {
                 FilterSheetDragHandle()
                 AdminReportFilterSheetContent(
                     initialFilter = AdminReportFilterState(
-                        selectedTypes = emptySet(),
-                        selectedCategories = emptySet(),
+                        selectedTypes = setOf(AdminReportType.POST, AdminReportType.COMMENT),
+                        selectedCategories = DefaultAdminReportCategories.toSet(),
                         onlyLastHour = false,
                     ),
                     categories = DefaultAdminReportCategories,
@@ -1301,13 +1249,20 @@ private fun AdminReportFilterSheetPreview() {
     }
 }
 
-@Preview(name = "Filter Pop-up (EN)", showBackground = true)
+@Preview(
+    name = "Filter Pop-up (EN)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 640,
+)
 @Composable
 private fun AdminReportFilterSheetEnPreview() {
     OlahragaKuyTheme(language = AppLanguage.EN) {
         Surface(
-            color = HomeNavy,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            color = AdminDialogSurface,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            border = BorderStroke(1.dp, AdminSubtleBorder),
         ) {
             Column {
                 FilterSheetDragHandle()

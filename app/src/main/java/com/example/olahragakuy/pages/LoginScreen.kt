@@ -1,6 +1,7 @@
 package com.example.olahragakuy.pages
 
 import android.util.Patterns
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -96,6 +98,7 @@ fun LoginScreen(
     var resetEmailError by remember { mutableStateOf<String?>(null) }
 
     val context = LocalContext.current
+    val isPreview = LocalInspectionMode.current
     val strings = LocalAppStrings.current
     val coroutineScope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
@@ -194,7 +197,7 @@ fun LoginScreen(
     }
 
     val submitGoogleSignIn: () -> Unit = {
-        if (!busy) {
+        if (!busy && !isPreview) {
             focus.clearFocus()
             passwordVisible = false
             attempted = false
@@ -203,17 +206,22 @@ fun LoginScreen(
             error = null
             googleLoading = true
             coroutineScope.launch {
-                val result = signInWithGoogle(context)
-                googleLoading = false
-                when (result) {
-                    is GoogleSignInResult.Success -> {
-                        loggedInRole = result.role
-                        showSuccessPopup = true
+                try {
+                    when (val result = signInWithGoogle(context)) {
+                        is GoogleSignInResult.Success -> {
+                            loggedInRole = result.role
+                            showSuccessPopup = true
+                        }
+                        GoogleSignInResult.Cancelled -> Unit
+                        is GoogleSignInResult.Error -> {
+                            error = result.message
+                            if (result.message.isNotBlank()) {
+                                Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
+                            }
+                        }
                     }
-                    GoogleSignInResult.Cancelled -> Unit
-                    is GoogleSignInResult.Error -> {
-                        error = result.message
-                    }
+                } finally {
+                    googleLoading = false
                 }
             }
         }

@@ -253,6 +253,10 @@ internal fun parseAdminReportItem(
         ?: reportStrings.noAdditionalDescriptionFallback
     val contentPreview = (data["contentPreview"] as? String)?.trim().orEmpty()
     val thumbnailUrl = (data["thumbnailUrl"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+    val imageUrls = resolveNormalizedImageUrls(
+        rawImageUrls = data["imageUrls"],
+        fallbackThumbnailUrl = thumbnailUrl.orEmpty(),
+    )
     val postDocumentId = (data["postDocumentId"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
     val postTime = (data["postTime"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: "-"
     val likesCount = (data["likesCount"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0
@@ -277,7 +281,26 @@ internal fun parseAdminReportItem(
         reportDescription = reportDescription,
         postDocumentId = postDocumentId,
         createdAtMillis = createdAtMillis,
+        imageUrls = imageUrls,
     )
+}
+
+/**
+ * Menormalisasi daftar URL foto (dari `List<*>` Firestore atau list lokal):
+ * memangkas spasi, membuang string kosong/blank, mempertahankan urutan sambil deduplikasi,
+ * dan fallback aman ke [fallbackThumbnailUrl] bila daftar utama kosong.
+ */
+internal fun resolveNormalizedImageUrls(
+    rawImageUrls: Any?,
+    fallbackThumbnailUrl: String = "",
+): List<String> {
+    val normalized = (rawImageUrls as? List<*>)
+        .orEmpty()
+        .mapNotNull { entry -> (entry as? String)?.trim()?.takeIf { it.isNotEmpty() } }
+        .distinct()
+    if (normalized.isNotEmpty()) return normalized
+    val cleanFallback = fallbackThumbnailUrl.trim()
+    return if (cleanFallback.isNotEmpty()) listOf(cleanFallback) else emptyList()
 }
 
 internal fun parseAdminActionHistoryItem(
@@ -315,17 +338,25 @@ internal fun parseAdminActionHistoryItem(
         ?.mapNotNull { (k, v) -> (k as? String)?.let { key -> key to v } }
         ?.toMap()
 
-    val backupThumbnail = deletedPostBackup?.let { backup ->
-        parsePostImageUrlsFromRaw(
-            rawImageUrl = backup["imageUrl"],
+    val backupImages = deletedPostBackup?.let { backup ->
+        resolveNormalizedImageUrls(
             rawImageUrls = backup["imageUrls"],
-        ).firstOrNull()
-    }
-    val resolvedReport = if (report.thumbnailUrl == null && !backupThumbnail.isNullOrBlank()) {
-        report.copy(thumbnailUrl = backupThumbnail)
+            fallbackThumbnailUrl = (backup["imageUrl"] as? String).orEmpty(),
+        )
+    }.orEmpty()
+    val mergedImageUrls = if (backupImages.isNotEmpty()) {
+        backupImages
     } else {
-        report
+        resolveNormalizedImageUrls(
+            rawImageUrls = report.imageUrls,
+            fallbackThumbnailUrl = report.thumbnailUrl.orEmpty(),
+        )
     }
+    val resolvedThumbnail = report.thumbnailUrl ?: mergedImageUrls.firstOrNull()
+    val resolvedReport = report.copy(
+        thumbnailUrl = resolvedThumbnail,
+        imageUrls = mergedImageUrls,
+    )
 
     return AdminActionHistoryItem(
         id = id,
@@ -1307,5 +1338,45 @@ private fun resolveUserIdByUsername(
         }
         .addOnFailureListener { e ->
             onError(mapAdminFirestoreError(e, reportStrings.errFindTargetUser, language))
+        }
+}
+
+/**
+ * Membaca daftar foto (`imageUrls` / `imageUrl`) secara read-only dari `posts/{postDocumentId}`
+ * sekali (`get()`) untuk keperluan pratinjau multi-foto di layar detail admin.
+ * Jika dokumen sudah dihapus, offline, atau tidak memiliki `imageUrls`, otomatis fallback aman
+ * ke [fallbackThumbnailUrl]. Tidak mengubah skema maupun dokumen Firestore.
+ */
+internal fun fetchReportedPostImageUrls(
+    postDocumentId: String?,
+    fallbackThumbnailUrl: String = "",
+    onResult: (List<String>) -> Unit,
+    db: FirebaseFirestore = FirebaseFirestore.getInstance(),
+) {
+    val fallback = resolveNormalizedImageUrls(
+        rawImageUrls = null,
+        fallbackThumbnailUrl = fallbackThumbnailUrl,
+    )
+    val cleanPostId = postDocumentId?.trim().orEmpty()
+    if (cleanPostId.isEmpty()) {
+        onResult(fallback)
+        return
+    }
+    db.collection("posts")
+        .document(cleanPostId)
+        .get()
+        .addOnSuccessListener { snap ->
+            if (!snap.exists()) {
+                onResult(fallback)
+                return@addOnSuccessListener
+            }
+            val fromPost = resolveNormalizedImageUrls(
+                rawImageUrls = snap.get("imageUrls"),
+                fallbackThumbnailUrl = snap.getString("imageUrl").orEmpty(),
+            )
+            onResult(if (fromPost.isNotEmpty()) fromPost else fallback)
+        }
+        .addOnFailureListener {
+            onResult(fallback)
         }
 }

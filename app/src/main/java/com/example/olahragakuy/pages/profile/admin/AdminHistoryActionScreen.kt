@@ -6,11 +6,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,25 +17,19 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -57,14 +48,28 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
-import com.example.olahragakuy.ui.components.KuyPostSearchBar
+import com.example.olahragakuy.ui.components.AdminBadgeTone
+import com.example.olahragakuy.ui.components.AdminDangerContent
+import com.example.olahragakuy.ui.components.AdminMutedText
+import com.example.olahragakuy.ui.components.AdminSubtleBorder
+import com.example.olahragakuy.ui.components.AdminSuiteBadgePill
+import com.example.olahragakuy.ui.components.AdminSuiteChevron
+import com.example.olahragakuy.ui.components.AdminSuiteDarkAlertDialog
+import com.example.olahragakuy.ui.components.AdminSuiteEmptyState
+import com.example.olahragakuy.ui.components.AdminSuiteErrorState
+import com.example.olahragakuy.ui.components.AdminSuiteFeedbackBanner
+import com.example.olahragakuy.ui.components.AdminSuiteFilterChip
+import com.example.olahragakuy.ui.components.AdminSuiteListItemContainer
+import com.example.olahragakuy.ui.components.AdminSuiteLoadingState
+import com.example.olahragakuy.ui.components.AdminSuiteSearchBar
+import com.example.olahragakuy.ui.components.AdminSuiteSectionDivider
+import com.example.olahragakuy.ui.components.AdminSurfaceTonal
 import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.i18n.AppLanguage
 import com.example.olahragakuy.ui.i18n.AppLanguageHolder
@@ -74,12 +79,10 @@ import com.example.olahragakuy.ui.i18n.LocalAppLanguage
 import com.example.olahragakuy.ui.i18n.LocalAppStrings
 import com.example.olahragakuy.ui.i18n.admin
 import com.example.olahragakuy.ui.i18n.adminReport
+import com.example.olahragakuy.ui.i18n.businessClaimModeration
 import com.example.olahragakuy.ui.i18n.common
-import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
-import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.HomeText
-import com.example.olahragakuy.ui.theme.KuyBlue
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 import com.example.olahragakuy.ui.theme.Poppins
 import kotlinx.coroutines.delay
@@ -98,8 +101,13 @@ private fun HistoryActionFilter.localizedLabel(strings: AppStrings): String = wh
     HistoryActionFilter.IGNORED -> strings.adminReport.historyFilterIgnored
 }
 
-private val HistoryChipLightBg = Color(0xFFE6E8EC)
-private val HistoryDividerColor = Color(0xFF10243C)
+internal fun adminHistoryActionBadgeTone(actionStatus: String): AdminBadgeTone = when (actionStatus.trim().lowercase()) {
+    REPORT_STATUS_RESOLVED_DELETED -> AdminBadgeTone.REJECTED_DANGER
+    REPORT_STATUS_RESOLVED_WARNED -> AdminBadgeTone.PENDING_WARNING
+    REPORT_STATUS_IGNORED -> AdminBadgeTone.NEUTRAL_INFO
+    "restored", "approved" -> AdminBadgeTone.APPROVED_SUCCESS
+    else -> AdminBadgeTone.NEUTRAL_INFO
+}
 
 internal fun filterAdminHistoryItems(
     items: List<AdminActionHistoryItem>,
@@ -275,13 +283,14 @@ fun AdminHistoryActionScreen(
         )
 
         actionError?.let { msg ->
-            AlertDialog(
-                onDismissRequest = { actionError = null },
-                title = { Text(reportStrings.actionErrorDialogTitle) },
-                text = { Text(msg) },
-                confirmButton = {
-                    TextButton(onClick = { actionError = null }) { Text(strings.common.gotIt) }
-                },
+            AdminSuiteDarkAlertDialog(
+                title = reportStrings.actionErrorDialogTitle,
+                message = msg,
+                confirmLabel = strings.common.gotIt,
+                onConfirm = { actionError = null },
+                onDismiss = { actionError = null },
+                icon = Icons.Rounded.ErrorOutline,
+                iconTint = AdminDangerContent,
             )
         }
         return
@@ -305,6 +314,15 @@ fun AdminHistoryActionScreen(
         HistoryActionFilter.IGNORED -> REPORT_STATUS_IGNORED
     }
 
+    val countsByFilter = remember(activeHistory) {
+        mapOf(
+            HistoryActionFilter.ALL to activeHistory.size,
+            HistoryActionFilter.DELETED to activeHistory.count { it.actionStatus == REPORT_STATUS_RESOLVED_DELETED },
+            HistoryActionFilter.WARNED to activeHistory.count { it.actionStatus == REPORT_STATUS_RESOLVED_WARNED },
+            HistoryActionFilter.IGNORED to activeHistory.count { it.actionStatus == REPORT_STATUS_IGNORED },
+        )
+    }
+
     val filteredHistory = remember(activeHistory, searchQuery, statusFilterCode, strings, language) {
         filterAdminHistoryItems(
             items = activeHistory,
@@ -314,6 +332,8 @@ fun AdminHistoryActionScreen(
             language = language,
         )
     }
+
+    val hasActiveFilter = searchQuery.isNotBlank() || selectedFilter != HistoryActionFilter.ALL
 
     Scaffold(
         modifier = modifier,
@@ -325,6 +345,14 @@ fun AdminHistoryActionScreen(
                 onBackClick = onBack,
                 containerColor = HomeNavy,
                 showDivider = true,
+                actions = {
+                    if (activeHistory.isNotEmpty()) {
+                        AdminSuiteBadgePill(
+                            text = if (activeHistory.size > 99) "99+" else activeHistory.size.toString(),
+                            tone = AdminBadgeTone.NEUTRAL_INFO,
+                        )
+                    }
+                },
             )
         },
     ) { padding ->
@@ -334,151 +362,97 @@ fun AdminHistoryActionScreen(
                 .padding(padding),
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 20.dp),
+                modifier = Modifier.fillMaxSize(),
             ) {
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(14.dp))
 
-                KuyPostSearchBar(
+                AdminSuiteSearchBar(
                     query = searchQuery,
                     onQueryChange = { searchQuery = it },
                     onSearch = { focusManager.clearFocus() },
                     placeholder = reportStrings.searchHistoryPlaceholder,
+                    modifier = Modifier.padding(horizontal = 16.dp),
                 )
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    HistoryActionFilter.entries.forEach { filter ->
-                        val selected = selectedFilter == filter
-                        Surface(
+                    items(
+                        items = HistoryActionFilter.entries,
+                        key = { it.name },
+                    ) { filter ->
+                        AdminSuiteFilterChip(
+                            label = filter.localizedLabel(strings),
+                            selected = selectedFilter == filter,
+                            count = countsByFilter[filter] ?: 0,
                             onClick = { selectedFilter = filter },
-                            shape = RoundedCornerShape(20.dp),
-                            color = if (selected) HistoryChipLightBg else HomeBlue,
-                            border = BorderStroke(
-                                width = 1.2.dp,
-                                color = if (selected) KuyBlue else KuyBlue.copy(alpha = 0.7f),
-                            ),
-                        ) {
-                            Text(
-                                text = filter.localizedLabel(strings),
-                                color = if (selected) KuyBlue else HomeText,
-                                fontFamily = Poppins,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 12.sp,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                            )
-                        }
+                        )
                     }
                 }
 
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(14.dp))
 
                 when {
                     loadingHistory -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CircularProgressIndicator(color = HomeOrange)
-                        }
+                        AdminSuiteLoadingState(
+                            modifier = Modifier.weight(1f),
+                        )
                     }
 
                     loadError != null -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                            ) {
-                                Text(
-                                    text = reportStrings.loadHistoryErrorTitle,
-                                    color = HomeText,
-                                    fontFamily = Poppins,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 15.sp,
-                                )
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    text = loadError.orEmpty(),
-                                    color = HomeText.copy(alpha = 0.75f),
-                                    fontFamily = Poppins,
-                                    fontSize = 12.sp,
-                                )
-                                Spacer(Modifier.height(12.dp))
-                                Button(
-                                    onClick = { retryCount++ },
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = HomeOrange,
-                                        contentColor = Color.White,
-                                    ),
-                                ) {
-                                    Text(
-                                        text = strings.common.retry,
-                                        fontFamily = Poppins,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 13.sp,
-                                    )
-                                }
-                            }
-                        }
+                        AdminSuiteErrorState(
+                            title = reportStrings.loadHistoryErrorTitle,
+                            message = loadError.orEmpty(),
+                            retryLabel = strings.common.retry,
+                            onRetry = { retryCount++ },
+                            modifier = Modifier.weight(1f),
+                        )
                     }
 
                     filteredHistory.isEmpty() -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = if (activeHistory.isEmpty()) {
-                                        reportStrings.emptyHistoryTitle
-                                    } else {
-                                        reportStrings.emptyFilteredHistoryTitle
-                                    },
-                                    color = HomeText,
-                                    fontFamily = Poppins,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 15.sp,
-                                )
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    text = if (activeHistory.isEmpty()) {
-                                        reportStrings.emptyHistoryBody
-                                    } else {
-                                        reportStrings.emptyFilteredHistoryBody
-                                    },
-                                    color = HomeText.copy(alpha = 0.7f),
-                                    fontFamily = Poppins,
-                                    fontSize = 12.sp,
-                                )
-                            }
-                        }
+                        val isFilteredEmpty = activeHistory.isNotEmpty() && hasActiveFilter
+                        AdminSuiteEmptyState(
+                            icon = Icons.Rounded.History,
+                            title = if (isFilteredEmpty) {
+                                reportStrings.emptyFilteredHistoryTitle
+                            } else {
+                                reportStrings.emptyHistoryTitle
+                            },
+                            body = if (isFilteredEmpty) {
+                                reportStrings.emptyFilteredHistoryBody
+                            } else {
+                                reportStrings.emptyHistoryBody
+                            },
+                            actionLabel = if (isFilteredEmpty) {
+                                strings.businessClaimModeration.historyResetFilterButton
+                            } else {
+                                null
+                            },
+                            onAction = if (isFilteredEmpty) {
+                                {
+                                    searchQuery = ""
+                                    selectedFilter = HistoryActionFilter.ALL
+                                }
+                            } else {
+                                null
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
                     }
 
                     else -> {
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
-                            contentPadding = PaddingValues(bottom = 24.dp),
+                                .weight(1f)
+                                .navigationBarsPadding(),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
                         ) {
                             items(filteredHistory, key = { it.id }) { item ->
                                 AdminHistoryActionCard(
@@ -503,22 +477,13 @@ fun AdminHistoryActionScreen(
                 exit = fadeOut() + slideOutVertically(targetOffsetY = { it }),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
             ) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = HomeBlue,
-                    border = BorderStroke(1.dp, HomeOrange),
-                    shadowElevation = 8.dp,
-                ) {
-                    Text(
-                        text = feedbackMessage.orEmpty(),
-                        color = Color.White,
-                        fontFamily = Poppins,
-                        fontSize = 12.5.sp,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    )
-                }
+                AdminSuiteFeedbackBanner(
+                    message = feedbackMessage.orEmpty(),
+                    tone = AdminBadgeTone.APPROVED_SUCCESS,
+                )
             }
         }
     }
@@ -538,25 +503,16 @@ private fun AdminHistoryActionCard(
     } else {
         item.actionDateShort
     }
-    val cardShape = RoundedCornerShape(20.dp)
-    val badgeColor = when (item.actionStatus) {
-        REPORT_STATUS_RESOLVED_DELETED -> Color(0xFFE53935)
-        REPORT_STATUS_RESOLVED_WARNED -> HomeOrange
-        else -> KuyBlue
-    }
 
-    Surface(
-        shape = cardShape,
-        color = HomeBlue,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(cardShape)
-            .clickable(role = Role.Button, onClick = onClick),
+    AdminSuiteListItemContainer(
+        onClick = onClick,
+        containerColor = AdminSurfaceTonal,
+        borderColor = AdminSubtleBorder,
+        shape = RoundedCornerShape(16.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             HistoryThumbnail(
@@ -564,7 +520,7 @@ private fun AdminHistoryActionCard(
                 type = item.report.type,
             )
 
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(12.dp))
 
             Column(modifier = Modifier.weight(1f)) {
                 Row(
@@ -576,8 +532,8 @@ private fun AdminHistoryActionCard(
                         text = "@${item.report.reportedUsername}",
                         color = Color.White,
                         fontFamily = Poppins,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
@@ -585,47 +541,36 @@ private fun AdminHistoryActionCard(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = displayDateShort,
-                        color = HomeText.copy(alpha = 0.75f),
+                        color = AdminMutedText,
                         fontFamily = Poppins,
                         fontSize = 11.sp,
+                        maxLines = 1,
                     )
                 }
 
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(6.dp))
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = badgeColor.copy(alpha = 0.22f),
-                        border = BorderStroke(1.dp, badgeColor),
-                    ) {
-                        Text(
-                            text = localizedActionLabel,
-                            color = Color.White,
-                            fontFamily = Poppins,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 10.5.sp,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                        )
-                    }
+                    AdminSuiteBadgePill(
+                        text = localizedActionLabel,
+                        tone = adminHistoryActionBadgeTone(item.actionStatus),
+                    )
                     Text(
                         text = reportStrings.formatHistoryByAdmin(item.resolvedByName),
-                        color = HomeText.copy(alpha = 0.78f),
+                        color = AdminMutedText,
                         fontFamily = Poppins,
-                        fontSize = 11.sp,
+                        fontSize = 11.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
 
-                HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 6.dp),
-                    thickness = 1.dp,
-                    color = HistoryDividerColor,
-                )
+                Spacer(Modifier.height(9.dp))
+                AdminSuiteSectionDivider()
+                Spacer(Modifier.height(8.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -637,7 +582,7 @@ private fun AdminHistoryActionCard(
                                 text = item.report.contentPreview,
                                 color = HomeText.copy(alpha = 0.9f),
                                 fontFamily = Poppins,
-                                fontSize = 11.5.sp,
+                                fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -645,9 +590,9 @@ private fun AdminHistoryActionCard(
                         }
                         Text(
                             text = reportStrings.formatReportCategoryPrefix(localizedCategory),
-                            color = HomeText.copy(alpha = 0.78f),
+                            color = AdminMutedText,
                             fontFamily = Poppins,
-                            fontSize = 11.sp,
+                            fontSize = 11.5.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -655,11 +600,8 @@ private fun AdminHistoryActionCard(
 
                     Spacer(Modifier.width(8.dp))
 
-                    Icon(
-                        imageVector = Icons.Default.PlayArrow,
+                    AdminSuiteChevron(
                         contentDescription = reportStrings.viewHistoryDetailDesc,
-                        tint = HomeOrange,
-                        modifier = Modifier.size(22.dp),
                     )
                 }
             }
@@ -673,13 +615,13 @@ private fun HistoryThumbnail(
     type: AdminReportType,
 ) {
     val reportStrings = LocalAppStrings.current.adminReport
-    val thumbShape = RoundedCornerShape(14.dp)
+    val thumbShape = RoundedCornerShape(12.dp)
     Box(
         modifier = Modifier
-            .size(66.dp)
+            .size(56.dp)
             .clip(thumbShape)
             .background(HomeNavy)
-            .border(1.dp, HomeOrange.copy(alpha = 0.7f), thumbShape),
+            .border(0.8.dp, AdminSubtleBorder, thumbShape),
         contentAlignment = Alignment.Center,
     ) {
         if (!thumbnailUrl.isNullOrBlank()) {
@@ -711,5 +653,27 @@ private fun AdminHistoryActionScreenPreview() {
 private fun AdminHistoryActionScreenEnPreview() {
     OlahragaKuyTheme(language = AppLanguage.EN) {
         AdminHistoryActionScreen(onBack = {})
+    }
+}
+
+@Preview(name = "Riwayat Aksi Kosong (ID)", showBackground = true, showSystemUi = true)
+@Composable
+private fun AdminHistoryActionEmptyPreview() {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        AdminHistoryActionScreen(
+            onBack = {},
+            historyItems = emptyList(),
+        )
+    }
+}
+
+@Preview(name = "Admin Action History Empty (EN)", showBackground = true, showSystemUi = true)
+@Composable
+private fun AdminHistoryActionEmptyEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        AdminHistoryActionScreen(
+            onBack = {},
+            historyItems = emptyList(),
+        )
     }
 }

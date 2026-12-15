@@ -1265,6 +1265,14 @@ data class BusinessVenueUiStrings(
     val toastRejectedEditDismissed: String,
     val toastPendingEditCancelled: String,
     val toastSubmissionCancelledTemplate: String,
+    // Fase 3.7: Label tombol pill Top Bar & subjudul padat 1 baris untuk Hub Venue Management
+    val addLocationShortButton: String,
+    val hubManageAndAddVenuesSubtitle: String,
+    val hubAdminRequestsSubtitle: String,
+    val hubModerationHistorySubtitle: String,
+    val hubManageVenuesSubtitle: String,
+    val hubSubmissionsSubtitle: String,
+    val hubSubmissionHistorySubtitle: String,
 ) {
     fun formatManagedActiveCount(count: Int): String =
         if (count == 1) managedActiveCountSingle else String.format(Locale.ROOT, managedActiveCountPluralTemplate, count)
@@ -1404,6 +1412,13 @@ val BusinessVenueUiStringsId = BusinessVenueUiStrings(
     toastRejectedEditDismissed = "Info penolakan edit telah dihapus. Lokasi asli tetap aktif.",
     toastPendingEditCancelled = "Pengajuan edit dibatalkan. Lokasi asli tetap aktif di peta.",
     toastSubmissionCancelledTemplate = "Pengajuan \"%s\" berhasil dibatalkan",
+    addLocationShortButton = "Tambah",
+    hubManageAndAddVenuesSubtitle = "Kelola & tambah lokasi aktif di peta",
+    hubAdminRequestsSubtitle = "Tinjau pengajuan lokasi & klaim bisnis",
+    hubModerationHistorySubtitle = "Log persetujuan & perubahan lokasi",
+    hubManageVenuesSubtitle = "Edit atau nonaktifkan lokasi aktif",
+    hubSubmissionsSubtitle = "Ajukan lokasi baru & pantau status",
+    hubSubmissionHistorySubtitle = "Catatan riwayat pengajuan lokasi",
 )
 
 val BusinessVenueUiStringsEn = BusinessVenueUiStrings(
@@ -1504,6 +1519,13 @@ val BusinessVenueUiStringsEn = BusinessVenueUiStrings(
     toastRejectedEditDismissed = "Edit rejection notice dismissed. Your original venue remains active.",
     toastPendingEditCancelled = "Edit request cancelled. Your original venue remains active on the map.",
     toastSubmissionCancelledTemplate = "Submission \"%s\" has been cancelled",
+    addLocationShortButton = "Add",
+    hubManageAndAddVenuesSubtitle = "Manage & publish live venues on map",
+    hubAdminRequestsSubtitle = "Review venue & claim submissions",
+    hubModerationHistorySubtitle = "Approval & venue activity log",
+    hubManageVenuesSubtitle = "Edit or deactivate live venues",
+    hubSubmissionsSubtitle = "Submit venues & track approval",
+    hubSubmissionHistorySubtitle = "Record of your venue submissions",
 )
 
 val AppStrings.businessVenueUi: BusinessVenueUiStrings
@@ -1623,6 +1645,11 @@ data class BusinessClaimModerationStrings(
     val toastBusinessNameRejected: String,
     val adminBusinessNameEmptyTitle: String,
     val adminBusinessNameEmptyBody: String,
+    val adminBusinessNameSearchPlaceholder: String,
+    val adminBusinessNameFilteredEmptyTitle: String,
+    val adminBusinessNameFilteredEmptyBody: String,
+    val adminBusinessNameDetailTitle: String,
+    val adminBusinessNameReviewedByTemplate: String,
 ) {
     fun formatHistoryFilteredCount(shown: Int, total: Int): String =
         String.format(Locale.ROOT, historySubtitleFilteredTemplate, shown, total)
@@ -1692,6 +1719,9 @@ data class BusinessClaimModerationStrings(
 
     fun formatAdminRejectBusinessNameMessage(currentName: String, requestedName: String): String =
         String.format(Locale.ROOT, adminRejectBusinessNameMessageTemplate, currentName, requestedName)
+
+    fun formatAdminBusinessNameReviewedBy(adminName: String): String =
+        String.format(Locale.ROOT, adminBusinessNameReviewedByTemplate, adminName)
 }
 
 val BusinessClaimModerationStringsId = BusinessClaimModerationStrings(
@@ -1803,6 +1833,11 @@ val BusinessClaimModerationStringsId = BusinessClaimModerationStrings(
     toastBusinessNameRejected = "Pengajuan ubah nama bisnis ditolak",
     adminBusinessNameEmptyTitle = "Belum ada pengajuan",
     adminBusinessNameEmptyBody = "Belum ada pengajuan ubah nama bisnis yang menunggu persetujuan.",
+    adminBusinessNameSearchPlaceholder = "Cari nama bisnis atau pemohon...",
+    adminBusinessNameFilteredEmptyTitle = "Tidak ada pengajuan yang cocok",
+    adminBusinessNameFilteredEmptyBody = "Coba ubah kata kunci pencarian atau pilih filter status lain.",
+    adminBusinessNameDetailTitle = "Detail Pengajuan Nama",
+    adminBusinessNameReviewedByTemplate = "Ditinjau oleh %s",
 )
 
 val BusinessClaimModerationStringsEn = BusinessClaimModerationStrings(
@@ -1914,6 +1949,11 @@ val BusinessClaimModerationStringsEn = BusinessClaimModerationStrings(
     toastBusinessNameRejected = "Business name change request rejected",
     adminBusinessNameEmptyTitle = "No Requests Yet",
     adminBusinessNameEmptyBody = "There are no business name change requests awaiting approval.",
+    adminBusinessNameSearchPlaceholder = "Search business name or applicant...",
+    adminBusinessNameFilteredEmptyTitle = "No matching requests",
+    adminBusinessNameFilteredEmptyBody = "Try changing your search keywords or selecting a different status filter.",
+    adminBusinessNameDetailTitle = "Name Request Details",
+    adminBusinessNameReviewedByTemplate = "Reviewed by %s",
 )
 
 val AppStrings.businessClaimModeration: BusinessClaimModerationStrings

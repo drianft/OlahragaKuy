@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -25,19 +26,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,9 +55,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,6 +71,23 @@ import coil.compose.SubcomposeAsyncImage
 import com.example.olahragakuy.pages.venuefinder.localizedOperatingHoursLabel
 import com.example.olahragakuy.pages.venuefinder.localizedVenueCategoryLabel
 import com.example.olahragakuy.pages.venuefinder.softDeleteAdminVenue
+import com.example.olahragakuy.ui.components.AdminBadgeTone
+import com.example.olahragakuy.ui.components.AdminDangerAccent
+import com.example.olahragakuy.ui.components.AdminDangerContent
+import com.example.olahragakuy.ui.components.AdminDialogSurface
+import com.example.olahragakuy.ui.components.AdminMutedText
+import com.example.olahragakuy.ui.components.AdminSubtleBorder
+import com.example.olahragakuy.ui.components.AdminSuiteBadgePill
+import com.example.olahragakuy.ui.components.AdminSuiteChevron
+import com.example.olahragakuy.ui.components.AdminSuiteEmptyState
+import com.example.olahragakuy.ui.components.AdminSuiteErrorState
+import com.example.olahragakuy.ui.components.AdminSuiteFeedbackBanner
+import com.example.olahragakuy.ui.components.AdminSuiteLoadingState
+import com.example.olahragakuy.ui.components.AdminSuiteSectionDivider
+import com.example.olahragakuy.ui.components.AdminSuiteTopBarActionPill
+import com.example.olahragakuy.ui.components.AdminSurfaceElevated
+import com.example.olahragakuy.ui.components.AdminSurfaceTonal
+import com.example.olahragakuy.ui.components.AdminWarningContent
 import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.i18n.AppLanguage
 import com.example.olahragakuy.ui.i18n.AppLanguageHolder
@@ -75,23 +97,11 @@ import com.example.olahragakuy.ui.i18n.LocalAppStrings
 import com.example.olahragakuy.ui.i18n.business
 import com.example.olahragakuy.ui.i18n.businessVenueUi
 import com.example.olahragakuy.ui.i18n.common
-import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.HomeText
-import com.example.olahragakuy.ui.theme.KuyError
-import com.example.olahragakuy.ui.theme.KuyOrange
-import com.example.olahragakuy.ui.theme.KuyText
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 import com.example.olahragakuy.ui.theme.Poppins
-
-private val ManagedCardStart = Color(0xFF1E3B5C)
-private val ManagedCardEnd = Color(0xFF122740)
-private val ActiveBadgeGreen = Color(0xFF4ADE80)
-private val PendingEditBadgeAmber = Color(0xFFFBBF24)
-private val RejectedEditBadgeRed = Color(0xFFF87171)
-private val DeleteActionRed = Color(0xFFE53935)
-private val DeleteDialogBg = Color(0xFF162D48)
 
 /**
  * Layar **`Atur Lokasi`** (Akun Bisnis) / **`Atur & Tambah Lokasi`** (Admin)
@@ -113,248 +123,224 @@ fun BusinessManagedVenuesScreen(
     val strings = LocalAppStrings.current
     val activeVenues = remember(venues) { filterApprovedActiveVenues(venues) }
 
-    Column(
+    Scaffold(
         modifier = modifier
             .fillMaxSize()
-            .background(HomeNavy)
             .navigationBarsPadding(),
-    ) {
-        KuySubScreenTopBar(
-            title = if (isAdmin) {
-                strings.business.hubManageAndAddVenuesTitle
-            } else {
-                strings.business.hubManageVenuesTitle
-            },
-            onBackClick = onBack,
-            containerColor = HomeNavy,
-            showDivider = true,
-        )
-
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-        ) {
-            Spacer(Modifier.height(16.dp))
-
-            Text(
-                text = when {
-                    activeVenues.isEmpty() && isAdmin -> strings.businessVenueUi.managedSubtitleEmptyAdmin
-                    activeVenues.isEmpty() -> strings.businessVenueUi.managedSubtitleEmptyBusiness
-                    else -> strings.businessVenueUi.formatManagedActiveCount(activeVenues.size)
+        containerColor = HomeNavy,
+        topBar = {
+            KuySubScreenTopBar(
+                title = if (isAdmin) {
+                    strings.business.hubManageAndAddVenuesTitle
+                } else {
+                    strings.business.hubManageVenuesTitle
                 },
-                color = HomeText.copy(alpha = 0.78f),
-                fontFamily = Poppins,
-                fontSize = 13.sp,
+                onBackClick = onBack,
+                containerColor = HomeNavy,
+                showDivider = true,
+                actions = {
+                    when {
+                        isAdmin && onAddVenueClick != null -> {
+                            AdminSuiteTopBarActionPill(
+                                label = strings.businessVenueUi.addLocationShortButton,
+                                leadingIcon = Icons.Rounded.Add,
+                                onClick = onAddVenueClick,
+                            )
+                        }
+
+                        !isAdmin && activeVenues.isNotEmpty() -> {
+                            AdminSuiteBadgePill(
+                                text = activeVenues.size.toString(),
+                                tone = AdminBadgeTone.NEUTRAL_INFO,
+                            )
+                        }
+                    }
+                },
             )
-
-            if (isAdmin && onAddVenueClick != null) {
-                Spacer(Modifier.height(16.dp))
-                AddLocationBannerButton(onClick = onAddVenueClick)
-            }
-
-            Spacer(Modifier.height(18.dp))
-
+        },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(HomeNavy)
+                .padding(innerPadding),
+        ) {
             when {
                 isLoading && activeVenues.isEmpty() -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(color = HomeOrange)
-                    }
+                    AdminSuiteLoadingState(
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
 
                 !errorMessage.isNullOrBlank() && activeVenues.isEmpty() -> {
-                    ManagedVenuesErrorState(
+                    AdminSuiteErrorState(
+                        title = strings.common.genericError,
                         message = errorMessage,
+                        retryLabel = strings.common.retry,
                         onRetry = onRetry,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
 
                 activeVenues.isEmpty() -> {
-                    ManagedVenuesEmptyState(
-                        isAdmin = isAdmin,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
+                    AdminSuiteEmptyState(
+                        icon = Icons.Rounded.Storefront,
+                        title = strings.businessVenueUi.emptyManagedVenuesTitle,
+                        body = if (isAdmin) {
+                            strings.businessVenueUi.emptyManagedVenuesBodyAdmin
+                        } else {
+                            strings.businessVenueUi.emptyManagedVenuesBodyBusiness
+                        },
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
 
-            else -> {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    contentPadding = PaddingValues(bottom = 24.dp),
-                ) {
-                    items(
-                        items = activeVenues,
-                        key = { it.id },
-                    ) { venue ->
-                        ManagedVenueListCard(
-                            venue = venue,
-                            showOwnerInfo = isAdmin,
-                            onClick = { onSelectVenue(venue) },
-                        )
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                    ) {
+                        items(
+                            items = activeVenues,
+                            key = { it.id },
+                        ) { venue ->
+                            ManagedVenueListRow(
+                                venue = venue,
+                                showOwnerInfo = isAdmin,
+                                onClick = { onSelectVenue(venue) },
+                            )
+                            AdminSuiteSectionDivider()
+                        }
                     }
                 }
             }
-        }
         }
     }
 }
 
 @Composable
-private fun ManagedVenueListCard(
+private fun ManagedVenueListRow(
     venue: BusinessVenueItem,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     showOwnerInfo: Boolean = false,
 ) {
     val strings = LocalAppStrings.current
+    val categoryLabel = localizedVenueCategoryLabel(venue.sportCategory, strings)
+    val metaLine = remember(
+        categoryLabel,
+        venue.operatingHours,
+        venue.ownerName,
+        showOwnerInfo,
+        strings,
+    ) {
+        buildAnnotatedString {
+            withStyle(
+                SpanStyle(
+                    color = HomeOrange,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+            ) {
+                append(categoryLabel)
+            }
+            if (venue.operatingHours.isNotBlank()) {
+                append(" • ")
+                append(localizedOperatingHoursLabel(venue.operatingHours, strings))
+            }
+            if (showOwnerInfo) {
+                append(" • ")
+                append(venue.ownerName.ifBlank { strings.business.unclaimedVenueBadge })
+            }
+        }
+    }
+    val summaryText = venue.shortDescription
+        .ifBlank { venue.description }
+        .ifBlank { venue.address }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(ManagedCardStart, ManagedCardEnd),
-                ),
-            )
-            .border(1.dp, HomeBlue, RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
-            .padding(12.dp),
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val thumbShape = RoundedCornerShape(12.dp)
         BusinessVenueThumbnail(
             imageUrl = venue.imageUrl,
             contentDescription = venue.name,
             modifier = Modifier
-                .size(84.dp)
-                .clip(RoundedCornerShape(14.dp)),
+                .size(60.dp)
+                .clip(thumbShape)
+                .border(0.8.dp, AdminSubtleBorder, thumbShape),
         )
 
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(12.dp))
 
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
                     text = venue.name,
-                    color = Color.White,
+                    color = HomeText,
                     fontFamily = Poppins,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Spacer(Modifier.width(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = ActiveBadgeGreen.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, ActiveBadgeGreen.copy(alpha = 0.65f)),
-                ) {
-                    Text(
-                        text = strings.business.statusActive,
-                        color = ActiveBadgeGreen,
-                        fontFamily = Poppins,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 10.5.sp,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
-                    )
-                }
+                AdminSuiteBadgePill(
+                    text = strings.business.statusActive,
+                    tone = AdminBadgeTone.APPROVED_SUCCESS,
+                )
             }
 
             Text(
-                text = localizedVenueCategoryLabel(venue.sportCategory, strings),
-                color = HomeOrange,
+                text = metaLine,
+                color = AdminMutedText,
                 fontFamily = Poppins,
-                fontWeight = FontWeight.SemiBold,
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
 
+            if (summaryText.isNotBlank()) {
+                Text(
+                    text = summaryText,
+                    color = AdminMutedText,
+                    fontFamily = Poppins,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
             if (venue.hasPendingEdit || venue.isActiveWithRejectedEdit) {
-                val badgeText = if (venue.hasPendingEdit) {
-                    strings.businessVenueUi.pendingEditBadge
-                } else {
-                    strings.businessVenueUi.rejectedEditBadge
-                }
-                val badgeColor = if (venue.hasPendingEdit) PendingEditBadgeAmber else RejectedEditBadgeRed
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = badgeColor.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.7f)),
-                ) {
-                    Text(
-                        text = badgeText,
-                        color = badgeColor,
-                        fontFamily = Poppins,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 10.sp,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                    )
-                }
+                Spacer(Modifier.height(1.dp))
+                AdminSuiteBadgePill(
+                    text = if (venue.hasPendingEdit) {
+                        strings.businessVenueUi.pendingEditBadge
+                    } else {
+                        strings.businessVenueUi.rejectedEditBadge
+                    },
+                    tone = if (venue.hasPendingEdit) {
+                        AdminBadgeTone.PENDING_WARNING
+                    } else {
+                        AdminBadgeTone.REJECTED_DANGER
+                    },
+                )
             }
-
-            val metaParts = buildList {
-                if (venue.operatingHours.isNotBlank()) {
-                    add(localizedOperatingHoursLabel(venue.operatingHours, strings))
-                }
-                if (showOwnerInfo) {
-                    add(venue.ownerName.ifBlank { strings.business.unclaimedVenueBadge })
-                }
-            }
-            if (metaParts.isNotEmpty()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (venue.operatingHours.isNotBlank()) {
-                        Icon(
-                            imageVector = Icons.Rounded.Schedule,
-                            contentDescription = null,
-                            tint = HomeOrange,
-                            modifier = Modifier.size(13.dp),
-                        )
-                    }
-                    Text(
-                        text = metaParts.joinToString(" • "),
-                        color = HomeText.copy(alpha = 0.82f),
-                        fontFamily = Poppins,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-
-            Text(
-                text = venue.shortDescription.ifBlank { venue.description },
-                color = KuyText.copy(alpha = 0.78f),
-                fontFamily = Poppins,
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
+
+        Spacer(Modifier.width(8.dp))
+
+        AdminSuiteChevron()
     }
 }
 
@@ -451,35 +437,37 @@ fun BusinessManagedVenueDetailScreen(
         )
     }
 
-    Column(
+    Scaffold(
         modifier = modifier
             .fillMaxSize()
-            .background(HomeNavy)
             .navigationBarsPadding(),
-    ) {
-        KuySubScreenTopBar(
-            title = strings.businessVenueUi.venueDetailTitle,
-            onBackClick = onBack,
-            containerColor = HomeNavy,
-            showDivider = true,
-        )
-
+        containerColor = HomeNavy,
+        topBar = {
+            KuySubScreenTopBar(
+                title = strings.businessVenueUi.venueDetailTitle,
+                onBackClick = onBack,
+                containerColor = HomeNavy,
+                showDivider = true,
+            )
+        },
+    ) { innerPadding ->
         Column(
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+                .fillMaxSize()
+                .background(HomeNavy)
+                .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 16.dp),
         ) {
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
 
             // Hero Foto Venue dengan overlay gradien, judul, kategori, & ikon edit oranye
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(216.dp)
+                    .height(212.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .border(1.dp, HomeBlue, RoundedCornerShape(16.dp)),
+                    .border(0.8.dp, AdminSubtleBorder, RoundedCornerShape(16.dp)),
             ) {
                 BusinessVenueThumbnail(
                     imageUrl = venue.imageUrl,
@@ -505,34 +493,24 @@ fun BusinessManagedVenueDetailScreen(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = HomeOrange.copy(alpha = 0.22f),
-                            border = BorderStroke(1.dp, HomeOrange),
-                        ) {
-                            Text(
-                                text = localizedCategory,
-                                color = HomeOrange,
-                                fontFamily = Poppins,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 11.sp,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
-                            )
-                        }
+                        AdminSuiteBadgePill(
+                            text = localizedCategory,
+                            tone = AdminBadgeTone.PENDING_WARNING,
+                        )
                         Text(
                             text = venue.name,
                             color = Color.White,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 22.sp,
+                            fontSize = 20.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -543,8 +521,8 @@ fun BusinessManagedVenueDetailScreen(
                     Surface(
                         onClick = { onEditVenue(venue) },
                         shape = CircleShape,
-                        color = HomeNavy.copy(alpha = 0.85f),
-                        border = BorderStroke(1.dp, HomeOrange),
+                        color = AdminDialogSurface.copy(alpha = 0.9f),
+                        border = BorderStroke(1.dp, AdminSubtleBorder),
                         modifier = Modifier.size(40.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -552,7 +530,7 @@ fun BusinessManagedVenueDetailScreen(
                                 imageVector = Icons.Rounded.Edit,
                                 contentDescription = strings.businessVenueUi.editVenueContentDescription,
                                 tint = HomeOrange,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(19.dp),
                             )
                         }
                     }
@@ -561,7 +539,16 @@ fun BusinessManagedVenueDetailScreen(
 
             if (venue.hasPendingEdit || venue.isActiveWithRejectedEdit) {
                 Spacer(Modifier.height(14.dp))
-                val accentColor = if (venue.hasPendingEdit) PendingEditBadgeAmber else RejectedEditBadgeRed
+                val borderAccent = if (venue.hasPendingEdit) {
+                    HomeOrange.copy(alpha = 0.44f)
+                } else {
+                    AdminDangerAccent.copy(alpha = 0.44f)
+                }
+                val titleColor = if (venue.hasPendingEdit) {
+                    AdminWarningContent
+                } else {
+                    AdminDangerContent
+                }
                 val bannerTitle = if (venue.hasPendingEdit) {
                     strings.businessVenueUi.pendingEditBadge
                 } else {
@@ -576,8 +563,8 @@ fun BusinessManagedVenueDetailScreen(
                 }
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = accentColor.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.65f)),
+                    color = AdminSurfaceTonal,
+                    border = BorderStroke(1.dp, borderAccent),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
@@ -586,9 +573,9 @@ fun BusinessManagedVenueDetailScreen(
                     ) {
                         Text(
                             text = bannerTitle,
-                            color = accentColor,
+                            color = titleColor,
                             fontFamily = Poppins,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             fontSize = 12.5.sp,
                         )
                         Text(
@@ -602,14 +589,14 @@ fun BusinessManagedVenueDetailScreen(
                 }
             }
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
 
             // Section Detail Lokasi
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                color = ManagedCardEnd,
-                border = BorderStroke(1.dp, HomeBlue),
+                shape = RoundedCornerShape(16.dp),
+                color = AdminSurfaceTonal,
+                border = BorderStroke(0.8.dp, AdminSubtleBorder),
             ) {
                 Column(
                     modifier = Modifier
@@ -625,8 +612,8 @@ fun BusinessManagedVenueDetailScreen(
                             text = strings.businessVenueUi.venueDetailTitle,
                             color = Color.White,
                             fontFamily = Poppins,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.5.sp,
                         )
 
                         Row(
@@ -635,13 +622,13 @@ fun BusinessManagedVenueDetailScreen(
                         ) {
                             IconButton(
                                 onClick = { onEditVenue(venue) },
-                                modifier = Modifier.size(38.dp),
+                                modifier = Modifier.size(36.dp),
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Edit,
                                     contentDescription = strings.businessVenueUi.editVenueContentDescription,
                                     tint = HomeOrange,
-                                    modifier = Modifier.size(22.dp),
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                             IconButton(
@@ -649,21 +636,19 @@ fun BusinessManagedVenueDetailScreen(
                                     deleteError = null
                                     showDeleteDialog = true
                                 },
-                                modifier = Modifier.size(38.dp),
+                                modifier = Modifier.size(36.dp),
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.DeleteOutline,
                                     contentDescription = strings.business.deleteVenueAction,
-                                    tint = DeleteActionRed,
-                                    modifier = Modifier.size(23.dp),
+                                    tint = AdminDangerAccent,
+                                    modifier = Modifier.size(21.dp),
                                 )
                             }
                         }
                     }
 
-                    HorizontalDivider(
-                        color = HomeBlue.copy(alpha = 0.75f),
-                        thickness = 1.dp,
+                    AdminSuiteSectionDivider(
                         modifier = Modifier.padding(vertical = 10.dp),
                     )
 
@@ -727,7 +712,7 @@ fun BusinessManagedVenueDetailScreen(
                 }
                 Text(
                     text = formatBusinessCoordinate(venue.coordinate),
-                    color = KuyOrange,
+                    color = HomeOrange,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Medium,
                     fontSize = 11.5.sp,
@@ -757,7 +742,7 @@ private fun VenueDetailInfoRow(
     ) {
         Text(
             text = label,
-            color = HomeText.copy(alpha = 0.68f),
+            color = AdminMutedText,
             fontFamily = Poppins,
             fontWeight = FontWeight.Medium,
             fontSize = 12.5.sp,
@@ -765,14 +750,14 @@ private fun VenueDetailInfoRow(
         )
         Text(
             text = ":",
-            color = HomeText.copy(alpha = 0.55f),
+            color = AdminMutedText.copy(alpha = 0.6f),
             fontFamily = Poppins,
             fontSize = 12.5.sp,
             modifier = Modifier.padding(end = 8.dp),
         )
         Text(
             text = value,
-            color = Color.White,
+            color = HomeText,
             fontFamily = Poppins,
             fontWeight = FontWeight.Normal,
             fontSize = 13.sp,
@@ -792,7 +777,7 @@ private fun ConfirmSoftDeleteVenueDialog(
 ) {
     val strings = LocalAppStrings.current
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isDeleting) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Box(
@@ -802,40 +787,44 @@ private fun ConfirmSoftDeleteVenueDialog(
             contentAlignment = Alignment.Center,
         ) {
             Surface(
-                shape = RoundedCornerShape(26.dp),
-                color = DeleteDialogBg,
-                border = BorderStroke(1.dp, HomeBlue),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(min = 280.dp, max = 380.dp),
+                shape = RoundedCornerShape(22.dp),
+                color = AdminDialogSurface,
+                border = BorderStroke(1.dp, AdminSubtleBorder),
+                shadowElevation = 18.dp,
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 22.dp, vertical = 24.dp),
+                        .padding(horizontal = 20.dp, vertical = 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(56.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
-                            .background(DeleteActionRed.copy(alpha = 0.18f)),
+                            .background(AdminDangerAccent.copy(alpha = 0.14f))
+                            .border(1.dp, AdminDangerAccent.copy(alpha = 0.36f), CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.DeleteOutline,
                             contentDescription = null,
-                            tint = DeleteActionRed,
-                            modifier = Modifier.size(30.dp),
+                            tint = AdminDangerAccent,
+                            modifier = Modifier.size(24.dp),
                         )
                     }
 
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(12.dp))
 
                     Text(
                         text = strings.business.confirmDeleteVenueTitle,
                         color = Color.White,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 19.sp,
+                        fontSize = 16.5.sp,
                         textAlign = TextAlign.Center,
                     )
 
@@ -843,7 +832,7 @@ private fun ConfirmSoftDeleteVenueDialog(
 
                     Text(
                         text = strings.businessVenueUi.formatConfirmDeleteVenueMessage(venueName),
-                        color = HomeText.copy(alpha = 0.86f),
+                        color = AdminMutedText,
                         fontFamily = Poppins,
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
@@ -851,13 +840,11 @@ private fun ConfirmSoftDeleteVenueDialog(
                     )
 
                     if (!errorMessage.isNullOrBlank()) {
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = errorMessage,
-                            color = KuyError,
-                            fontFamily = Poppins,
-                            fontSize = 12.sp,
-                            textAlign = TextAlign.Center,
+                        Spacer(Modifier.height(12.dp))
+                        AdminSuiteFeedbackBanner(
+                            message = errorMessage,
+                            tone = AdminBadgeTone.REJECTED_DANGER,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
 
@@ -865,37 +852,45 @@ private fun ConfirmSoftDeleteVenueDialog(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         OutlinedButton(
                             onClick = onDismiss,
                             enabled = !isDeleting,
-                            shape = RoundedCornerShape(20.dp),
-                            border = BorderStroke(1.5.dp, HomeBlue),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = HomeText),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, AdminSubtleBorder),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = AdminSurfaceTonal,
+                                contentColor = HomeText,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp),
+                                .height(44.dp),
                         ) {
                             Text(
                                 text = strings.common.cancel,
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
 
                         Button(
                             onClick = onConfirm,
                             enabled = !isDeleting,
-                            shape = RoundedCornerShape(20.dp),
+                            shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = DeleteActionRed,
+                                containerColor = AdminDangerAccent,
                                 contentColor = Color.White,
+                                disabledContainerColor = AdminDangerAccent.copy(alpha = 0.55f),
                             ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp),
+                                .height(44.dp),
                         ) {
                             if (isDeleting) {
                                 CircularProgressIndicator(
@@ -907,8 +902,10 @@ private fun ConfirmSoftDeleteVenueDialog(
                                 Text(
                                     text = strings.common.delete,
                                     fontFamily = Poppins,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -926,7 +923,7 @@ internal fun BusinessVenueThumbnail(
     modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier = modifier.background(HomeBlue.copy(alpha = 0.55f)),
+        modifier = modifier.background(AdminSurfaceTonal),
         contentAlignment = Alignment.Center,
     ) {
         if (imageUrl.isNotBlank()) {
@@ -959,105 +956,25 @@ private fun BusinessThumbnailPlaceholder() {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(HomeBlue.copy(alpha = 0.65f)),
+            .background(AdminSurfaceElevated),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = Icons.Rounded.Image,
             contentDescription = null,
-            tint = HomeText.copy(alpha = 0.5f),
-            modifier = Modifier.size(30.dp),
+            tint = AdminMutedText.copy(alpha = 0.65f),
+            modifier = Modifier.size(26.dp),
         )
     }
 }
 
-@Composable
-private fun ManagedVenuesEmptyState(
-    isAdmin: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val strings = LocalAppStrings.current
-    Column(
-        modifier = modifier.padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(68.dp)
-                .clip(CircleShape)
-                .background(HomeBlue.copy(alpha = 0.45f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Storefront,
-                contentDescription = null,
-                tint = HomeOrange,
-                modifier = Modifier.size(34.dp),
-            )
-        }
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = strings.businessVenueUi.emptyManagedVenuesTitle,
-            color = Color.White,
-            fontFamily = Poppins,
-            fontWeight = FontWeight.Bold,
-            fontSize = 17.sp,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = if (isAdmin) {
-                strings.businessVenueUi.emptyManagedVenuesBodyAdmin
-            } else {
-                strings.businessVenueUi.emptyManagedVenuesBodyBusiness
-            },
-            color = HomeText.copy(alpha = 0.72f),
-            fontFamily = Poppins,
-            fontSize = 13.sp,
-            lineHeight = 19.sp,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
-@Composable
-private fun ManagedVenuesErrorState(
-    message: String,
-    onRetry: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val strings = LocalAppStrings.current
-    Column(
-        modifier = modifier.padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            text = message,
-            color = KuyError,
-            fontFamily = Poppins,
-            fontSize = 13.5.sp,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(14.dp))
-        Button(
-            onClick = onRetry,
-            shape = RoundedCornerShape(20.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = HomeOrange),
-        ) {
-            Text(
-                text = strings.common.retry,
-                color = Color.White,
-                fontFamily = Poppins,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
-            )
-        }
-    }
-}
-
-@Preview(name = "Atur Lokasi - Business (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(
+    name = "Atur Lokasi - Business (ID)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
 @Composable
 private fun BusinessManagedVenuesScreenPreview() {
     OlahragaKuyTheme(language = AppLanguage.ID) {
@@ -1069,7 +986,13 @@ private fun BusinessManagedVenuesScreenPreview() {
     }
 }
 
-@Preview(name = "Manage Venues - Business (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(
+    name = "Manage Venues - Business (EN)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
 @Composable
 private fun BusinessManagedVenuesScreenEnPreview() {
     OlahragaKuyTheme(language = AppLanguage.EN) {
@@ -1081,7 +1004,13 @@ private fun BusinessManagedVenuesScreenEnPreview() {
     }
 }
 
-@Preview(name = "Atur & Tambah Lokasi - Admin (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(
+    name = "Atur & Tambah Lokasi - Admin (ID)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
 @Composable
 private fun BusinessManagedVenuesAdminScreenPreview() {
     OlahragaKuyTheme(language = AppLanguage.ID) {
@@ -1095,7 +1024,13 @@ private fun BusinessManagedVenuesAdminScreenPreview() {
     }
 }
 
-@Preview(name = "Manage & Add Venues - Admin (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(
+    name = "Manage & Add Venues - Admin (EN)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
 @Composable
 private fun BusinessManagedVenuesAdminScreenEnPreview() {
     OlahragaKuyTheme(language = AppLanguage.EN) {
@@ -1109,7 +1044,13 @@ private fun BusinessManagedVenuesAdminScreenEnPreview() {
     }
 }
 
-@Preview(name = "Detail Atur Lokasi - ID", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(
+    name = "Detail Atur Lokasi - ID",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
 @Composable
 private fun BusinessManagedVenueDetailScreenPreview() {
     OlahragaKuyTheme(language = AppLanguage.ID) {
@@ -1122,7 +1063,13 @@ private fun BusinessManagedVenueDetailScreenPreview() {
     }
 }
 
-@Preview(name = "Venue Details - EN", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(
+    name = "Venue Details - EN",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
 @Composable
 private fun BusinessManagedVenueDetailScreenEnPreview() {
     OlahragaKuyTheme(language = AppLanguage.EN) {

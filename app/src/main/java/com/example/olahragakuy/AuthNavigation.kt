@@ -3,6 +3,7 @@ package com.example.olahragakuy
 import android.Manifest
 import android.net.Uri
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -24,6 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.navigation.NavType
 import com.example.olahragakuy.ui.components.RefreshRegistry
 import com.example.olahragakuy.ui.components.KuyRefreshHost
@@ -63,11 +65,15 @@ import com.example.olahragakuy.pages.posts.observeRealtimeBadges
 import com.example.olahragakuy.pages.posts.resolveDisplayName
 import com.example.olahragakuy.pages.drinkreminder.DrinkReminderScreen
 import com.example.olahragakuy.pages.profile.admin.AdminDashboardReportScreen
+import com.example.olahragakuy.pages.profile.user.ChangeEmailScreen
+import com.example.olahragakuy.pages.profile.user.ChangePasswordScreen
+import com.example.olahragakuy.pages.profile.user.EmailSyncResult
 import com.example.olahragakuy.pages.profile.user.FollowListScreen
 import com.example.olahragakuy.pages.profile.user.FollowListTab
 import com.example.olahragakuy.pages.profile.user.LoggedInProfileScreen
 import com.example.olahragakuy.pages.profile.user.OtherUserProfileScreen
 import com.example.olahragakuy.pages.profile.user.parseFollowListTab
+import com.example.olahragakuy.pages.profile.user.reloadAndSyncAccountEmail
 import com.example.olahragakuy.pages.steptracker.StepTrackerScreen
 import com.example.olahragakuy.pages.training.CreateCustomWorkoutScreen
 import com.example.olahragakuy.pages.training.CustomWorkoutDetailScreen
@@ -98,7 +104,6 @@ import com.example.olahragakuy.ui.components.HomeNavTab
 import com.example.olahragakuy.ui.i18n.LocalAppStrings
 import com.example.olahragakuy.ui.theme.KuyNavy
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.launch
 
@@ -124,6 +129,7 @@ fun AuthNavigation(
     val refreshRegistry = remember { RefreshRegistry() }
     val currentEntry by navController.currentBackStackEntryAsState()
     val context = LocalContext.current
+    val isPreview = LocalInspectionMode.current
     val strings = LocalAppStrings.current
     val coroutineScope = rememberCoroutineScope()
     var currentUserRole by rememberSaveable { mutableStateOf(ACCOUNT_ROLE_MEMBER) }
@@ -320,14 +326,14 @@ fun AuthNavigation(
         }
     }
 
-    val performLogout: (String?, Boolean) -> Unit = { uid, clearGoogleCreds ->
+    val performSessionResetAndNavigate: (String?, Boolean, String) -> Unit = { uid, clearGoogleCreds, targetRoute ->
         if (!isLoggingOut) {
             isLoggingOut = true
             val logoutUid = uid?.trim()?.takeIf { it.isNotEmpty() }
-                ?: currentUserUid
-                ?: auth.currentUser?.uid
+                ?: if (auth.currentUser != null) (currentUserUid ?: auth.currentUser?.uid) else null
             UserPresenceManager.markOfflineForLogout(logoutUid) {
                 currentUserRole = ACCOUNT_ROLE_MEMBER
+                currentUserBusinessName = ""
                 GuidedWorkoutProgressStore.reset()
                 CustomWorkoutStore.clear()
                 TrainingStreakStore.reset()
@@ -339,7 +345,7 @@ fun AuthNavigation(
                     coroutineScope.launch { clearGoogleCredentialState(context) }
                 }
                 isLoggingOut = false
-                navController.navigate("opening") {
+                navController.navigate(targetRoute) {
                     popUpTo(0) { inclusive = true }
                     launchSingleTop = true
                 }
@@ -347,34 +353,75 @@ fun AuthNavigation(
         }
     }
 
+    val performLogout: (String?, Boolean) -> Unit = { uid, clearGoogleCreds ->
+        performSessionResetAndNavigate(uid, clearGoogleCreds, "opening")
+    }
+
+    val handleSessionExpiredReLogin: (String, String) -> Unit = { newPrefilledEmail, message ->
+        val cleanPrefilled = newPrefilledEmail.trim()
+        if (cleanPrefilled.isNotEmpty()) {
+            prefilledEmail = cleanPrefilled
+        }
+        if (!isPreview && message.isNotBlank()) {
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }
+        val activeUidForPresence = if (auth.currentUser != null) {
+            currentUserUid ?: auth.currentUser?.uid
+        } else {
+            null
+        }
+        performSessionResetAndNavigate(activeUidForPresence, false, "login")
+    }
+
     LaunchedEffect(Unit) {
-        val currentUser = FirebaseAuth.getInstance().currentUser
-        if (currentUser != null) {
-            currentUser.reload().addOnCompleteListener { reloadTask ->
-                if (!reloadTask.isSuccessful && reloadTask.exception is FirebaseAuthInvalidUserException) {
-                    performLogout(currentUser.uid, false)
-                } else if (reloadTask.isSuccessful) {
-                    FirebaseFirestore.getInstance()
-                        .collection("users")
-                        .document(currentUser.uid)
-                        .get()
-                        .addOnSuccessListener { doc ->
-                            val role = normalizeAccountRole(doc.getString("role"))
-                            if (!isAdminRole(role) && !currentUser.isEmailVerified) {
-                                performLogout(currentUser.uid, false)
-                            } else {
-                                currentUserRole = role
-                                currentUserBusinessName = doc.getString("businessName").orEmpty().trim()
-                            }
-                        }
-                        .addOnFailureListener {
-                            if (!currentUser.isEmailVerified) {
-                                performLogout(currentUser.uid, false)
-                            }
-                        }
+        if (isPreview) return@LaunchedEffect
+        if (auth.currentUser == null) return@LaunchedEffect
+        when (
+            val syncResult = reloadAndSyncAccountEmail(
+                context = context,
+                auth = auth,
+                signOutOnSessionRevoked = false,
+            )
+        ) {
+            is EmailSyncResult.Verified -> {
+                if (syncResult.message.isNotBlank()) {
+                    Toast.makeText(context, syncResult.message, Toast.LENGTH_SHORT).show()
                 }
             }
+
+            is EmailSyncResult.Synced,
+            is EmailSyncResult.StillPending,
+            -> Unit
+
+            is EmailSyncResult.SessionExpiredReLoginRequired -> {
+                handleSessionExpiredReLogin(syncResult.prefilledEmail, syncResult.message)
+                return@LaunchedEffect
+            }
+
+            is EmailSyncResult.Error -> {
+                return@LaunchedEffect
+            }
         }
+
+        val reloadedUser = auth.currentUser ?: return@LaunchedEffect
+        FirebaseFirestore.getInstance()
+            .collection("users")
+            .document(reloadedUser.uid)
+            .get()
+            .addOnSuccessListener { doc ->
+                val role = normalizeAccountRole(doc.getString("role"))
+                if (!isAdminRole(role) && !reloadedUser.isEmailVerified) {
+                    performLogout(reloadedUser.uid, false)
+                } else {
+                    currentUserRole = role
+                    currentUserBusinessName = doc.getString("businessName").orEmpty().trim()
+                }
+            }
+            .addOnFailureListener {
+                if (!reloadedUser.isEmailVerified) {
+                    performLogout(reloadedUser.uid, false)
+                }
+            }
     }
 
     val navigateToLogin: () -> Unit = {
@@ -608,7 +655,8 @@ fun AuthNavigation(
                 onLoggedIn = { role ->
                     currentUserRole = normalizeAccountRole(role)
                     navController.navigate("home") {
-                        popUpTo("opening") { inclusive = true }
+                        popUpTo(0) { inclusive = true }
+                        launchSingleTop = true
                     }
                 },
             )
@@ -998,9 +1046,40 @@ fun AuthNavigation(
                 onTaggedFriendClick = navigateToUserProfile,
                 onOpenPostDetail = navigateToPostDetail,
                 onOpenFollowList = navigateToFollowList,
+                onChangeEmail = {
+                    navController.navigate("account_change_email") {
+                        launchSingleTop = true
+                    }
+                },
+                onChangePassword = {
+                    navController.navigate("account_change_password") {
+                        launchSingleTop = true
+                    }
+                },
+                onSessionExpiredReLogin = handleSessionExpiredReLogin,
                 onLogout = {
                     performLogout(activeUid, true)
                 },
+            )
+        }
+        composable("account_change_email") {
+            ChangeEmailScreen(
+                onBack = {
+                    if (!navController.popBackStack()) {
+                        navigateToOwnProfile()
+                    }
+                },
+                onSessionExpiredReLogin = handleSessionExpiredReLogin,
+            )
+        }
+        composable("account_change_password") {
+            ChangePasswordScreen(
+                onBack = {
+                    if (!navController.popBackStack()) {
+                        navigateToOwnProfile()
+                    }
+                },
+                onSessionExpiredReLogin = handleSessionExpiredReLogin,
             )
         }
         composable("admin_dashboard_report") {

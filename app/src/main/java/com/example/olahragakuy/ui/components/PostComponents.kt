@@ -36,7 +36,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -2091,74 +2090,6 @@ private fun ComposerToolbarIconAction(
             )
         }
     }
-}
-
-@Composable
-fun KuyPostSearchBar(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    onSearch: () -> Unit,
-    modifier: Modifier = Modifier,
-    placeholder: String = LocalAppStrings.current.feed.searchBarPlaceholder,
-) {
-    val feed = LocalAppStrings.current.feed
-    BasicTextField(
-        value = query,
-        onValueChange = onQueryChange,
-        singleLine = true,
-        textStyle = MaterialTheme.typography.bodySmall.copy(
-            color = HomeText,
-            fontSize = 12.sp,
-        ),
-        cursorBrush = SolidColor(HomeOrange),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-        modifier = modifier
-            .fillMaxWidth()
-            .height(50.dp),
-        decorationBox = { innerTextField ->
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = HomeNavy,
-                border = BorderStroke(1.dp, KuyButton),
-            ) {
-                Row(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(start = 18.dp, end = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier.weight(1f),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        if (query.isEmpty()) {
-                            Text(
-                                placeholder,
-                                color = HomeText.copy(alpha = 0.85f),
-                                fontSize = 12.sp,
-                            )
-                        }
-                        innerTextField()
-                    }
-                    Box(
-                        Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .clickable(role = Role.Button, onClick = onSearch),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_baseline_search),
-                            contentDescription = feed.searchPostsDesc,
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-                }
-            }
-        },
-    )
 }
 
 @Composable

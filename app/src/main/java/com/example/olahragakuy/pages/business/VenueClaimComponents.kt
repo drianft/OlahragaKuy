@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,20 +35,16 @@ import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -62,11 +57,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -80,6 +75,22 @@ import coil.compose.SubcomposeAsyncImage
 import com.example.olahragakuy.pages.venuefinder.approveVenueClaimRequest
 import com.example.olahragakuy.pages.venuefinder.localizedVenueCategoryLabel
 import com.example.olahragakuy.pages.venuefinder.rejectVenueClaimRequest
+import com.example.olahragakuy.ui.components.AdminBadgeTone
+import com.example.olahragakuy.ui.components.AdminDangerAccent
+import com.example.olahragakuy.ui.components.AdminDangerContent
+import com.example.olahragakuy.ui.components.AdminDialogSurface
+import com.example.olahragakuy.ui.components.AdminInfoAccent
+import com.example.olahragakuy.ui.components.AdminMutedText
+import com.example.olahragakuy.ui.components.AdminSubtleBorder
+import com.example.olahragakuy.ui.components.AdminSuiteBadgePill
+import com.example.olahragakuy.ui.components.AdminSuiteChevron
+import com.example.olahragakuy.ui.components.AdminSuiteEmptyState
+import com.example.olahragakuy.ui.components.AdminSuiteErrorState
+import com.example.olahragakuy.ui.components.AdminSuiteFeedbackBanner
+import com.example.olahragakuy.ui.components.AdminSuiteListItemContainer
+import com.example.olahragakuy.ui.components.AdminSuiteLoadingState
+import com.example.olahragakuy.ui.components.AdminSuiteSectionDivider
+import com.example.olahragakuy.ui.components.AdminSurfaceTonal
 import com.example.olahragakuy.ui.components.KuySubScreenTopBar
 import com.example.olahragakuy.ui.i18n.AppLanguage
 import com.example.olahragakuy.ui.i18n.AppLanguageHolder
@@ -91,27 +102,12 @@ import com.example.olahragakuy.ui.i18n.businessClaimModeration
 import com.example.olahragakuy.ui.i18n.businessVenueUi
 import com.example.olahragakuy.ui.i18n.common
 import com.example.olahragakuy.ui.i18n.venue
-import com.example.olahragakuy.ui.theme.HomeBlue
 import com.example.olahragakuy.ui.theme.HomeNavy
 import com.example.olahragakuy.ui.theme.HomeOrange
 import com.example.olahragakuy.ui.theme.HomeText
 import com.example.olahragakuy.ui.theme.KuyButton
-import com.example.olahragakuy.ui.theme.KuyError
-import com.example.olahragakuy.ui.theme.KuyNavy
-import com.example.olahragakuy.ui.theme.KuyOrange
-import com.example.olahragakuy.ui.theme.KuyText
 import com.example.olahragakuy.ui.theme.OlahragaKuyTheme
 import com.example.olahragakuy.ui.theme.Poppins
-
-private val ClaimCardStart = Color(0xFF1E3B5C)
-private val ClaimCardEnd = Color(0xFF122740)
-private val ClaimDialogSurface = Color(0xFF162D48)
-private val ClaimPendingAmber = Color(0xFFFBBF24)
-private val ClaimApprovedGreen = Color(0xFF4ADE80)
-private val ClaimRejectedRed = Color(0xFFF87171)
-private val ClaimCancelledGray = Color(0xFF94A3B8)
-private val ClaimActionRed = Color(0xFFE53935)
-private val ClaimBadgeCyan = Color(0xFF38BDF8)
 
 /**
  * Dialog formulir klaim kepemilikan venue buatan Admin (`Unclaimed` -> `Business`).
@@ -207,9 +203,9 @@ fun VenueClaimRequestDialog(
             contentAlignment = Alignment.Center,
         ) {
             Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = ClaimDialogSurface,
-                border = BorderStroke(1.2.dp, HomeBlue),
+                shape = RoundedCornerShape(20.dp),
+                color = AdminDialogSurface,
+                border = BorderStroke(1.dp, AdminSubtleBorder),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -231,29 +227,30 @@ fun VenueClaimRequestDialog(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(HomeOrange.copy(alpha = 0.16f)),
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(AdminSurfaceTonal)
+                                    .border(0.8.dp, AdminSubtleBorder, RoundedCornerShape(12.dp)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Storefront,
                                     contentDescription = null,
                                     tint = HomeOrange,
-                                    modifier = Modifier.size(22.dp),
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                             Column {
                                 Text(
                                     text = claimStrings.claimDialogTitle,
-                                    color = Color.White,
+                                    color = HomeText,
                                     fontFamily = Poppins,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 16.5.sp,
+                                    fontSize = 16.sp,
                                 )
                                 Text(
                                     text = claimStrings.claimDialogSubtitle,
-                                    color = HomeText.copy(alpha = 0.72f),
+                                    color = AdminMutedText,
                                     fontFamily = Poppins,
                                     fontSize = 11.5.sp,
                                 )
@@ -263,7 +260,8 @@ fun VenueClaimRequestDialog(
                         Surface(
                             onClick = { if (!isBusy) onDismiss() },
                             shape = CircleShape,
-                            color = HomeBlue.copy(alpha = 0.45f),
+                            color = AdminSurfaceTonal,
+                            border = BorderStroke(0.8.dp, AdminSubtleBorder),
                             modifier = Modifier.size(30.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
@@ -282,8 +280,8 @@ fun VenueClaimRequestDialog(
                     // Info read-only venue & nama bisnis pengaju
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = KuyNavy.copy(alpha = 0.85f),
-                        border = BorderStroke(1.dp, HomeBlue.copy(alpha = 0.7f)),
+                        color = AdminSurfaceTonal,
+                        border = BorderStroke(0.8.dp, AdminSubtleBorder),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
@@ -319,7 +317,7 @@ fun VenueClaimRequestDialog(
                     // Input wajib: Catatan Verifikasi & Kontak WhatsApp
                     Text(
                         text = "${strings.business.claimProofNoteLabel} *",
-                        color = Color.White,
+                        color = HomeText,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 13.sp,
@@ -339,7 +337,7 @@ fun VenueClaimRequestDialog(
                         placeholder = {
                             Text(
                                 text = claimStrings.claimProofNotePlaceholder,
-                                color = KuyText.copy(alpha = 0.5f),
+                                color = AdminMutedText.copy(alpha = 0.72f),
                                 fontFamily = Poppins,
                                 fontSize = 12.sp,
                             )
@@ -348,7 +346,7 @@ fun VenueClaimRequestDialog(
                         minLines = 3,
                         maxLines = 5,
                         textStyle = TextStyle(
-                            color = Color.White,
+                            color = HomeText,
                             fontFamily = Poppins,
                             fontSize = 13.sp,
                             lineHeight = 19.sp,
@@ -356,10 +354,10 @@ fun VenueClaimRequestDialog(
                         shape = RoundedCornerShape(14.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = HomeOrange,
-                            unfocusedBorderColor = HomeBlue,
-                            errorBorderColor = KuyError,
-                            focusedContainerColor = KuyNavy.copy(alpha = 0.7f),
-                            unfocusedContainerColor = KuyNavy.copy(alpha = 0.55f),
+                            unfocusedBorderColor = AdminSubtleBorder,
+                            errorBorderColor = AdminDangerAccent,
+                            focusedContainerColor = HomeNavy.copy(alpha = 0.72f),
+                            unfocusedContainerColor = HomeNavy.copy(alpha = 0.55f),
                             cursorColor = HomeOrange,
                         ),
                         modifier = Modifier.fillMaxWidth(),
@@ -374,14 +372,14 @@ fun VenueClaimRequestDialog(
                         Text(
                             text = proofNoteError
                                 ?: claimStrings.formatClaimProofNoteMinChars(VENUE_CLAIM_PROOF_MIN_LENGTH),
-                            color = if (proofNoteError != null) KuyError else HomeText.copy(alpha = 0.6f),
+                            color = if (proofNoteError != null) AdminDangerContent else AdminMutedText,
                             fontFamily = Poppins,
                             fontSize = 11.sp,
                             modifier = Modifier.weight(1f),
                         )
                         Text(
                             text = "${proofNote.trim().length}/$VENUE_CLAIM_PROOF_MAX_LENGTH",
-                            color = HomeText.copy(alpha = 0.65f),
+                            color = AdminMutedText,
                             fontFamily = Poppins,
                             fontSize = 11.sp,
                         )
@@ -397,7 +395,7 @@ fun VenueClaimRequestDialog(
                     ) {
                         Text(
                             text = claimStrings.claimProofPhotoLabel,
-                            color = Color.White,
+                            color = HomeText,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp,
@@ -414,7 +412,7 @@ fun VenueClaimRequestDialog(
                             ) {
                                 Text(
                                     text = claimStrings.claimRemovePhotoButton,
-                                    color = ClaimRejectedRed,
+                                    color = AdminDangerContent,
                                     fontFamily = Poppins,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 11.5.sp,
@@ -431,10 +429,10 @@ fun VenueClaimRequestDialog(
                             .fillMaxWidth()
                             .height(if (previewPhotoModel != null) 150.dp else 92.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(KuyNavy.copy(alpha = 0.72f))
+                            .background(AdminSurfaceTonal)
                             .border(
-                                width = 1.dp,
-                                color = if (uploadError != null) KuyError else HomeBlue,
+                                width = 0.8.dp,
+                                color = if (uploadError != null) AdminDangerAccent else AdminSubtleBorder,
                                 shape = RoundedCornerShape(14.dp),
                             )
                             .clickable(enabled = !isBusy) {
@@ -491,7 +489,7 @@ fun VenueClaimRequestDialog(
                             } else {
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
-                                    color = Color.Black.copy(alpha = 0.62f),
+                                    color = Color.Black.copy(alpha = 0.65f),
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)
                                         .padding(8.dp),
@@ -515,19 +513,19 @@ fun VenueClaimRequestDialog(
                                     imageVector = Icons.Rounded.AddPhotoAlternate,
                                     contentDescription = null,
                                     tint = HomeOrange,
-                                    modifier = Modifier.size(26.dp),
+                                    modifier = Modifier.size(24.dp),
                                 )
                                 Column {
                                     Text(
                                         text = claimStrings.claimAttachProofPhotoTitle,
-                                        color = Color.White,
+                                        color = HomeText,
                                         fontFamily = Poppins,
                                         fontWeight = FontWeight.Medium,
                                         fontSize = 12.5.sp,
                                     )
                                     Text(
                                         text = claimStrings.claimAttachProofPhotoSubtitle,
-                                        color = HomeText.copy(alpha = 0.65f),
+                                        color = AdminMutedText,
                                         fontFamily = Poppins,
                                         fontSize = 11.sp,
                                     )
@@ -540,7 +538,7 @@ fun VenueClaimRequestDialog(
                         Spacer(Modifier.height(6.dp))
                         Text(
                             text = uploadError.orEmpty(),
-                            color = KuyError,
+                            color = AdminDangerContent,
                             fontFamily = Poppins,
                             fontSize = 11.5.sp,
                         )
@@ -548,20 +546,10 @@ fun VenueClaimRequestDialog(
 
                     if (!submitError.isNullOrBlank()) {
                         Spacer(Modifier.height(12.dp))
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = KuyError.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, KuyError.copy(alpha = 0.6f)),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = submitError.orEmpty(),
-                                color = KuyError,
-                                fontFamily = Poppins,
-                                fontSize = 12.sp,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            )
-                        }
+                        AdminSuiteFeedbackBanner(
+                            message = submitError.orEmpty(),
+                            tone = AdminBadgeTone.REJECTED_DANGER,
+                        )
                     }
 
                     Spacer(Modifier.height(18.dp))
@@ -573,18 +561,18 @@ fun VenueClaimRequestDialog(
                         OutlinedButton(
                             onClick = { if (!isBusy) onDismiss() },
                             enabled = !isBusy,
-                            shape = RoundedCornerShape(22.dp),
-                            border = BorderStroke(1.2.dp, HomeBlue),
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.dp, AdminSubtleBorder),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = HomeText),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp),
+                                .height(44.dp),
                         ) {
                             Text(
                                 text = strings.common.cancel,
                                 fontFamily = Poppins,
                                 fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.5.sp,
+                                fontSize = 13.sp,
                             )
                         }
 
@@ -630,7 +618,7 @@ fun VenueClaimRequestDialog(
                                 )
                             },
                             enabled = !isBusy,
-                            shape = RoundedCornerShape(22.dp),
+                            shape = RoundedCornerShape(999.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = HomeOrange,
                                 contentColor = Color.White,
@@ -639,7 +627,7 @@ fun VenueClaimRequestDialog(
                             ),
                             modifier = Modifier
                                 .weight(1.35f)
-                                .height(46.dp),
+                                .height(44.dp),
                         ) {
                             if (isSubmitting) {
                                 CircularProgressIndicator(
@@ -659,7 +647,7 @@ fun VenueClaimRequestDialog(
                                     text = claimStrings.claimSubmitButton,
                                     fontFamily = Poppins,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 13.5.sp,
+                                    fontSize = 13.sp,
                                 )
                             }
                         }
@@ -682,20 +670,20 @@ private fun ClaimReadOnlyMetaRow(
     ) {
         Text(
             text = label,
-            color = HomeText.copy(alpha = 0.68f),
+            color = AdminMutedText,
             fontFamily = Poppins,
             fontSize = 12.sp,
             modifier = Modifier.width(104.dp),
         )
         Text(
             text = ": ",
-            color = HomeText.copy(alpha = 0.55f),
+            color = AdminMutedText.copy(alpha = 0.7f),
             fontFamily = Poppins,
             fontSize = 12.sp,
         )
         Text(
             text = value,
-            color = if (valueMuted) HomeText.copy(alpha = 0.7f) else Color.White,
+            color = if (valueMuted) AdminMutedText else HomeText,
             fontFamily = Poppins,
             fontWeight = if (valueMuted) FontWeight.Normal else FontWeight.SemiBold,
             fontSize = 12.sp,
@@ -706,7 +694,7 @@ private fun ClaimReadOnlyMetaRow(
 
 /**
  * Konten tab **`Klaim Lokasi`** pada layar `Pengajuan Lokasi` milik Akun Bisnis.
- * Menampilkan daftar klaim beserta aksi **`Batalkan Klaim`** (untuk `PENDING`) dan
+ * Menampilkan baris datar ala X beserta aksi **`Batalkan Klaim`** (untuk `PENDING`) dan
  * **`Ajukan Ulang`** (untuk `REJECTED`).
  */
 @Composable
@@ -720,6 +708,8 @@ fun BusinessVenueClaimsTabContent(
 ) {
     val context = LocalContext.current
     val isPreview = LocalInspectionMode.current
+    val strings = LocalAppStrings.current
+    val claimStrings = strings.businessClaimModeration
 
     var cancellingClaim by remember { mutableStateOf<VenueClaimRequestItem?>(null) }
     var isCancelling by remember { mutableStateOf(false) }
@@ -790,37 +780,38 @@ fun BusinessVenueClaimsTabContent(
 
     when {
         isLoading && claims.isEmpty() -> {
-            Box(
-                modifier = modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator(color = HomeOrange)
-            }
+            AdminSuiteLoadingState(modifier = modifier.fillMaxWidth())
         }
 
         !errorMessage.isNullOrBlank() && claims.isEmpty() -> {
-            ClaimTabErrorState(
+            AdminSuiteErrorState(
+                title = strings.common.genericError,
                 message = errorMessage,
+                retryLabel = claimStrings.reloadButton,
                 onRetry = onRetry,
                 modifier = modifier.fillMaxWidth(),
             )
         }
 
         claims.isEmpty() -> {
-            BusinessClaimEmptyState(modifier = modifier.fillMaxWidth())
+            AdminSuiteEmptyState(
+                icon = Icons.Rounded.Storefront,
+                title = claimStrings.businessClaimEmptyTitle,
+                body = claimStrings.businessClaimEmptyBody,
+                modifier = modifier.fillMaxWidth(),
+            )
         }
 
         else -> {
             LazyColumn(
                 modifier = modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
                 contentPadding = PaddingValues(bottom = 24.dp),
             ) {
                 items(
                     items = claims,
                     key = { it.id },
                 ) { claim ->
-                    BusinessVenueClaimCard(
+                    BusinessVenueClaimRow(
                         claim = claim,
                         onCancelClick = {
                             cancelError = null
@@ -830,6 +821,7 @@ fun BusinessVenueClaimsTabContent(
                             resubmitClaim = claim
                         },
                     )
+                    AdminSuiteSectionDivider()
                 }
             }
         }
@@ -837,7 +829,7 @@ fun BusinessVenueClaimsTabContent(
 }
 
 @Composable
-private fun BusinessVenueClaimCard(
+private fun BusinessVenueClaimRow(
     claim: VenueClaimRequestItem,
     onCancelClick: () -> Unit,
     onResubmitClick: () -> Unit,
@@ -847,242 +839,180 @@ private fun BusinessVenueClaimCard(
     val language = LocalAppLanguage.current
     val claimStrings = strings.businessClaimModeration
     val statusLabel = claim.status.localizedLabel(strings)
-    val statusColor = when (claim.status) {
-        VenueClaimRequestStatus.PENDING -> ClaimPendingAmber
-        VenueClaimRequestStatus.APPROVED -> ClaimApprovedGreen
-        VenueClaimRequestStatus.REJECTED -> ClaimRejectedRed
-        VenueClaimRequestStatus.CANCELLED -> ClaimCancelledGray
+    val statusTone = when (claim.status) {
+        VenueClaimRequestStatus.PENDING -> AdminBadgeTone.PENDING_WARNING
+        VenueClaimRequestStatus.APPROVED -> AdminBadgeTone.APPROVED_SUCCESS
+        VenueClaimRequestStatus.REJECTED -> AdminBadgeTone.REJECTED_DANGER
+        VenueClaimRequestStatus.CANCELLED -> AdminBadgeTone.NEUTRAL_INFO
     }
     val localizedCategory = localizedVenueCategoryLabel(claim.sportCategory, strings)
     val displayMillis = maxOf(claim.updatedAtMillis, claim.createdAtMillis)
+    val metaLine = remember(displayMillis, claim.proofImageUrl, language, claimStrings) {
+        buildList {
+            add(formatIndonesianDate(displayMillis, language = language))
+            if (claim.proofImageUrl.isNotBlank()) {
+                add(claimStrings.claimProofPhotoTag)
+            }
+        }.joinToString(" • ")
+    }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(Brush.horizontalGradient(listOf(ClaimCardStart, ClaimCardEnd)))
-            .border(1.1.dp, HomeBlue, RoundedCornerShape(18.dp))
-            .padding(16.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.SpaceBetween,
+            ClaimProofThumbnailBox(
+                imageUrl = claim.proofImageUrl,
+                contentDescription = claimStrings.claimProofThumbnailContentDescription,
+                fallbackTint = HomeOrange,
+            )
+
+            Spacer(Modifier.width(12.dp))
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = claim.venueName,
-                        color = Color.White,
-                        fontFamily = Poppins,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                // Baris 1: Lebar penuh untuk nama venue agar tidak terpotong oleh badge status
+                Text(
+                    text = claim.venueName,
+                    color = HomeText,
+                    fontFamily = Poppins,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                // Baris 2: Badge status klaim + kategori olahraga
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AdminSuiteBadgePill(
+                        text = statusLabel,
+                        tone = statusTone,
                     )
                     Text(
                         text = localizedCategory,
-                        color = KuyOrange,
+                        color = HomeOrange,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
                 }
 
-                Spacer(Modifier.width(8.dp))
-
-                ClaimStatusPill(
-                    label = statusLabel,
-                    color = statusColor,
+                // Baris 3: Tanggal & indikator bukti foto
+                Text(
+                    text = metaLine,
+                    color = AdminMutedText,
+                    fontFamily = Poppins,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-            }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (claim.proofNote.isNotBlank()) {
-                        Text(
-                            text = claim.proofNote,
-                            color = HomeText.copy(alpha = 0.88f),
-                            fontFamily = Poppins,
-                            fontSize = 12.5.sp,
-                            lineHeight = 18.sp,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Schedule,
-                                contentDescription = null,
-                                tint = HomeText.copy(alpha = 0.65f),
-                                modifier = Modifier.size(13.dp),
-                            )
-                            Text(
-                                text = formatIndonesianDate(displayMillis, language = language),
-                                color = HomeText.copy(alpha = 0.72f),
-                                fontFamily = Poppins,
-                                fontSize = 11.5.sp,
-                            )
-                        }
-
-                        if (claim.proofImageUrl.isNotBlank()) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Image,
-                                    contentDescription = null,
-                                    tint = ClaimBadgeCyan,
-                                    modifier = Modifier.size(13.dp),
-                                )
-                                Text(
-                                    text = claimStrings.claimProofPhotoTag,
-                                    color = ClaimBadgeCyan,
-                                    fontFamily = Poppins,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 11.sp,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (claim.proofImageUrl.isNotBlank()) {
-                    SubcomposeAsyncImage(
-                        model = claim.proofImageUrl,
-                        contentDescription = claimStrings.claimProofThumbnailContentDescription,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(58.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .border(1.dp, HomeBlue, RoundedCornerShape(10.dp)),
-                        loading = {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(KuyNavy),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                CircularProgressIndicator(
-                                    color = HomeOrange,
-                                    strokeWidth = 1.8.dp,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        },
+                // Baris 4: Alasan penolakan (jika REJECTED) atau ringkasan catatan klaim
+                if (claim.status == VenueClaimRequestStatus.REJECTED && claim.rejectionReason.isNotBlank()) {
+                    Text(
+                        text = strings.businessVenueUi.formatRejectionReasonPrefix(claim.rejectionReason),
+                        color = AdminDangerContent,
+                        fontFamily = Poppins,
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else if (claim.proofNote.isNotBlank()) {
+                    Text(
+                        text = claim.proofNote,
+                        color = AdminMutedText.copy(alpha = 0.85f),
+                        fontFamily = Poppins,
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
+        }
 
-            if (claim.status == VenueClaimRequestStatus.REJECTED && claim.rejectionReason.isNotBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = ClaimRejectedRed.copy(alpha = 0.12f),
-                    border = BorderStroke(1.dp, ClaimRejectedRed.copy(alpha = 0.45f)),
-                    modifier = Modifier.fillMaxWidth(),
+        when (claim.status) {
+            VenueClaimRequestStatus.PENDING -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 68.dp),
+                    horizontalArrangement = Arrangement.End,
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Info,
-                            contentDescription = null,
-                            tint = ClaimRejectedRed,
-                            modifier = Modifier
-                                .padding(top = 1.dp)
-                                .size(15.dp),
-                        )
-                        Text(
-                            text = strings.businessVenueUi.formatRejectionReasonPrefix(claim.rejectionReason),
-                            color = ClaimRejectedRed,
-                            fontFamily = Poppins,
-                            fontSize = 11.5.sp,
-                            lineHeight = 16.sp,
-                        )
-                    }
-                }
-            }
-
-            when (claim.status) {
-                VenueClaimRequestStatus.PENDING -> {
                     OutlinedButton(
                         onClick = onCancelClick,
-                        shape = RoundedCornerShape(20.dp),
-                        border = BorderStroke(1.2.dp, ClaimActionRed.copy(alpha = 0.85f)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = ClaimActionRed),
-                        contentPadding = PaddingValues(vertical = 8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(40.dp),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, AdminDangerAccent.copy(alpha = 0.65f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AdminDangerContent),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                        modifier = Modifier.height(34.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Cancel,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(14.dp),
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
                             text = strings.business.cancelClaimAction,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.5.sp,
+                            fontSize = 12.sp,
+                            maxLines = 1,
                         )
                     }
                 }
+            }
 
-                VenueClaimRequestStatus.REJECTED -> {
+            VenueClaimRequestStatus.REJECTED -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 68.dp),
+                    horizontalArrangement = Arrangement.End,
+                ) {
                     Button(
                         onClick = onResubmitClick,
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(999.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = HomeOrange,
                             contentColor = Color.White,
                         ),
-                        contentPadding = PaddingValues(vertical = 8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(40.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                        modifier = Modifier.height(34.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(14.dp),
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
                             text = strings.business.resubmitLocationButton,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 12.5.sp,
+                            fontSize = 12.sp,
+                            maxLines = 1,
                         )
                     }
                 }
-
-                else -> Unit
             }
+
+            else -> Unit
         }
     }
 }
@@ -1108,9 +1038,9 @@ private fun ConfirmCancelClaimDialog(
             contentAlignment = Alignment.Center,
         ) {
             Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = ClaimDialogSurface,
-                border = BorderStroke(1.dp, HomeBlue),
+                shape = RoundedCornerShape(20.dp),
+                color = AdminDialogSurface,
+                border = BorderStroke(1.dp, AdminSubtleBorder),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -1121,16 +1051,16 @@ private fun ConfirmCancelClaimDialog(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(52.dp)
+                            .size(50.dp)
                             .clip(CircleShape)
-                            .background(ClaimActionRed.copy(alpha = 0.16f)),
+                            .background(AdminDangerAccent.copy(alpha = 0.16f)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Cancel,
                             contentDescription = null,
-                            tint = ClaimActionRed,
-                            modifier = Modifier.size(28.dp),
+                            tint = AdminDangerContent,
+                            modifier = Modifier.size(26.dp),
                         )
                     }
 
@@ -1138,10 +1068,10 @@ private fun ConfirmCancelClaimDialog(
 
                     Text(
                         text = claimStrings.confirmCancelClaimTitle,
-                        color = Color.White,
+                        color = HomeText,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
+                        fontSize = 17.sp,
                         textAlign = TextAlign.Center,
                     )
 
@@ -1149,21 +1079,18 @@ private fun ConfirmCancelClaimDialog(
 
                     Text(
                         text = claimStrings.formatConfirmCancelClaimMessage(venueName),
-                        color = HomeText.copy(alpha = 0.82f),
+                        color = AdminMutedText,
                         fontFamily = Poppins,
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp,
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp,
                         textAlign = TextAlign.Center,
                     )
 
                     if (!errorMessage.isNullOrBlank()) {
                         Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = errorMessage,
-                            color = KuyError,
-                            fontFamily = Poppins,
-                            fontSize = 12.sp,
-                            textAlign = TextAlign.Center,
+                        AdminSuiteFeedbackBanner(
+                            message = errorMessage,
+                            tone = AdminBadgeTone.REJECTED_DANGER,
                         )
                     }
 
@@ -1176,8 +1103,8 @@ private fun ConfirmCancelClaimDialog(
                         OutlinedButton(
                             onClick = onDismiss,
                             enabled = !isCancelling,
-                            shape = RoundedCornerShape(22.dp),
-                            border = BorderStroke(1.2.dp, HomeBlue),
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.dp, AdminSubtleBorder),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = HomeText),
                             modifier = Modifier
                                 .weight(1f)
@@ -1194,9 +1121,9 @@ private fun ConfirmCancelClaimDialog(
                         Button(
                             onClick = onConfirm,
                             enabled = !isCancelling,
-                            shape = RoundedCornerShape(22.dp),
+                            shape = RoundedCornerShape(999.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = ClaimActionRed,
+                                containerColor = AdminDangerAccent,
                                 contentColor = Color.White,
                             ),
                             modifier = Modifier
@@ -1237,42 +1164,47 @@ fun AdminVenueClaimsTabContent(
     errorMessage: String? = null,
     onRetry: () -> Unit = {},
 ) {
+    val strings = LocalAppStrings.current
+    val claimStrings = strings.businessClaimModeration
+
     when {
         isLoading && pendingClaims.isEmpty() -> {
-            Box(
-                modifier = modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator(color = HomeOrange)
-            }
+            AdminSuiteLoadingState(modifier = modifier.fillMaxWidth())
         }
 
         !errorMessage.isNullOrBlank() && pendingClaims.isEmpty() -> {
-            ClaimTabErrorState(
+            AdminSuiteErrorState(
+                title = strings.common.genericError,
                 message = errorMessage,
+                retryLabel = claimStrings.reloadButton,
                 onRetry = onRetry,
                 modifier = modifier.fillMaxWidth(),
             )
         }
 
         pendingClaims.isEmpty() -> {
-            AdminClaimEmptyState(modifier = modifier.fillMaxWidth())
+            AdminSuiteEmptyState(
+                icon = Icons.Rounded.Storefront,
+                title = claimStrings.adminClaimEmptyTitle,
+                body = claimStrings.adminClaimEmptyBody,
+                modifier = modifier.fillMaxWidth(),
+            )
         }
 
         else -> {
             LazyColumn(
                 modifier = modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
                 contentPadding = PaddingValues(bottom = 24.dp),
             ) {
                 items(
                     items = pendingClaims,
                     key = { it.id },
                 ) { claim ->
-                    AdminVenueClaimCard(
+                    AdminVenueClaimRow(
                         claim = claim,
                         onClick = { onSelectClaim(claim) },
                     )
+                    AdminSuiteSectionDivider()
                 }
             }
         }
@@ -1280,7 +1212,7 @@ fun AdminVenueClaimsTabContent(
 }
 
 @Composable
-private fun AdminVenueClaimCard(
+private fun AdminVenueClaimRow(
     claim: VenueClaimRequestItem,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1289,86 +1221,76 @@ private fun AdminVenueClaimCard(
     val language = LocalAppLanguage.current
     val claimStrings = strings.businessClaimModeration
     val localizedCategory = localizedVenueCategoryLabel(claim.sportCategory, strings)
+    val metaLine = remember(
+        claim.claimantBusinessName,
+        claim.claimantName,
+        claim.createdAtMillis,
+        language,
+    ) {
+        buildList {
+            val applicant = claim.claimantBusinessName.ifBlank { claim.claimantName }
+            if (applicant.isNotBlank()) add(applicant)
+            add(formatIndonesianDate(claim.createdAtMillis, language = language))
+        }.joinToString(" • ")
+    }
 
-    Box(
+    Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(Brush.horizontalGradient(listOf(ClaimCardStart, ClaimCardEnd)))
-            .border(1.1.dp, HomeBlue, RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
-            .padding(16.dp),
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        ClaimProofThumbnailBox(
+            imageUrl = claim.proofImageUrl,
+            contentDescription = claimStrings.claimProofThumbnailContentDescription,
+            fallbackTint = AdminInfoAccent,
+        )
+
+        Spacer(Modifier.width(12.dp))
+
         Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            // Baris 1: Lebar penuh untuk nama venue agar tidak terpotong oleh badge status
+            Text(
+                text = claim.venueName,
+                color = HomeText,
+                fontFamily = Poppins,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            // Baris 2: Badge klaim tonal + kategori olahraga
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = claim.venueName,
-                        color = Color.White,
-                        fontFamily = Poppins,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = localizedCategory,
-                        color = KuyOrange,
-                        fontFamily = Poppins,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
-                    )
-                }
-
-                Spacer(Modifier.width(8.dp))
-
-                ClaimStatusPill(
-                    label = strings.business.claimVenueTitle,
-                    color = ClaimBadgeCyan,
-                )
-            }
-
-            Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Storefront,
-                    contentDescription = null,
-                    tint = HomeOrange,
-                    modifier = Modifier.size(15.dp),
+                AdminSuiteBadgePill(
+                    text = strings.business.claimVenueTitle,
+                    tone = AdminBadgeTone.NEUTRAL_INFO,
                 )
                 Text(
-                    text = claim.claimantBusinessName,
-                    color = Color.White,
+                    text = localizedCategory,
+                    color = HomeOrange,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.5.sp,
+                    fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
             }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PersonOutline,
-                    contentDescription = null,
-                    tint = HomeText.copy(alpha = 0.7f),
-                    modifier = Modifier.size(14.dp),
-                )
+            // Baris 3: Bisnis pemohon • tanggal pengajuan
+            if (metaLine.isNotBlank()) {
                 Text(
-                    text = claimStrings.formatAdminClaimAccountPrefix(claim.claimantName),
-                    color = HomeText.copy(alpha = 0.8f),
+                    text = metaLine,
+                    color = AdminMutedText,
                     fontFamily = Poppins,
                     fontSize = 12.sp,
                     maxLines = 1,
@@ -1376,62 +1298,87 @@ private fun AdminVenueClaimCard(
                 )
             }
 
+            // Baris 4: Ringkasan catatan bukti klaim (1 baris)
             if (claim.proofNote.isNotBlank()) {
                 Text(
                     text = claim.proofNote,
-                    color = HomeText.copy(alpha = 0.86f),
+                    color = AdminMutedText.copy(alpha = 0.85f),
                     fontFamily = Poppins,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                    maxLines = 2,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+        Spacer(Modifier.width(8.dp))
+        AdminSuiteChevron()
+    }
+}
+
+@Composable
+private fun ClaimProofThumbnailBox(
+    imageUrl: String,
+    contentDescription: String,
+    fallbackTint: Color,
+    modifier: Modifier = Modifier,
+) {
+    val thumbShape = RoundedCornerShape(12.dp)
+    if (imageUrl.isNotBlank()) {
+        SubcomposeAsyncImage(
+            model = imageUrl,
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+                .size(56.dp)
+                .clip(thumbShape)
+                .background(AdminSurfaceTonal)
+                .border(0.8.dp, AdminSubtleBorder, thumbShape),
+            loading = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(AdminSurfaceTonal),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        color = HomeOrange,
+                        strokeWidth = 1.8.dp,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            },
+            error = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(AdminSurfaceTonal),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Schedule,
+                        imageVector = Icons.Rounded.Storefront,
                         contentDescription = null,
-                        tint = HomeText.copy(alpha = 0.65f),
-                        modifier = Modifier.size(13.dp),
-                    )
-                    Text(
-                        text = formatIndonesianDate(claim.createdAtMillis, language = language),
-                        color = HomeText.copy(alpha = 0.72f),
-                        fontFamily = Poppins,
-                        fontSize = 11.5.sp,
+                        tint = fallbackTint,
+                        modifier = Modifier.size(22.dp),
                     )
                 }
-
-                if (claim.proofImageUrl.isNotBlank()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Image,
-                            contentDescription = null,
-                            tint = ClaimBadgeCyan,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            text = claimStrings.adminClaimHasProofPhoto,
-                            color = ClaimBadgeCyan,
-                            fontFamily = Poppins,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 11.5.sp,
-                        )
-                    }
-                }
-            }
+            },
+        )
+    } else {
+        Box(
+            modifier = modifier
+                .size(56.dp)
+                .clip(thumbShape)
+                .background(AdminSurfaceTonal)
+                .border(0.8.dp, AdminSubtleBorder, thumbShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Storefront,
+                contentDescription = null,
+                tint = fallbackTint,
+                modifier = Modifier.size(22.dp),
+            )
         }
     }
 }
@@ -1520,60 +1467,47 @@ fun AdminVenueClaimDetailScreen(
         )
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(HomeNavy)
-            .navigationBarsPadding(),
-    ) {
-        KuySubScreenTopBar(
-            title = claimStrings.adminClaimReviewTitle,
-            onBackClick = { if (!isProcessing) onBack() },
-            backEnabled = !isProcessing,
-            containerColor = HomeNavy,
-            showDivider = true,
-            actions = {
-                ClaimStatusPill(
-                    label = strings.business.claimVenueTitle,
-                    color = ClaimBadgeCyan,
-                )
-            },
-        )
-
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = HomeNavy,
+        topBar = {
+            KuySubScreenTopBar(
+                title = claimStrings.adminClaimReviewTitle,
+                onBackClick = { if (!isProcessing) onBack() },
+                backEnabled = !isProcessing,
+                containerColor = HomeNavy,
+                showDivider = true,
+                actions = {
+                    AdminSuiteBadgePill(
+                        text = strings.business.claimVenueTitle,
+                        tone = AdminBadgeTone.NEUTRAL_INFO,
+                    )
+                },
+            )
+        },
+    ) { innerPadding ->
         Column(
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+                .fillMaxSize()
+                .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 16.dp),
         ) {
             Spacer(Modifier.height(16.dp))
 
-            Text(
-                text = claimStrings.adminClaimReviewSubtitle,
-                color = HomeText.copy(alpha = 0.76f),
-                fontFamily = Poppins,
-                fontSize = 12.5.sp,
-            )
-
-            Spacer(Modifier.height(18.dp))
-
             // Kartu informasi lengkap klaim
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = KuyNavy,
-                border = BorderStroke(1.1.dp, HomeBlue),
-                modifier = Modifier.fillMaxWidth(),
+            AdminSuiteListItemContainer(
+                containerColor = AdminSurfaceTonal,
+                borderColor = AdminSubtleBorder,
+                contentPadding = PaddingValues(16.dp),
             ) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     ClaimDetailInfoRow(label = strings.businessVenueUi.detailLabelVenueName, value = claim.venueName)
                     ClaimDetailInfoRow(label = strings.businessVenueUi.detailLabelCategory, value = localizedCategory)
-                    HorizontalDivider(color = HomeBlue.copy(alpha = 0.45f))
+                    AdminSuiteSectionDivider(modifier = Modifier.padding(vertical = 2.dp))
                     ClaimDetailInfoRow(
                         label = claimStrings.claimMetaBusinessNameLabel,
                         value = claim.claimantBusinessName,
@@ -1586,18 +1520,18 @@ fun AdminVenueClaimDetailScreen(
                         label = strings.businessVenueUi.detailLabelSubmittedAt,
                         value = formatIndonesianDateTime(claim.createdAtMillis, language = language),
                     )
-                    HorizontalDivider(color = HomeBlue.copy(alpha = 0.45f))
+                    AdminSuiteSectionDivider(modifier = Modifier.padding(vertical = 2.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             text = claimStrings.adminClaimDetailNoteLabel,
-                            color = HomeText.copy(alpha = 0.7f),
+                            color = AdminMutedText,
                             fontFamily = Poppins,
                             fontWeight = FontWeight.Medium,
                             fontSize = 12.sp,
                         )
                         Text(
                             text = claim.proofNote.ifBlank { "-" },
-                            color = Color.White,
+                            color = HomeText,
                             fontFamily = Poppins,
                             fontSize = 13.sp,
                             lineHeight = 20.sp,
@@ -1610,7 +1544,7 @@ fun AdminVenueClaimDetailScreen(
                 Spacer(Modifier.height(16.dp))
                 Text(
                     text = claimStrings.adminClaimDetailPhotoHeader,
-                    color = Color.White,
+                    color = HomeText,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
@@ -1623,13 +1557,14 @@ fun AdminVenueClaimDetailScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(210.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .border(1.dp, HomeBlue, RoundedCornerShape(16.dp)),
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(AdminSurfaceTonal)
+                        .border(0.8.dp, AdminSubtleBorder, RoundedCornerShape(14.dp)),
                     loading = {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(KuyNavy),
+                                .background(AdminSurfaceTonal),
                             contentAlignment = Alignment.Center,
                         ) {
                             CircularProgressIndicator(color = HomeOrange)
@@ -1639,12 +1574,12 @@ fun AdminVenueClaimDetailScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(KuyNavy),
+                                .background(AdminSurfaceTonal),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = claimStrings.adminClaimDetailPhotoLoadError,
-                                color = HomeText.copy(alpha = 0.7f),
+                                color = AdminMutedText,
                                 fontFamily = Poppins,
                                 fontSize = 12.sp,
                             )
@@ -1655,23 +1590,13 @@ fun AdminVenueClaimDetailScreen(
 
             if (!actionError.isNullOrBlank()) {
                 Spacer(Modifier.height(14.dp))
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = KuyError.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, KuyError.copy(alpha = 0.6f)),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = actionError.orEmpty(),
-                        color = KuyError,
-                        fontFamily = Poppins,
-                        fontSize = 12.5.sp,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    )
-                }
+                AdminSuiteFeedbackBanner(
+                    message = actionError.orEmpty(),
+                    tone = AdminBadgeTone.REJECTED_DANGER,
+                )
             }
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(20.dp))
 
             // Tombol 1: Setujui (ACC)
             Button(
@@ -1711,7 +1636,7 @@ fun AdminVenueClaimDetailScreen(
                     )
                 },
                 enabled = !isProcessing,
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(999.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = HomeOrange,
                     contentColor = Color.White,
@@ -1721,7 +1646,7 @@ fun AdminVenueClaimDetailScreen(
                 contentPadding = PaddingValues(vertical = 12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp),
+                    .height(48.dp),
             ) {
                 if (isApproving) {
                     CircularProgressIndicator(
@@ -1734,25 +1659,25 @@ fun AdminVenueClaimDetailScreen(
                         text = claimStrings.adminApprovingLabel,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 14.5.sp,
+                        fontSize = 14.sp,
                     )
                 } else {
                     Icon(
                         imageVector = Icons.Rounded.CheckCircle,
                         contentDescription = null,
-                        modifier = Modifier.size(19.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = strings.business.approveActionButton,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 14.5.sp,
+                        fontSize = 14.sp,
                     )
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
 
             // Tombol 2: Tolak
             OutlinedButton(
@@ -1764,25 +1689,25 @@ fun AdminVenueClaimDetailScreen(
                     }
                 },
                 enabled = !isProcessing,
-                shape = RoundedCornerShape(24.dp),
-                border = BorderStroke(1.4.dp, ClaimActionRed.copy(alpha = 0.85f)),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = ClaimActionRed),
+                shape = RoundedCornerShape(999.dp),
+                border = BorderStroke(1.dp, AdminDangerAccent.copy(alpha = 0.7f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = AdminDangerContent),
                 contentPadding = PaddingValues(vertical = 12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp),
+                    .height(48.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Cancel,
                     contentDescription = null,
-                    modifier = Modifier.size(19.dp),
+                    modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = strings.business.rejectActionButton,
                     fontFamily = Poppins,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 14.5.sp,
+                    fontSize = 14.sp,
                 )
             }
 
@@ -1818,9 +1743,9 @@ private fun AdminRejectVenueClaimDialog(
             contentAlignment = Alignment.Center,
         ) {
             Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = ClaimDialogSurface,
-                border = BorderStroke(1.dp, HomeBlue),
+                shape = RoundedCornerShape(20.dp),
+                color = AdminDialogSurface,
+                border = BorderStroke(1.dp, AdminSubtleBorder),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -1830,10 +1755,10 @@ private fun AdminRejectVenueClaimDialog(
                 ) {
                     Text(
                         text = claimStrings.adminRejectClaimDialogTitle,
-                        color = Color.White,
+                        color = HomeText,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
+                        fontSize = 17.sp,
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
@@ -1841,7 +1766,7 @@ private fun AdminRejectVenueClaimDialog(
                             venueName = venueName,
                             businessName = businessName,
                         ),
-                        color = HomeText.copy(alpha = 0.8f),
+                        color = AdminMutedText,
                         fontFamily = Poppins,
                         fontSize = 12.5.sp,
                         lineHeight = 18.sp,
@@ -1861,7 +1786,7 @@ private fun AdminRejectVenueClaimDialog(
                         placeholder = {
                             Text(
                                 text = claimStrings.adminRejectClaimPlaceholder,
-                                color = KuyText.copy(alpha = 0.5f),
+                                color = AdminMutedText.copy(alpha = 0.72f),
                                 fontFamily = Poppins,
                                 fontSize = 12.5.sp,
                             )
@@ -1870,17 +1795,17 @@ private fun AdminRejectVenueClaimDialog(
                         minLines = 3,
                         maxLines = 5,
                         textStyle = TextStyle(
-                            color = Color.White,
+                            color = HomeText,
                             fontFamily = Poppins,
                             fontSize = 13.sp,
                         ),
                         shape = RoundedCornerShape(14.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = HomeOrange,
-                            unfocusedBorderColor = HomeBlue,
-                            errorBorderColor = KuyError,
-                            focusedContainerColor = KuyNavy.copy(alpha = 0.7f),
-                            unfocusedContainerColor = KuyNavy.copy(alpha = 0.55f),
+                            unfocusedBorderColor = AdminSubtleBorder,
+                            errorBorderColor = AdminDangerAccent,
+                            focusedContainerColor = HomeNavy.copy(alpha = 0.72f),
+                            unfocusedContainerColor = HomeNavy.copy(alpha = 0.55f),
                             cursorColor = HomeOrange,
                         ),
                         modifier = Modifier.fillMaxWidth(),
@@ -1893,14 +1818,14 @@ private fun AdminRejectVenueClaimDialog(
                     ) {
                         Text(
                             text = displayError ?: claimStrings.adminRejectReasonRequiredHint,
-                            color = if (displayError != null) KuyError else HomeText.copy(alpha = 0.6f),
+                            color = if (displayError != null) AdminDangerContent else AdminMutedText,
                             fontFamily = Poppins,
                             fontSize = 11.sp,
                             modifier = Modifier.weight(1f),
                         )
                         Text(
                             text = "${reason.trim().length}/$VENUE_CLAIM_REJECTION_REASON_MAX_LENGTH",
-                            color = HomeText.copy(alpha = 0.65f),
+                            color = AdminMutedText,
                             fontFamily = Poppins,
                             fontSize = 11.sp,
                         )
@@ -1915,8 +1840,8 @@ private fun AdminRejectVenueClaimDialog(
                         OutlinedButton(
                             onClick = onDismiss,
                             enabled = !isSubmitting,
-                            shape = RoundedCornerShape(22.dp),
-                            border = BorderStroke(1.2.dp, HomeBlue),
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.dp, AdminSubtleBorder),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = HomeText),
                             modifier = Modifier
                                 .weight(1f)
@@ -1940,9 +1865,9 @@ private fun AdminRejectVenueClaimDialog(
                                 onConfirmReject(clean)
                             },
                             enabled = !isSubmitting,
-                            shape = RoundedCornerShape(22.dp),
+                            shape = RoundedCornerShape(999.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = ClaimActionRed,
+                                containerColor = AdminDangerAccent,
                                 contentColor = Color.White,
                             ),
                             modifier = Modifier
@@ -1972,29 +1897,6 @@ private fun AdminRejectVenueClaimDialog(
 }
 
 @Composable
-private fun ClaimStatusPill(
-    label: String,
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = color.copy(alpha = 0.16f),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.7f)),
-        modifier = modifier,
-    ) {
-        Text(
-            text = label,
-            color = color,
-            fontFamily = Poppins,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 11.sp,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-        )
-    }
-}
-
-@Composable
 private fun ClaimDetailInfoRow(
     label: String,
     value: String,
@@ -2005,7 +1907,7 @@ private fun ClaimDetailInfoRow(
     ) {
         Text(
             text = label,
-            color = HomeText.copy(alpha = 0.7f),
+            color = AdminMutedText,
             fontFamily = Poppins,
             fontWeight = FontWeight.Medium,
             fontSize = 12.5.sp,
@@ -2013,14 +1915,14 @@ private fun ClaimDetailInfoRow(
         )
         Text(
             text = ":",
-            color = HomeText.copy(alpha = 0.55f),
+            color = AdminMutedText.copy(alpha = 0.7f),
             fontFamily = Poppins,
             fontSize = 12.5.sp,
             modifier = Modifier.padding(end = 8.dp),
         )
         Text(
             text = value.ifBlank { "-" },
-            color = Color.White,
+            color = HomeText,
             fontFamily = Poppins,
             fontSize = 13.sp,
             lineHeight = 19.sp,
@@ -2029,145 +1931,20 @@ private fun ClaimDetailInfoRow(
     }
 }
 
-@Composable
-private fun BusinessClaimEmptyState(
-    modifier: Modifier = Modifier,
-) {
-    val claimStrings = LocalAppStrings.current.businessClaimModeration
-    Box(
-        modifier = modifier,
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 24.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(64.dp)
-                    .clip(CircleShape)
-                    .background(HomeOrange.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Storefront,
-                    contentDescription = null,
-                    tint = HomeOrange,
-                    modifier = Modifier.size(32.dp),
-                )
-            }
-            Spacer(Modifier.height(14.dp))
-            Text(
-                text = claimStrings.businessClaimEmptyTitle,
-                color = Color.White,
-                fontFamily = Poppins,
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = claimStrings.businessClaimEmptyBody,
-                color = HomeText.copy(alpha = 0.76f),
-                fontFamily = Poppins,
-                fontSize = 12.5.sp,
-                lineHeight = 19.sp,
-                textAlign = TextAlign.Center,
-            )
-        }
+private val PreviewVenueClaimsWithLongName = buildList {
+    SampleVenueClaimRequests.firstOrNull()?.let { first ->
+        add(first.copy(venueName = "BolaKuy Battle Royale"))
     }
+    addAll(SampleVenueClaimRequests.drop(1))
 }
 
-@Composable
-private fun AdminClaimEmptyState(
-    modifier: Modifier = Modifier,
-) {
-    val claimStrings = LocalAppStrings.current.businessClaimModeration
-    Box(
-        modifier = modifier,
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 24.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(64.dp)
-                    .clip(CircleShape)
-                    .background(ClaimBadgeCyan.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Storefront,
-                    contentDescription = null,
-                    tint = ClaimBadgeCyan,
-                    modifier = Modifier.size(32.dp),
-                )
-            }
-            Spacer(Modifier.height(14.dp))
-            Text(
-                text = claimStrings.adminClaimEmptyTitle,
-                color = Color.White,
-                fontFamily = Poppins,
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = claimStrings.adminClaimEmptyBody,
-                color = HomeText.copy(alpha = 0.76f),
-                fontFamily = Poppins,
-                fontSize = 12.5.sp,
-                lineHeight = 19.sp,
-                textAlign = TextAlign.Center,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ClaimTabErrorState(
-    message: String,
-    onRetry: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val claimStrings = LocalAppStrings.current.businessClaimModeration
-    Box(
-        modifier = modifier,
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 24.dp),
-        ) {
-            Text(
-                text = message,
-                color = KuyError,
-                fontFamily = Poppins,
-                fontSize = 13.sp,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(12.dp))
-            OutlinedButton(
-                onClick = onRetry,
-                shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.2.dp, HomeOrange),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = HomeOrange),
-            ) {
-                Text(
-                    text = claimStrings.reloadButton,
-                    fontFamily = Poppins,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
-                )
-            }
-        }
-    }
-}
-
-@Preview(name = "Dialog Klaim Lokasi (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(
+    name = "Dialog Klaim Lokasi (ID)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
 @Composable
 private fun VenueClaimRequestDialogPreview() {
     OlahragaKuyTheme(language = AppLanguage.ID) {
@@ -2177,10 +1954,10 @@ private fun VenueClaimRequestDialogPreview() {
                 .background(HomeNavy),
         ) {
             VenueClaimRequestDialog(
-                venueId = "venue_gor_cikal_usu",
-                venueName = "GOR Cikal USU",
-                sportCategory = "Basket",
-                currentBusinessName = "Cikal Sport Management",
+                venueId = "venue_bolakuy_battle_royale",
+                venueName = "BolaKuy Battle Royale",
+                sportCategory = "Futsal",
+                currentBusinessName = "BolaKuy Sport Management",
                 onDismiss = {},
                 onSubmitted = {},
             )
@@ -2188,7 +1965,13 @@ private fun VenueClaimRequestDialogPreview() {
     }
 }
 
-@Preview(name = "Claim Venue Dialog (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(
+    name = "Claim Venue Dialog (EN)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
 @Composable
 private fun VenueClaimRequestDialogEnPreview() {
     OlahragaKuyTheme(language = AppLanguage.EN) {
@@ -2198,10 +1981,10 @@ private fun VenueClaimRequestDialogEnPreview() {
                 .background(HomeNavy),
         ) {
             VenueClaimRequestDialog(
-                venueId = "venue_gor_cikal_usu",
-                venueName = "GOR Cikal USU",
-                sportCategory = "Basket",
-                currentBusinessName = "Cikal Sport Management",
+                venueId = "venue_bolakuy_battle_royale",
+                venueName = "BolaKuy Battle Royale",
+                sportCategory = "Futsal",
+                currentBusinessName = "BolaKuy Sport Management",
                 onDismiss = {},
                 onSubmitted = {},
             )
@@ -2209,42 +1992,59 @@ private fun VenueClaimRequestDialogEnPreview() {
     }
 }
 
-@Preview(name = "Detail Review Klaim - Admin (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(
+    name = "Detail Review Klaim - Admin (ID)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
 @Composable
 private fun AdminVenueClaimDetailScreenPreview() {
     OlahragaKuyTheme(language = AppLanguage.ID) {
         AdminVenueClaimDetailScreen(
-            claim = SampleVenueClaimRequests.first(),
+            claim = PreviewVenueClaimsWithLongName.first(),
             onBack = {},
             onModerationCompleted = {},
         )
     }
 }
 
-@Preview(name = "Review Venue Claim - Admin (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(
+    name = "Review Venue Claim - Admin (EN)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
 @Composable
 private fun AdminVenueClaimDetailScreenEnPreview() {
     OlahragaKuyTheme(language = AppLanguage.EN) {
         AdminVenueClaimDetailScreen(
-            claim = SampleVenueClaimRequests.first(),
+            claim = PreviewVenueClaimsWithLongName.first(),
             onBack = {},
             onModerationCompleted = {},
         )
     }
 }
 
-@Preview(name = "Tab Klaim Lokasi - Business (ID)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(
+    name = "Tab Klaim Lokasi - Business (ID)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
 @Composable
 private fun BusinessVenueClaimsTabPreview() {
     OlahragaKuyTheme(language = AppLanguage.ID) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(HomeNavy)
-                .padding(20.dp),
+                .background(HomeNavy),
         ) {
             BusinessVenueClaimsTabContent(
-                claims = SampleVenueClaimRequests,
+                claims = PreviewVenueClaimsWithLongName,
                 currentBusinessName = "Cikal Sport Management",
                 modifier = Modifier.fillMaxSize(),
             )
@@ -2252,19 +2052,76 @@ private fun BusinessVenueClaimsTabPreview() {
     }
 }
 
-@Preview(name = "Venue Claims Tab - Business (EN)", showBackground = true, backgroundColor = 0xFF0A1A2C)
+@Preview(
+    name = "Venue Claims Tab - Business (EN)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
 @Composable
 private fun BusinessVenueClaimsTabEnPreview() {
     OlahragaKuyTheme(language = AppLanguage.EN) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(HomeNavy)
-                .padding(20.dp),
+                .background(HomeNavy),
         ) {
             BusinessVenueClaimsTabContent(
-                claims = SampleVenueClaimRequests,
+                claims = PreviewVenueClaimsWithLongName,
                 currentBusinessName = "Cikal Sport Management",
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+@Preview(
+    name = "Tab Klaim Lokasi - Admin (ID)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
+@Composable
+private fun AdminVenueClaimsTabPreview() {
+    OlahragaKuyTheme(language = AppLanguage.ID) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(HomeNavy),
+        ) {
+            AdminVenueClaimsTabContent(
+                pendingClaims = PreviewVenueClaimsWithLongName.filter {
+                    it.status == VenueClaimRequestStatus.PENDING
+                },
+                onSelectClaim = {},
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+@Preview(
+    name = "Venue Claims Tab - Admin (EN)",
+    showBackground = true,
+    backgroundColor = 0xFF0A1A2C,
+    widthDp = 393,
+    heightDp = 851,
+)
+@Composable
+private fun AdminVenueClaimsTabEnPreview() {
+    OlahragaKuyTheme(language = AppLanguage.EN) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(HomeNavy),
+        ) {
+            AdminVenueClaimsTabContent(
+                pendingClaims = PreviewVenueClaimsWithLongName.filter {
+                    it.status == VenueClaimRequestStatus.PENDING
+                },
+                onSelectClaim = {},
                 modifier = Modifier.fillMaxSize(),
             )
         }

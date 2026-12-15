@@ -98,6 +98,9 @@ fun ProfileScreen(
     onAuthorClick: ((userId: String, displayName: String) -> Unit)? = null,
     onFollowersClick: (() -> Unit)? = null,
     onFollowingClick: (() -> Unit)? = null,
+    onChangeEmail: () -> Unit = {},
+    onChangePassword: () -> Unit = {},
+    onSessionExpiredReLogin: (prefilledEmail: String, message: String) -> Unit = { _, _ -> },
 ) {
     val isPreview = LocalInspectionMode.current
     val context = LocalContext.current
@@ -290,8 +293,8 @@ fun ProfileScreen(
         }
         ProfileSubScreen.ACCOUNT_SETTINGS -> AccountSettingsScreen(
             onBack = { state = state.backToProfile() },
-            onChangeEmail = { /* Aksi ganti email */ },
-            onChangePassword = { /* Aksi ganti password */ },
+            onChangeEmail = onChangeEmail,
+            onChangePassword = onChangePassword,
             onLogout = {
                 state = state.backToProfile()
                 onLogout()
@@ -299,6 +302,8 @@ fun ProfileScreen(
             currentRole = userRole,
             currentBusinessName = businessName,
             onRoleChanged = onRoleChanged,
+            currentUid = resolvedCurrentUserId.orEmpty(),
+            onSessionExpiredReLogin = onSessionExpiredReLogin,
         )
         ProfileSubScreen.PROFILE -> {
             BackHandler(onBack = onBack)

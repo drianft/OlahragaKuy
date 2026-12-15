@@ -1342,6 +1342,54 @@ fun observePendingBusinessNameRequests(
 }
 
 /**
+ * Mengamati seluruh pengajuan ubah nama bisnis (semua status: `PENDING`, `APPROVED`, `REJECTED`)
+ * secara real-time untuk Admin tanpa `where`+`orderBy` gabungan (0 composite index baru).
+ * Pengurutan deterministik dilakukan di sisi klien (terbaru di atas).
+ */
+fun observeAllBusinessNameRequests(
+    refreshRegistry: RefreshRegistry? = null,
+    onUpdate: (List<BusinessNameChangeRequest>) -> Unit,
+    onError: (String) -> Unit = {},
+    language: AppLanguage = AppLanguageHolder.currentLanguage,
+): ListenerRegistration? {
+    val strings = AppStringsProvider.get(language).business
+    return try {
+        FirebaseFirestore.getInstance()
+            .collection(BUSINESS_NAME_REQUESTS_COLLECTION)
+            .addRefreshableSnapshotListener(refreshRegistry) { snapshot, error ->
+                if (error != null) {
+                    Log.e(
+                        TAG_VENUE_ADMIN_REPO,
+                        "Gagal mengamati seluruh pengajuan ubah nama bisnis: ${error.message}",
+                        error,
+                    )
+                    runOnMainThread {
+                        onError(
+                            mapAdminVenueFirestoreError(
+                                error = error,
+                                fallbackMessage = strings.repoFailLoadNameRequests,
+                                language = language,
+                            ),
+                        )
+                    }
+                    return@addRefreshableSnapshotListener
+                }
+                val parsed = snapshot?.documents.orEmpty()
+                    .mapNotNull { doc -> parseBusinessNameRequestFromMap(doc.id, doc.data.orEmpty()) }
+                runOnMainThread { onUpdate(sortBusinessNameRequestsNewestFirst(parsed)) }
+            }
+    } catch (error: Exception) {
+        Log.e(
+            TAG_VENUE_ADMIN_REPO,
+            "Exception mengamati seluruh pengajuan ubah nama bisnis: ${error.message}",
+            error,
+        )
+        runOnMainThread { onError(strings.repoFailLoadNameRequests) }
+        null
+    }
+}
+
+/**
  * Menyetujui (ACC) pengajuan ubah nama bisnis oleh Admin secara atomik via `runTransaction`:
  * 1. Mengambil daftar referensi venue milik `request.userId` sebelum transaksi.
  * 2. Di dalam transaksi: membaca `requestRef` & `userRef`, memverifikasi `status == "PENDING"`,
