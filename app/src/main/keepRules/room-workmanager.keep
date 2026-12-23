@@ -1,0 +1,6 @@
+# WorkManager 2.7.1 (dependensi transitif) memakai Room 2.2.5 yang tidak
+# menjaga konstruktor default. Di R8 full mode, WorkDatabase_Impl.<init>()
+# dihapus sehingga WorkManager gagal dibuat saat startup.
+-keep class * extends androidx.room.RoomDatabase {
+    <init>();
+}

@@ -1,0 +1,4 @@
+# Dengan packageScope, repackage default (AGP 9.1+) memindahkan sebagian kelas
+# kotlin.* ke package default sehingga memicu IllegalAccessError
+# (kotlin.text.* package-private diwarisi kelas di package lain).
+-dontrepackage
